@@ -1,0 +1,145 @@
+// ── MyAgent 실시간 프로토콜 v1 ──
+// 서버(NestJS)와 클라이언트(React, 나중에 Unity)가 함께 쓰는 메시지 정의입니다.
+//
+// 모든 메시지는 WebSocket JSON 텍스트 프레임 하나이고, 모양이 같습니다.
+//   클라이언트 → 서버: { "type": "...", "id": 7,   "data": { ... } }
+//   서버 → 클라이언트: { "type": "...", "seq": 42, "replyTo": 7, "data": { ... } }
+//
+// - id      : 클라이언트가 요청마다 붙이는 번호. 서버는 그 요청의 답에 replyTo로 돌려준다.
+// - seq     : 서버가 연결마다 1부터 하나씩 올리며 붙이는 번호.
+//             클라이언트는 번호가 건너뛰면 놓친 메시지가 있다는 뜻이므로 hello를 다시 보내 상태 전체를 받는다.
+// - replyTo : 어떤 요청에 대한 답인지. 서버가 먼저 보내는 방송은 비어 있다.
+//
+// 서버 권위(server-authoritative): 설정·대화 같은 상태는 서버만 바꾼다.
+// 클라이언트는 "바꿔 달라"고 요청하고, 서버가 바꾼 뒤 연결된 모든 기기에 새 상태를 방송한다.
+// 그래서 PC에서 보낸 메시지가 iPad 화면에도 그대로 나타난다.
+
+export const PROTOCOL_VERSION = 1;
+
+// ── 메시지 종류 ──
+
+export const MessageType = {
+  // 연결
+  Hello: 'hello', //               C→S  연결(재연결) 직후. 서버는 welcome + 상태 전체로 답한다
+  Welcome: 'welcome', //           S→C  프로토콜 버전, 서버 정보
+  Ping: 'ping', //                 C→S  하트비트
+  Pong: 'pong', //                 S→C  하트비트 답
+  Error: 'error', //               S→C  요청을 처리하지 못함
+
+  // 설정 (교재 6장)
+  SettingsGet: 'settings.get', //               C→S
+  SettingsState: 'settings.state', //           S→C  설정 상태 전체. 바뀌면 모두에게 방송
+  SettingsSelectModel: 'settings.selectModel', // C→S { modelId }
+  SettingsSetThinking: 'settings.setThinking', // C→S { enabled }
+  SettingsSetEffort: 'settings.setEffort', //     C→S { effort }
+
+  // 대화 (교재 7장)
+  ChatSend: 'chat.send', //             C→S  { text }
+  ChatHistory: 'chat.history', //       S→C  대화 전체 스냅샷 (hello에 대한 답, 재동기화)
+  ChatUserMessage: 'chat.userMessage', // S→C 누군가 보낸 사용자 메시지 (모든 기기에 방송)
+  ChatDelta: 'chat.delta', //           S→C  답·생각 조각
+  ChatTool: 'chat.tool', //             S→C  Tool 시작·끝
+  ChatUsage: 'chat.usage', //           S→C  Model 호출 한 번의 Token 사용량
+  ChatTurnEnd: 'chat.turnEnd', //       S→C  사용자 메시지 하나에 대한 응답이 끝남
+  ChatStatus: 'chat.status', //         S→C  { busy } 응답 생성 중인지
+} as const;
+
+export type MessageTypeName = (typeof MessageType)[keyof typeof MessageType];
+
+// ── 봉투(envelope) ──
+
+export interface ClientEnvelope<T = unknown> {
+  type: string;
+  id?: number;
+  data?: T;
+}
+
+export interface ServerEnvelope<T = unknown> {
+  type: string;
+  seq: number;
+  replyTo?: number;
+  data?: T;
+}
+
+// ── 설정 ──
+
+export type EffortName = 'low' | 'medium' | 'high' | 'extrahigh' | 'max';
+export type ThinkingSupportName = 'alwaysOn' | 'optional' | 'optionalUpFront';
+export type AuthMode = 'apiKey' | 'antLogin';
+
+export interface ModelInfo {
+  id: string;
+  displayName: string;
+  description: string;
+  thinking: ThinkingSupportName;
+  efforts: EffortName[];
+  defaultEffort: EffortName;
+  maxEffortWithoutThinking: EffortName | null;
+}
+
+export interface SettingsState {
+  models: ModelInfo[];
+  modelId: string;
+  thinkingEnabled: boolean;
+  effort: EffortName;
+  usableEfforts: EffortName[]; // 지금 Model과 생각 설정에서 고를 수 있는 단계. 화면은 이것만 켜 둔다
+  authMode: AuthMode;
+}
+
+export interface SelectModelData { modelId: string }
+export interface SetThinkingData { enabled: boolean }
+export interface SetEffortData { effort: EffortName }
+
+// ── 대화 ──
+
+export interface ChatSendData { text: string }
+
+export type HistoryBlock =
+  | { type: 'text'; text: string }
+  | { type: 'thinking'; text: string }
+  | { type: 'tool'; id: string; name: string; input: string; result?: string; isError?: boolean };
+
+export type HistoryMessage =
+  | { role: 'user'; id: string; text: string }
+  | { role: 'assistant'; id: string; blocks: HistoryBlock[] };
+
+export interface ChatHistoryData { messages: HistoryMessage[]; busy: boolean }
+
+export interface ChatUserMessageData { id: string; text: string }
+
+export interface ChatDeltaData {
+  messageId: string; // 이 조각이 속한 assistant 메시지
+  kind: 'text' | 'thinking';
+  text: string;
+}
+
+export interface ChatToolData {
+  messageId: string;
+  phase: 'start' | 'end';
+  toolUseId: string;
+  name: string;
+  input?: string; // start
+  result?: string; // end
+  isError?: boolean; // end
+}
+
+export interface ChatUsageData {
+  messageId: string;
+  model: string;
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  costUsd: number; // 공개 가격 기준 예상치
+}
+
+export interface ChatTurnEndData {
+  messageId: string;
+  stopReason: string; // end_turn | max_tokens | refusal | error | ...
+  error?: string;
+}
+
+export interface ChatStatusData { busy: boolean }
+
+export interface ErrorData { message: string }
+export interface WelcomeData { protocol: number; server: string }

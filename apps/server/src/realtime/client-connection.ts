@@ -1,0 +1,45 @@
+import { randomUUID } from 'node:crypto';
+import type { WebSocket, RawData } from 'ws';
+import type { ClientEnvelope, ServerEnvelope } from '@myagent/protocol';
+
+export class ClientConnection {
+  // WebSocket 연결 하나입니다. 기기 하나(브라우저 탭, iPad, Unity, Unreal)가 연결 하나입니다.
+
+  readonly id = randomUUID();
+  private nextSeq = 0;
+  // 이 연결에 보낸 메시지 번호. 1부터 올라간다. 클라이언트는 번호가 건너뛰면 놓친 메시지가 있다고 판단한다.
+
+  lastSeen = Date.now();
+  // 마지막으로 메시지를 받은 시각. 하트비트가 끊긴 연결을 정리할 때 쓴다.
+
+  constructor(
+    private readonly socket: WebSocket,
+    readonly remote: string,
+  ) {}
+
+  get isOpen(): boolean {
+    return this.socket.readyState === this.socket.OPEN;
+  }
+
+  send<T>(type: string, data?: T, replyTo?: number): void {
+    // Node.js는 한 스레드에서 돌기 때문에(C#과 다른 점) 보내기 순서가 섞이지 않습니다. 잠금이 필요 없습니다.
+    if (!this.isOpen) return;
+    const envelope: ServerEnvelope<T> = { type, seq: ++this.nextSeq, ...(replyTo !== undefined ? { replyTo } : {}), data };
+    this.socket.send(JSON.stringify(envelope));
+  }
+
+  static parse(raw: RawData): ClientEnvelope | null {
+    // 형식이 틀린 메시지는 null. 부르는 쪽이 오류를 알린다.
+    try {
+      const v = JSON.parse(raw.toString()) as unknown;
+      if (v && typeof v === 'object' && typeof (v as ClientEnvelope).type === 'string') return v as ClientEnvelope;
+    } catch {
+      /* 무시 */
+    }
+    return null;
+  }
+
+  close(code = 1000, reason = 'bye'): void {
+    if (this.isOpen) this.socket.close(code, reason);
+  }
+}

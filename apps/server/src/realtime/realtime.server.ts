@@ -1,0 +1,62 @@
+import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
+import type { Server } from 'node:http';
+import { WebSocketServer } from 'ws';
+import { MessageType } from '@myagent/protocol';
+import { ModelSettings } from '../model/model-settings.service.js';
+import { ClientConnection } from './client-connection.js';
+import { ConnectionHub } from './connection-hub.service.js';
+import { MessageRouter } from './message-router.service.js';
+
+@Injectable()
+export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShutdown {
+  // HTTP 서버의 /ws 주소에 WebSocket을 붙입니다. 교재의 Blazor(SignalR) 대신 직접 설계한 프로토콜입니다.
+
+  private readonly log = new Logger(RealtimeServer.name);
+  private wss?: WebSocketServer;
+  private sweeper?: NodeJS.Timeout;
+
+  static readonly IDLE_TIMEOUT_MS = 60_000;
+  // 클라이언트는 20초마다 ping을 보낸다. 60초 동안 아무 메시지도 없으면 끊긴 것으로 보고 정리한다.
+
+  constructor(
+    private readonly http: HttpAdapterHost,
+    private readonly hub: ConnectionHub,
+    private readonly router: MessageRouter,
+    private readonly settings: ModelSettings,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    const server = this.http.httpAdapter.getHttpServer() as Server;
+    this.wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 * 1024 });
+
+    this.wss.on('connection', (socket, req) => {
+      const client = new ClientConnection(socket, req.socket.remoteAddress ?? '?');
+      this.hub.add(client);
+
+      socket.on('message', (raw) => {
+        client.lastSeen = Date.now();
+        const msg = ClientConnection.parse(raw);
+        if (!msg) return client.send(MessageType.Error, { message: 'Malformed message.' });
+        this.router.handle(client, msg);
+      });
+      socket.on('close', () => this.hub.remove(client));
+      socket.on('error', (e) => this.log.warn(`소켓 오류 ${client.remote}: ${e.message}`));
+    });
+
+    this.settings.onChanged(() => this.hub.broadcast(MessageType.SettingsState, this.router.settingsState()));
+    // 서버 권위 상태 복제: 어느 기기에서 설정을 바꾸든 모든 기기에 새 상태를 방송한다.
+
+    this.sweeper = setInterval(() => {
+      const now = Date.now();
+      for (const c of this.hub.all()) if (now - c.lastSeen > RealtimeServer.IDLE_TIMEOUT_MS) c.close(4000, 'idle');
+    }, 15_000);
+
+    this.log.log('WebSocket 대기 중: /ws');
+  }
+
+  onApplicationShutdown(): void {
+    clearInterval(this.sweeper);
+    this.wss?.close();
+  }
+}

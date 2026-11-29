@@ -1,0 +1,101 @@
+import type Anthropic from '@anthropic-ai/sdk';
+import type { EffortName } from '@myagent/protocol';
+import type { MessageSpan, ToolExecution } from '../../conversation/conversation.js';
+import type { Block } from '../../core/block.js';
+import type { ModelDefinition } from '../../model/model.js';
+import type { ToolDefinition } from '../../tool/agent-tool.js';
+import type { ModelRequest } from '../model-provider.js';
+
+// 우리 요청(ModelRequest)을 Claude의 요청으로 바꿉니다. (교재 3~6장 ClaudeRequest)
+// Claude SDK 타입은 이 폴더(provider/claude) 밖으로 나가지 않습니다.
+
+type BetaMessageParam = Anthropic.Beta.Messages.BetaMessageParam;
+type BetaContentBlockParam = Anthropic.Beta.Messages.BetaContentBlockParam;
+type BetaToolUnion = Anthropic.Beta.Messages.BetaToolUnion;
+type BetaThinkingConfigParam = Anthropic.Beta.Messages.BetaThinkingConfigParam;
+
+export const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+
+export function buildParams(request: ModelRequest) {
+  // 교재와 다른 점: 안전 분류기가 거절(refusal)하면 서버가 알아서 다른 Model로 다시 시도하는
+  // "서버 측 fallback"을 켭니다(Anthropic 권장). 이 기능 때문에 beta 엔드포인트를 씁니다.
+  const fallback = request.model.serverFallback;
+
+  return {
+    model: request.model.id,
+    max_tokens: request.maxTokens,
+    cache_control: { type: 'ephemeral' as const },
+    // 요청의 앞부분(System Prompt, Tool 정의, 앞선 대화)을 서버에 5분 저장해 다시 쓴다(4.3절)
+    system: request.systemPrompt ? [{ type: 'text' as const, text: request.systemPrompt }] : undefined,
+    tools: request.tools.length > 0 ? request.tools.map(toTool) : undefined,
+    messages: toMessages(request.messages),
+    thinking: toThinking(request.model, request.thinking),
+    output_config: request.effort ? { effort: toEffort(request.effort) } : undefined,
+    ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {}),
+  };
+}
+
+function toThinking(model: ModelDefinition, thinking: boolean): BetaThinkingConfigParam {
+  // 생각 설정을 Claude의 thinking 칸으로 바꿉니다. 끄는 값은 Model마다 다릅니다(교재 6.6절).
+  if (!thinking && model.thinking === 'optional') return { type: 'disabled' }; //         Haiku 5.5
+  if (!thinking && model.thinking === 'optionalUpFront') return { type: 'between_tools' } as BetaThinkingConfigParam; // Sonnet 5.5
+  return { type: 'adaptive', display: 'summarized' }; // 켜고 생각의 요약을 받는다
+}
+
+function toEffort(e: EffortName): 'low' | 'medium' | 'high' | 'xhigh' | 'max' {
+  return e === 'extrahigh' ? 'xhigh' : e;
+}
+
+function toTool(d: ToolDefinition): BetaToolUnion {
+  return {
+    name: d.name,
+    description: d.description,
+    input_schema: d.inputSchema as Anthropic.Beta.Messages.BetaTool.InputSchema,
+    eager_input_streaming: true,
+    // Tool 입력도 만들어지는 대로 흘려보내게 한다. 대신 받은 입력은 우리가 직접 검사한다(AgentTool.execute의 zod 검사).
+  };
+}
+
+export function toMessages(spans: readonly MessageSpan[]): BetaMessageParam[] {
+  // 대화 기록을 Claude의 메시지 목록으로 펼칩니다.
+  // [user] → [assistant: 생각+글+tool_use] → [user: tool_result] → [assistant: 글] …
+  const messages: BetaMessageParam[] = [];
+
+  for (const span of spans) {
+    messages.push({ role: 'user', content: [{ type: 'text', text: span.userInput.text }] });
+
+    for (const a of span.assistantSpans) {
+      messages.push({ role: 'assistant', content: a.assistantBlocks.flatMap(toContent) });
+      if (a.toolExecutions.length > 0) messages.push({ role: 'user', content: a.toolExecutions.map(toToolResult) });
+    }
+  }
+
+  return messages;
+}
+
+function toContent(block: Block): BetaContentBlockParam[] {
+  switch (block.type) {
+    case 'text':
+      return block.content ? [{ type: 'text', text: block.content }] : [];
+    case 'thinking':
+      // Claude가 만든 생각만 서명과 함께 그대로 되돌려 보냅니다. 서명이 없거나 바뀌면 API가 거부합니다.
+      return block.payload?.provider === 'claude'
+        ? [{ type: 'thinking', thinking: block.content, signature: block.payload.data }]
+        : [];
+    case 'toolUse':
+      return [{ type: 'tool_use', id: block.id, name: block.name, input: safeParse(block.inputJson) }];
+  }
+}
+
+function toToolResult(e: ToolExecution): BetaContentBlockParam {
+  return { type: 'tool_result', tool_use_id: e.toolUseId, content: e.output, ...(e.isError ? { is_error: true } : {}) };
+}
+
+function safeParse(json: string): Record<string, unknown> {
+  try {
+    const v: unknown = JSON.parse(json || '{}');
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}

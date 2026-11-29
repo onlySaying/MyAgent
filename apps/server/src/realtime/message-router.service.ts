@@ -1,0 +1,94 @@
+import { Injectable } from '@nestjs/common';
+import {
+  MessageType,
+  PROTOCOL_VERSION,
+  type ChatSendData,
+  type ClientEnvelope,
+  type EffortName,
+  type ErrorData,
+  type SettingsState,
+  type WelcomeData,
+} from '@myagent/protocol';
+import { EFFORT_ORDER } from '../model/model.js';
+import { ModelRegistry } from '../model/model-registry.service.js';
+import { ModelSettings } from '../model/model-settings.service.js';
+import { ProviderRegistry } from '../provider/provider-registry.service.js';
+import { ChatRunner } from './chat-runner.service.js';
+import type { ClientConnection } from './client-connection.js';
+
+@Injectable()
+export class MessageRouter {
+  // 클라이언트 메시지를 종류(type)에 따라 알맞은 기능으로 보냅니다.
+  // 교재의 Blazor 부품들이 하던 "버튼을 누르면 Singleton을 바꾼다"를 여기서 메시지 하나로 받습니다.
+
+  constructor(
+    private readonly models: ModelRegistry,
+    private readonly settings: ModelSettings,
+    private readonly providers: ProviderRegistry,
+    private readonly chat: ChatRunner,
+  ) {}
+
+  settingsState(): SettingsState {
+    return {
+      models: this.models.currentModels.map((m) => ({
+        id: m.id, displayName: m.displayName, description: m.description, thinking: m.thinking,
+        efforts: [...m.efforts], defaultEffort: m.defaultEffort, maxEffortWithoutThinking: m.maxEffortWithoutThinking,
+      })),
+      modelId: this.settings.current.id,
+      thinkingEnabled: this.settings.isThinkingEnabled,
+      effort: this.settings.effort,
+      usableEfforts: this.settings.usableEfforts,
+      authMode: this.providers.main.usesApiKey ? 'apiKey' : 'antLogin',
+    };
+  }
+
+  handle(client: ClientConnection, msg: ClientEnvelope): void {
+    const data = (msg.data ?? {}) as Record<string, unknown>;
+    const fail = (message: string) => client.send<ErrorData>(MessageType.Error, { message }, msg.id);
+
+    switch (msg.type) {
+      case MessageType.Hello:
+        // 처음 연결했거나 다시 연결했다. 서버가 아는 상태 전체를 보내 화면을 맞춘다(재동기화).
+        client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent' }, msg.id);
+        client.send(MessageType.SettingsState, this.settingsState(), msg.id);
+        client.send(MessageType.ChatHistory, this.chat.history(), msg.id);
+        return;
+
+      case MessageType.Ping:
+        client.send(MessageType.Pong, { utc: new Date().toISOString() }, msg.id);
+        return;
+
+      case MessageType.SettingsGet:
+        client.send(MessageType.SettingsState, this.settingsState(), msg.id);
+        return;
+
+      case MessageType.SettingsSelectModel: {
+        const model = typeof data.modelId === 'string' ? this.models.findById(data.modelId) : undefined;
+        if (!model) return fail('Unknown modelId.');
+        this.settings.select(model); // 바뀌면 onChanged가 모든 기기에 방송한다(RealtimeServer)
+        return;
+      }
+
+      case MessageType.SettingsSetThinking:
+        if (typeof data.enabled !== 'boolean') return fail('Expected { enabled: boolean }.');
+        this.settings.setThinking(data.enabled);
+        return;
+
+      case MessageType.SettingsSetEffort:
+        if (typeof data.effort !== 'string' || !(EFFORT_ORDER as string[]).includes(data.effort)) return fail('Unknown effort.');
+        this.settings.setEffort(data.effort as EffortName);
+        return;
+
+      case MessageType.ChatSend: {
+        const text = (data as Partial<ChatSendData>).text;
+        if (typeof text !== 'string') return fail('Expected { text: string }.');
+        // 응답이 끝날 때까지 기다리지 않는다. 진행 상황은 chat.* 방송으로 간다.
+        void this.chat.send(text).then((reason) => reason && fail(reason));
+        return;
+      }
+
+      default:
+        return fail(`Unknown message type: ${msg.type}`);
+    }
+  }
+}

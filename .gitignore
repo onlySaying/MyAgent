@@ -1,12 +1,19 @@
-# C# 빌드 산출물
-bin/
-obj/
-Build/
+# Node.js / TypeScript
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+coverage/
 
-# Visual Studio와 Rider가 만드는 파일
+# 에디터
 .vs/
 .idea/
+.vscode/
 *.user
+
+# C# 시절 빌드 산출물 (csharp-final 태그에 코드가 남아 있다)
+bin/
+obj/
 
 # 9장의 연습용 MCP Server가 저장하는 메모
 SampleMcp/notes.json
@@ -14,3 +21,4 @@ SampleMcp/notes.json
 # 비밀 정보는 어떤 경우에도 커밋하지 않는다
 AuthConfig.json
 .env
+.env.*

@@ -1,0 +1,66 @@
+import { Controller, Get, Module } from '@nestjs/common';
+import { AgentSession } from './agent/agent-session.service.js';
+import { AgenticLoop } from './agent/agentic-loop.service.js';
+import { AuthConfig } from './auth/auth-config.service.js';
+import { ModelRegistry } from './model/model-registry.service.js';
+import { ModelSettings } from './model/model-settings.service.js';
+import { PromptBuilder } from './prompt/prompt-builder.service.js';
+import { ClaudeProvider } from './provider/claude/claude-provider.service.js';
+import { MODEL_PROVIDERS } from './provider/model-provider.js';
+import { ProviderRegistry } from './provider/provider-registry.service.js';
+import { ChatRunner } from './realtime/chat-runner.service.js';
+import { ConnectionHub } from './realtime/connection-hub.service.js';
+import { MessageRouter } from './realtime/message-router.service.js';
+import { RealtimeServer } from './realtime/realtime.server.js';
+import { AGENT_TOOLS } from './tool/agent-tool.js';
+import { ToolExecutor } from './tool/tool-executor.service.js';
+import { ToolRegistry } from './tool/tool-registry.service.js';
+import { WebFetchTool } from './tool/tools/web-fetch.tool.js';
+import { WebSearchTool } from './tool/tools/web-search.tool.js';
+
+@Controller()
+class HealthController {
+  constructor(private readonly hub: ConnectionHub) {}
+
+  @Get('health')
+  health() {
+    // 서버가 살아 있는지 확인하는 주소입니다.
+    return { ok: true, clients: this.hub.count };
+  }
+}
+
+@Module({
+  controllers: [HealthController],
+  providers: [
+    // 서비스 등록입니다. 교재 Program.cs의 Builder.Services.AddSingleton<...>()에 해당합니다.
+    // Nest는 @Injectable() 클래스를 기본으로 하나만 만들어 함께 씁니다(Singleton).
+
+    AuthConfig, //                                         ── Auth Module ──
+
+    AgentSession, //                                       ── Agent Module ──
+    AgenticLoop,
+
+    PromptBuilder, //                                      ── Prompt Module ──
+
+    ModelRegistry, //                                      ── Model Module ──
+    ModelSettings,
+
+    ClaudeProvider, //                                     ── Provider Module ──
+    { provide: MODEL_PROVIDERS, useFactory: (claude: ClaudeProvider) => [claude], inject: [ClaudeProvider] },
+    // "모든 Provider" 목록입니다. 20장에서 OpenAIProvider를 여기 더합니다.
+    ProviderRegistry,
+
+    WebSearchTool, //                                      ── Tool Module ──
+    WebFetchTool,
+    { provide: AGENT_TOOLS, useFactory: (...tools) => tools, inject: [WebSearchTool, WebFetchTool] },
+    // "모든 Tool" 목록입니다. 새 Tool은 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다.
+    ToolRegistry,
+    ToolExecutor,
+
+    ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──
+    ChatRunner,
+    MessageRouter,
+    RealtimeServer,
+  ],
+})
+export class AppModule {}

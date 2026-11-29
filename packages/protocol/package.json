@@ -1,0 +1,21 @@
+{
+  "name": "@myagent/protocol",
+  "version": "1.0.0",
+  "private": true,
+  "description": "서버와 클라이언트(React, Unity)가 함께 쓰는 실시간 프로토콜 정의",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.2"
+  }
+}

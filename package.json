@@ -1,0 +1,16 @@
+{
+  "name": "myagent",
+  "private": true,
+  "description": "노이·시안: Claude 기반 개인 AI 비서. NestJS 서버 + React 웹 + 공유 프로토콜.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:protocol": "npm run build -w @myagent/protocol",
+    "dev:server": "npm run build:protocol && npm run start:dev -w server",
+    "dev:web": "npm run build:protocol && npm run dev -w web",
+    "build": "npm run build:protocol && npm run build -w server && npm run build -w web",
+    "start": "npm run start:prod -w server"
+  }
+}

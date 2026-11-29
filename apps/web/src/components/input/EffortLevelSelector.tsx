@@ -1,0 +1,35 @@
+import type { EffortName } from '@myagent/protocol'
+import { useApp } from '../../store'
+
+// Effort Level 선택기입니다. (교재 6.9절 EffortLevelSelector)
+// 서버가 보낸 usableEfforts에 없는 단계는 끕니다(예: Sonnet에서 생각을 끄면 high까지만).
+
+const LABEL: Record<EffortName, string> = { low: '낮음', medium: '보통', high: '높음', extrahigh: '매우 높음', max: '최대' }
+
+export function EffortLevelSelector() {
+  const settings = useApp((s) => s.settings)
+  const setEffort = useApp((s) => s.setEffort)
+  if (!settings) return null
+
+  const model = settings.models.find((m) => m.id === settings.modelId)
+  if (!model || model.efforts.length === 0) return null
+
+  return (
+    <div className="flex overflow-hidden rounded-md border border-white/15 text-xs">
+      {model.efforts.map((e) => {
+        const usable = settings.usableEfforts.includes(e)
+        const active = settings.effort === e
+        return (
+          <button
+            key={e}
+            className={`px-2 py-1 ${active ? 'bg-sky-600/60 text-white' : 'text-white/60 hover:bg-white/10'} disabled:opacity-25`}
+            disabled={!usable}
+            onClick={() => setEffort(e)}
+          >
+            {LABEL[e]}
+          </button>
+        )
+      })}
+    </div>
+  )
+}

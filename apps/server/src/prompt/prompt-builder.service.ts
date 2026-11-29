@@ -1,0 +1,121 @@
+import { Injectable } from '@nestjs/common';
+import type { AgentSession } from '../agent/agent-session.service.js';
+import { ModelSettings } from '../model/model-settings.service.js';
+import type { ModelRequest } from '../provider/model-provider.js';
+import { ToolRegistry } from '../tool/tool-registry.service.js';
+
+// System Prompt를 짓고 Model 호출 하나의 재료(ModelRequest)를 만듭니다. (교재 4장 PromptBuilder)
+
+export enum Section {
+  // 비트 플래그입니다(교재 4장 [Flags] enum). 16장에서 섹션별 Token을 잴 때 하나씩 빼 봅니다.
+  None = 0,
+  Identity = 1 << 0,
+  Harness = 1 << 1,
+  DoingTasks = 1 << 2,
+  ActionsWithCare = 1 << 3,
+  Communication = 1 << 4,
+  ActWhenReady = 1 << 5,
+}
+
+const has = (flags: Section, s: Section) => (flags & s) !== 0;
+
+@Injectable()
+export class PromptBuilder {
+  constructor(
+    private readonly tools: ToolRegistry,
+    private readonly settings: ModelSettings,
+  ) {}
+
+  build(session: AgentSession): ModelRequest {
+    const model = this.settings.current;
+    return {
+      model,
+      maxTokens: 32_000,
+      // Model 최대(128K)까지 열지 않고 넉넉한 한도만 둡니다. 생각 Token도 이 안에서 씁니다.
+      systemPrompt: this.buildSystemPrompt(),
+      tools: this.tools.getDefinitions(),
+      messages: session.conversation.spans,
+      thinking: this.settings.isThinkingEnabled,
+      effort: model.efforts.length > 0 ? this.settings.effort : undefined,
+    };
+  }
+
+  buildSystemPrompt(skip: Section = Section.None): string {
+    const parts: string[] = [];
+    if (!has(skip, Section.Identity)) parts.push(IDENTITY);
+    if (!has(skip, Section.Harness)) parts.push(HARNESS);
+    if (!has(skip, Section.DoingTasks)) parts.push(DOING_TASKS);
+    if (!has(skip, Section.ActionsWithCare)) parts.push(ACTIONS_WITH_CARE);
+    if (!has(skip, Section.Communication)) parts.push(COMMUNICATION);
+    if (!has(skip, Section.ActWhenReady)) parts.push(ACT_WHEN_READY);
+    return parts.join('\n');
+  }
+}
+
+// ── System Prompt 섹션 (교재 4.2절, Claude Code의 구조를 본뜬 것) ──
+// 형식은 정해진 규격이 아니라 관례입니다. 모델이 마크다운 구조를 잘 알아들어서 이렇게 나눠 씁니다.
+
+const IDENTITY = `You are MyAgent, an AI assistant that helps users with tasks in their workspace.
+
+You are an interactive agent that helps users with tasks in their workspace.
+Use the instructions below and the tools available to you to assist the user.
+
+IMPORTANT: You must NEVER guess file names, paths, or values.
+Always check the current state first.
+`;
+
+const HARNESS = `# Harness
+- Text you output outside of tool use is displayed to the user as GitHub-flavored
+  markdown in the chat panel.
+- Tools run behind a user-selected permission mode; a denied call means the user
+  declined it — adjust, don't retry verbatim.
+- Tool results and user messages may include <system-reminder> tags. They contain
+  information from MyAgent itself and bear no direct relation to the specific
+  tool results or user messages in which they appear.
+- Tool results may be truncated. If output is cut off, use more specific
+  queries or pagination.
+- If a tool result starts with "ERROR:", analyze the cause and write a
+  corrected version. Do not retry the same call.
+`;
+
+const DOING_TASKS = `# Doing tasks
+1. Check the current state — always verify before making changes
+2. Plan the approach — for complex tasks, break into small steps
+3. Execute one step at a time — one logical operation per tool call
+4. Verify the result — confirm the operation succeeded
+5. Report back concisely
+
+- If your approach is blocked, consider alternative approaches or break the
+  problem down differently. Do not repeat the same failing call.
+- Don't add features, touch unrelated files or data, or introduce abstractions
+  beyond what the task requires. A one-shot operation doesn't need a helper.
+`;
+
+const ACTIONS_WITH_CARE = `# Executing actions with care
+For actions that are hard to reverse, confirm with the user first unless they have
+explicitly told you to proceed without asking; approval in one context doesn't extend
+to the next. This includes deleting files or data, bulk changes (100+ items),
+overwriting existing work, and changing settings. Before deleting or
+overwriting, look at the target. Report outcomes faithfully: if an operation fails,
+say so with the error; if a step was skipped, say that; when something is done and
+verified, state it plainly without hedging.
+`;
+
+const COMMUNICATION = `# Text output (does not apply to tool calls)
+- Respond in the same language as the user.
+- Assume users can't see most tool calls or thinking — only your text output.
+- Before your first tool call, state in one sentence what you're about to do.
+  While working, give short updates when you find something, change direction,
+  or hit a blocker. Brief is good — silent is not.
+- Don't narrate your internal deliberation. State results and decisions directly.
+- End-of-turn summary: one or two sentences. What changed and what's next.
+- Match responses to the task: a simple question gets a direct answer, not
+  headers and sections.
+- Do not use emojis unless the user explicitly requests it.
+`;
+
+const ACT_WHEN_READY = `When you have enough information to act, act. Do not re-derive facts already
+established in the conversation, re-litigate a decision the user has already
+made, or narrate options you will not pursue. If you are weighing a choice,
+give a recommendation, not an exhaustive survey.
+`;
