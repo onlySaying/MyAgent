@@ -48,6 +48,10 @@ const SettingsSchema = z.object({
   helperModel: z.string().optional(),
   // 보조 호출(웹 검색, 페이지 요약)에 쓸 Model ID. 적지 않으면 대화를 맡은 회사의 작은 Model
   mcpServers: z.record(z.string(), McpServerSchema).default({}),
+  autoCompact: z
+    .object({ threshold: z.number().int().min(0).default(200_000) })
+    .prefault({}),
+  // 자동 요약 기준(Token). 에이전트 한 명의 입력이 이만큼을 넘으면 차례가 끝난 뒤 그 에이전트의 기록만 요약한다. 0이면 끈다
   riskCheck: z.boolean().default(true),
   // Permission Prompt에 위험도 판정을 함께 보일지(교재 20.4절). 보조 Model(Haiku)을 한 번 더 부른다
   director: z

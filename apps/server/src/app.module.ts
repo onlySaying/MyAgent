@@ -31,6 +31,8 @@ import { SkillTool } from './tool/tools/skill.tool.js';
 import { TeamTool } from './tool/tools/team.tool.js';
 import { MemoryNoteTool, RecallTool } from './tool/tools/memory.tools.js';
 import { MemoryCommand } from './command/commands/memory.command.js';
+import { AutoCompactCommand } from './command/commands/autocompact.command.js';
+import { Compactor } from './agent/compactor.service.js';
 import { AgentTeam } from './team/agent-team.service.js';
 import { TeamLink } from './team/team-link.service.js';
 import { RemoteTaskStore } from './remote/remote-task-store.service.js';
@@ -68,6 +70,7 @@ class HealthController {
     // 노이·시안처럼 에이전트마다 따로 가지는 상태(AgentSession, ModelSettings)는
     // DI에 등록하지 않고 AgentHub가 settings.json의 agents 수만큼 만든다(교재 12장 확장).
     AgenticLoop,
+    Compactor, //    대화 요약: 수동 /compact와 자동 요약이 같이 쓴다
     TurnDirector, // 대화방의 다음 화자를 정한다(보조 Model)
 
     PromptBuilder, //                                      ── Prompt Module ──
@@ -102,7 +105,8 @@ class HealthController {
     CompactCommand,
     StyleCommand,
     MemoryCommand,
-    { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand, MemoryCommand] },
+    AutoCompactCommand,
+    { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand, MemoryCommand, AutoCompactCommand] },
     // "모든 Command" 목록입니다. 새 Command는 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다(Tool과 같은 방식).
     CommandRegistry,
 

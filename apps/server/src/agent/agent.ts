@@ -21,7 +21,10 @@ export class Agent {
   readonly session: AgentSession;
   readonly settings: ModelSettings;
   seen = 0;
-  lastInputTokens = 0; // 이 에이전트의 마지막 요청 입력 합계 = 지금 Context Window를 얼마나 쓰는지(교재 16장)
+  lastInputTokens = 0;
+  compactBaseline?: number;
+  // 마지막 자동 요약 직후 첫 요청의 입력 Token(요약 + 고정 부분). 이보다 충분히 늘어야 다시 요약한다(Compactor.needs)
+  awaitingBaseline = false; // 요약했고, 다음 요청의 입력을 기준선으로 적을 차례 // 이 에이전트의 마지막 요청 입력 합계 = 지금 Context Window를 얼마나 쓰는지(교재 16장)
 
   constructor(profile: AgentProfile, models: ModelRegistry) {
     this.session = new AgentSession(profile);

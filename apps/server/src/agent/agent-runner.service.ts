@@ -39,6 +39,7 @@ import { RemoteTaskStore } from '../remote/remote-task-store.service.js';
 import { RiskAssessor } from '../decision/risk-assessor.service.js';
 import { MemoryRepository } from '../memory/memory-repository.service.js';
 import { fromStored } from '../conversation/conversation.js';
+import { Compactor } from './compactor.service.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -89,6 +90,7 @@ export class AgentRunner implements OnApplicationBootstrap {
     private readonly tasks: RemoteTaskStore,
     private readonly risk: RiskAssessor,
     private readonly repo: MemoryRepository,
+    private readonly compactor: Compactor,
   ) {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
@@ -122,6 +124,24 @@ export class AgentRunner implements OnApplicationBootstrap {
     }
     if (messages.length > 0)
       this.log.log(`대화 복원: 말풍선 ${messages.length}개, ${this.agents.all().map((a) => `${a.profile.name} ${a.session.conversation.spans.length}`).join(', ')}`);
+  }
+
+  private async autoCompact(signal: AbortSignal): Promise<void> {
+    // 자동 요약(22장이 "MyAgent에는 없다"고 한 Auto Compaction). 입력이 기준을 넘은 에이전트만, 화면은 비우지 않고 기록만 요약한다.
+    for (const a of this.agents.all()) {
+      if (!this.compactor.needs(a)) continue;
+      const before = a.lastInputTokens;
+      this.system('info', `${a.profile.name}의 대화가 길어져서(${before.toLocaleString()} Token) 요약하고 있어요…`);
+      const r = await this.compactor.compact(a, signal);
+      if ('error' in r) this.system('error', r.error);
+      else
+        this.system(
+          'info',
+          `${a.profile.name}의 대화를 요약했어요(${before.toLocaleString()} Token → 요약 ${r.chars.toLocaleString()}자). 화면은 그대로이고, 다음 답부터 요약을 바탕으로 이어 갑니다.`,
+        );
+      this.repo.saveAgentState(a.id, { seen: a.seen, lastInputTokens: a.lastInputTokens });
+      this.agents.notifyContext();
+    }
   }
 
   private saveTurn(agent: Agent, span: MessageSpan, messageId: string, said: string): void {
@@ -243,6 +263,7 @@ export class AgentRunner implements OnApplicationBootstrap {
     if (msg.taskId) this.tasks.running(msg.taskId);
     try {
       await this.pipeline.execute(msg);
+      await this.autoCompact(this.abort.signal); // 길어진 에이전트가 있으면 요약(같은 대기열 안이라 다음 메시지와 섞이지 않는다)
     } catch (e) {
       const aborted = this.abort.signal.aborted;
       if (!aborted) this.log.error(`처리 실패: ${String(e)}`);
@@ -432,7 +453,13 @@ export class AgentRunner implements OnApplicationBootstrap {
       }
       case 'usage': {
         const speaker = this.agents.get(agentId);
-        if (speaker) speaker.lastInputTokens = evt.inputTokens + evt.cacheReadTokens + evt.cacheWriteTokens;
+        if (speaker) {
+          speaker.lastInputTokens = evt.inputTokens + evt.cacheReadTokens + evt.cacheWriteTokens;
+          if (speaker.awaitingBaseline) {
+            speaker.compactBaseline = speaker.lastInputTokens; // 요약 직후 첫 요청: 줄일 수 없는 바닥값
+            speaker.awaitingBaseline = false;
+          }
+        }
         // 입력은 캐시 읽기·캐시 쓰기·나머지 세 칸으로 나뉘어 온다. 셋을 더해야 전체 입력이다(교재 16.0절).
         const price = this.models.findById(evt.model)?.price;
         const line = {
