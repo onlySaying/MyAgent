@@ -13,6 +13,11 @@ export class ClientConnection {
   // Teammate 프로세스의 연결이면 그 이름(교재 18장). 토큰을 확인한 뒤에만 채운다. 화면용 방송(chat.* 등)은 받지 않는다.
 
   lastSeen = Date.now();
+
+  live = false;
+  // 방송을 받을지. hello에 답해 상태를 맞춘 뒤에 켠다. 그 전의 방송은 곧 올 상태 전체(또는 이어받기)에 들어 있다
+  pending?: { id: string; type: string; data: unknown }[];
+  // 이어받기를 준비하는 동안(Redis에서 읽는 중) 온 방송을 모아 둔다. 다 보낸 뒤 이어서 보낸다
   // 마지막으로 메시지를 받은 시각. 하트비트가 끊긴 연결을 정리할 때 쓴다.
 
   constructor(
@@ -24,10 +29,16 @@ export class ClientConnection {
     return this.socket.readyState === this.socket.OPEN;
   }
 
-  send<T>(type: string, data?: T, replyTo?: number): void {
+  send<T>(type: string, data?: T, replyTo?: number, eventId?: string): void {
     // Node.js는 한 스레드에서 돌기 때문에(C#과 다른 점) 보내기 순서가 섞이지 않습니다. 잠금이 필요 없습니다.
     if (!this.isOpen) return;
-    const envelope: ServerEnvelope<T> = { type, seq: ++this.nextSeq, ...(replyTo !== undefined ? { replyTo } : {}), data };
+    const envelope: ServerEnvelope<T> = {
+      type,
+      seq: ++this.nextSeq,
+      ...(replyTo !== undefined ? { replyTo } : {}),
+      ...(eventId !== undefined ? { eventId } : {}),
+      data,
+    };
     this.socket.send(JSON.stringify(envelope));
   }
 

@@ -33,6 +33,8 @@ import { AgentPaths } from '../core/agent-paths.js';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
 import { instructionPaths } from '../prompt/instruction-files.js';
 import type { ClientConnection } from './client-connection.js';
+import { ConnectionHub } from './connection-hub.service.js';
+import { compareIds, forReplay, isEventId } from './event-bus.js';
 
 const MODE_LABEL: Record<PermissionModeName, string> = { manual: '수동(매번 묻기)', acceptEdits: '편집 자동 허용', plan: '계획' };
 
@@ -57,6 +59,7 @@ export class MessageRouter {
     private readonly tracker: TokenTracker,
     private readonly images: ImageStore,
     private readonly team: AgentTeam,
+    private readonly hub: ConnectionHub,
   ) {
     this.team.onUnexpectedExit((name, code) =>
       // Teammate가 보고 없이 죽으면 그 사실을 보고처럼 방에 넣는다. 시안이 계속 기다리지 않고 판단할 수 있게.
@@ -118,10 +121,7 @@ export class MessageRouter {
           }
           return;
         }
-        // 처음 연결했거나 다시 연결했다. 서버가 아는 상태 전체를 보내 화면을 맞춘다(재동기화).
-        client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent' }, msg.id);
-        client.send(MessageType.SettingsState, this.settingsState(), msg.id);
-        client.send(MessageType.ChatHistory, this.runner.history(), msg.id);
+        void this.greet(client, msg.id, (data as Partial<HelloData>).lastEventId);
         return;
 
       case MessageType.Ping:
@@ -186,6 +186,35 @@ export class MessageRouter {
       default:
         return fail(`Unknown message type: ${msg.type}`);
     }
+  }
+
+  private async greet(client: ClientConnection, replyTo: number | undefined, lastEventId: unknown): Promise<void> {
+    // 처음 연결했거나 다시 연결했다(실시간 동기화 A단계).
+    //   lastEventId가 있고 서버가 그 뒤의 기록을 갖고 있으면 → 이어받기: 지금 설정 + 놓친 이벤트만
+    //   아니면 → 상태 전체(설정 + 대화방 스냅숏). 스냅숏에 지금 번호를 붙여서 다음 재접속 때 이어받을 수 있게 한다
+    const events = this.hub.events;
+    if (isEventId(lastEventId)) {
+      client.pending = []; // Redis에서 읽는 동안 새로 생기는 방송은 모아 둔다
+      const missed = await events.since(lastEventId).catch(() => null);
+      const buffered = client.pending;
+      client.pending = undefined;
+      if (missed) {
+        const replay = forReplay(missed);
+        client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent', resumed: true, replayed: replay.length }, replyTo);
+        if (missed.some((e) => e.type === MessageType.SettingsState)) client.send(MessageType.SettingsState, this.settingsState(), replyTo);
+        // 놓친 사이 설정이 바뀌었을 때만 지금 설정을 보낸다(하나에 3KB라 놓친 대화보다 클 때가 많다)
+        let last = missed.length > 0 ? missed[missed.length - 1].id : lastEventId;
+        for (const e of replay) client.send(e.type, e.data, undefined, e.id);
+        for (const e of buffered) if (compareIds(e.id, last) > 0) client.send(e.type, e.data, undefined, (last = e.id));
+        // 읽는 동안 온 것 중 아직 안 보낸 것만. 여기서부터 끝까지 await가 없어서 그사이 방송이 끼어들지 않는다
+        client.live = true;
+        return;
+      }
+    }
+    client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent', resumed: false }, replyTo);
+    client.send(MessageType.SettingsState, this.settingsState(), replyTo);
+    client.send(MessageType.ChatHistory, this.runner.history(), replyTo, events.lastId);
+    client.live = true; // 스냅숏과 같은 순간부터 방송을 받는다(동기 코드라 그사이 빠지는 방송이 없다)
   }
 
   private handleAgent(agent: Agent, msg: ClientEnvelope, data: Record<string, unknown>, fail: (m: string) => void): void {

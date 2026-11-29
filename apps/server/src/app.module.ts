@@ -44,6 +44,9 @@ import { SkillRegistry } from './skill/skill-registry.service.js';
 import { MentionProvider } from './mention/mention-provider.service.js';
 import { TokenTracker } from './token/token-tracker.service.js';
 import { ImageController, ImageStore } from './image/image-store.service.js';
+import { EVENT_BUS } from './realtime/event-bus.js';
+import { createEventBus } from './realtime/redis-event-bus.js';
+import { Runtime } from './core/runtime.js';
 
 @Controller()
 class HealthController {
@@ -131,6 +134,12 @@ class HealthController {
     RiskAssessor, //                                       ── Decision ── (교재 20.4절: Permission Prompt의 위험도 판정)
     PermissionSystem, //                                   ── Security Module ── (교재 10장)
 
+    {
+      // 방 이벤트 기록(실시간 동기화 A단계). Redis에 붙어 보고 안 되면 메모리. 비동기 Provider라 Nest가 붙을 때까지 기다린다
+      provide: EVENT_BUS,
+      useFactory: (settings: AgentSettings) => createEventBus(settings.data.redis?.url, Runtime.isTeammate),
+      inject: [AgentSettings],
+    },
     ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──
     ChatStore, //    대화방은 하나 (노이와 시안의 말풍선이 함께 쌓인다)
     AgentRunner,

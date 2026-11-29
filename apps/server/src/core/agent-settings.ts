@@ -52,6 +52,9 @@ const SettingsSchema = z.object({
     .object({ threshold: z.number().int().min(0).default(200_000) })
     .prefault({}),
   // 자동 요약 기준(Token). 에이전트 한 명의 입력이 이만큼을 넘으면 차례가 끝난 뒤 그 에이전트의 기록만 요약한다. 0이면 끈다
+  redis: z.object({ url: z.string() }).optional(),
+  // Redis 주소(실시간 동기화). 예: { "url": "redis://127.0.0.1:6379" }. 없거나 붙지 못하면 서버 메모리로 대신한다
+  // 환경 변수 REDIS_URL이 있으면 그것을 쓰고, REDIS_URL=off면 끈다
   riskCheck: z.boolean().default(true),
   // Permission Prompt에 위험도 판정을 함께 보일지(교재 20.4절). 보조 Model(Haiku)을 한 번 더 부른다
   director: z

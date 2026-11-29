@@ -112,6 +112,9 @@ export class McpConnector implements OnApplicationBootstrap, OnApplicationShutdo
   }
 
   private setStatus(name: string, s: McpServerStatus): void {
+    // 바뀌었을 때만 알린다. 서버를 기다리는 동안 3초마다 같은 "연결 대기 중"으로 설정 전체(3KB)를 방송하고 있었다.
+    // 방 이벤트를 기록하면서 드러났다: Stream 5000칸이 4시간쯤이면 이 방송으로 차서 이어받을 대화가 밀려난다
+    if (JSON.stringify(this.status.get(name)) === JSON.stringify(s)) return;
     this.status.set(name, s);
     for (const l of this.listeners) l();
   }

@@ -91,6 +91,7 @@ export interface ServerEnvelope<T = unknown> {
   type: string;
   seq: number;
   replyTo?: number;
+  eventId?: string; // 방송에 붙는 방 단위 번호(실시간 동기화 A단계). 재접속 때 hello의 lastEventId로 돌려주면 그 뒤만 받는다
   data?: T;
 }
 
@@ -143,6 +144,7 @@ export interface HelloData {
   team?: string; //  Teammate일 때: 팀 이름
   name?: string; //  Teammate일 때: 이름
   token?: string; // Teammate일 때: Team Lead가 띄울 때 준 토큰
+  lastEventId?: string; // 재접속일 때: 마지막으로 받은 eventId. 서버가 그 뒤를 아직 갖고 있으면 놓친 것만 보낸다
 }
 
 export interface TeamTextData { text: string }
@@ -331,4 +333,9 @@ export interface MentionItemsData {
 }
 
 export interface ErrorData { message: string }
-export interface WelcomeData { protocol: number; server: string }
+export interface WelcomeData {
+  protocol: number;
+  server: string;
+  resumed?: boolean; // true면 이어받기: 화면 상태를 지우지 말고, 뒤따르는 놓친 이벤트만 적용한다. false·없음이면 상태 전체가 온다
+  replayed?: number; // 이어받기로 다시 보내는 이벤트 수
+}

@@ -5,7 +5,10 @@ import { MessageType, type ClientEnvelope, type ServerEnvelope } from '@myagent/
 // - 연결되면 hello를 보내고, 서버는 상태 전체(설정, 대화)로 답한다. 재접속해도 같다(재동기화).
 // - 20초마다 ping. 서버는 60초 동안 아무 메시지가 없으면 연결을 끊는다.
 // - 끊기면 0.5초, 1초, 2초 … 최대 10초 간격으로 다시 붙는다.
-// - 서버 메시지의 seq가 건너뛰면 놓친 메시지가 있다는 뜻이므로 hello를 다시 보내 상태 전체를 받는다.
+// - 서버 메시지의 seq가 건너뛰면 놓친 메시지가 있다는 뜻이므로 hello를 다시 보내 상태를 맞춘다.
+// - 방송에 붙은 eventId(방 단위 번호)를 기억했다가, 다시 연결할 때 hello에 lastEventId로 보낸다.
+//   서버가 그 뒤를 갖고 있으면 놓친 것만 오고(welcome.resumed = true), 아니면 상태 전체가 온다.
+//   새로 고침하면 화면 상태가 없으므로 번호도 버린다(메모리에만 둔다).
 
 export type ConnectionState = 'connecting' | 'open' | 'closed'
 
@@ -15,6 +18,7 @@ export class RealtimeClient {
   private socket?: WebSocket
   private nextId = 0
   private lastSeq = 0
+  private lastEventId?: string
   private retry = 0
   private heartbeat?: number
   private reconnectTimer?: number
@@ -50,6 +54,10 @@ export class RealtimeClient {
     return id
   }
 
+  private hello() {
+    return { client: 'web', ...(this.lastEventId ? { lastEventId: this.lastEventId } : {}) }
+  }
+
   private connect(): void {
     this.onState('connecting')
     const ws = new WebSocket(this.url)
@@ -59,7 +67,7 @@ export class RealtimeClient {
       this.retry = 0
       this.lastSeq = 0 // 연결마다 서버의 seq는 1부터 다시 시작한다
       this.onState('open')
-      this.send(MessageType.Hello, { client: 'web' })
+      this.send(MessageType.Hello, this.hello())
       clearInterval(this.heartbeat)
       this.heartbeat = window.setInterval(() => this.send(MessageType.Ping), 20_000)
     }
@@ -76,11 +84,12 @@ export class RealtimeClient {
         // 놓친 메시지가 있다. 이번 메시지는 버리고 상태 전체를 다시 받는다.
         console.warn(`seq gap ${this.lastSeq} → ${msg.seq}, resync`)
         this.lastSeq = msg.seq
-        this.send(MessageType.Hello, { client: 'web', resync: true })
+        this.send(MessageType.Hello, this.hello())
         return
       }
       this.lastSeq = msg.seq
       this.onMessage(msg)
+      if (msg.eventId) this.lastEventId = msg.eventId // 적용한 뒤에 기억한다
     }
 
     ws.onclose = () => {

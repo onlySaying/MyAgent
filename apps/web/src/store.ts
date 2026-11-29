@@ -97,9 +97,12 @@ export const useApp = create<AppState>((set, get) => {
 
   const handle = (msg: ServerEnvelope) => {
     switch (msg.type) {
-      case MessageType.Welcome:
-        set({ protocol: (msg.data as WelcomeData).protocol })
+      case MessageType.Welcome: {
+        const w = msg.data as WelcomeData
+        set({ protocol: w.protocol })
+        if (w.resumed) console.info(`이어받기: 놓친 이벤트 ${w.replayed ?? 0}개`) // 화면 상태는 그대로 두고 뒤따르는 이벤트만 적용한다
         break
+      }
 
       case MessageType.SettingsState:
         set({ settings: msg.data as SettingsState })

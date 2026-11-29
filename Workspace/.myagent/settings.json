@@ -1,4 +1,7 @@
 {
+  // Redis(실시간 동기화). docker compose up -d로 켠다. 없거나 꺼져 있으면 서버 메모리로 대신한다
+  "redis": { "url": "redis://127.0.0.1:6379" },
+
   // 에이전트 목록입니다(교재 12장 확장). 첫 번째가 화면의 기본 탭입니다.
   // instructions: 이 에이전트만 읽는 페르소나 Instruction File (.myagent 폴더 기준)
   // toolKinds: 쓸 수 있는 Tool 분류. 노이는 파일을 고치지 않으므로 edit를 뺍니다.
