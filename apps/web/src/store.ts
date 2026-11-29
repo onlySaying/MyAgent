@@ -13,6 +13,7 @@ import {
   type ErrorData,
   type HistoryBlock,
   type HistoryMessage,
+  type MentionItemsData,
   type PermissionDecision,
   type PermissionModeName,
   type PermissionRequestData,
@@ -45,6 +46,10 @@ interface AppState {
   queued: number
   lastError?: string
   pendingPermission?: PermissionRequestData // 답을 기다리는 Permission 질문 (교재 10장). agentId가 묻는 에이전트
+  mention?: MentionItemsData // @ 팝업 목록 (교재 15장). 이 기기만의 상태라 서버가 방송하지 않는다
+
+  queryMention: (query: string) => void
+  clearMention: () => void
 
   sendChat: (text: string) => void
   cancel: () => void
@@ -187,6 +192,11 @@ export const useApp = create<AppState>((set, get) => {
         break
       }
 
+      case MessageType.MentionItems:
+        // 마지막으로 보낸 요청의 답만 받는다. 빨리 치면 옛 쿼리의 답이 늦게 올 수 있기 때문이다.
+        if (msg.replyTo === mentionRequestId) set({ mention: msg.data as MentionItemsData })
+        break
+
       case MessageType.Error:
         set({ lastError: (msg.data as ErrorData).message })
         break
@@ -213,8 +223,17 @@ export const useApp = create<AppState>((set, get) => {
     setMode: (mode) => client?.send(MessageType.SettingsSetMode, { mode }),
     cycleMode: () => client?.send(MessageType.SettingsCycleMode),
     clearError: () => set({ lastError: undefined }),
+    queryMention: (query) => {
+      mentionRequestId = client?.send(MessageType.MentionQuery, { query })
+    },
+    clearMention: () => {
+      mentionRequestId = undefined
+      set({ mention: undefined })
+    },
   }
 })
+
+let mentionRequestId: number | undefined
 
 export function useAgent(agentId: string | undefined): AgentState | undefined {
   // 에이전트 하나의 설정(Model, 생각, Effort, 이름)을 꺼냅니다.

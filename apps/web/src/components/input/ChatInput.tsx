@@ -1,7 +1,8 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useApp } from '../../store'
 import { agentStyle } from '../agent-style'
 import { CommandPopup, matchCommands } from './CommandPopup'
+import { MentionPopup, mentionQuery } from './MentionPopup'
 import { ModeSwitcher } from './ModeSwitcher'
 import { ModelSelector } from './ModelSelector'
 
@@ -41,7 +42,66 @@ export function ChatInput() {
     setSelected(0)
   }
 
+  // ── @ Mention 팝업 (교재 15.2절) ──
+  // 목록은 서버가 작업 폴더를 훑어 만든다. 입력이 바뀔 때마다 mention.query로 묻는다.
+  const mention = useApp((s) => s.mention)
+  const queryMention = useApp((s) => s.queryMention)
+  const clearMention = useApp((s) => s.clearMention)
+  const [mentionClosed, setMentionClosed] = useState(false)
+  const mq = matches.length === 0 && !mentionClosed ? mentionQuery(text) : undefined
+  const mentionOpen = !!mq && mention?.query === mq.query // 지금 쿼리에 대한 답이 와 있을 때만 그린다
+  const mentionIndex = mention ? Math.min(selected, Math.max(mention.items.length - 1, 0)) : 0
+
+  useEffect(() => {
+    if (mq) queryMention(mq.query)
+    else clearMention()
+  }, [mq?.query]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const replaceMention = (replacement: string) => {
+    // 마지막 @부터 끝까지를 바꾼다.
+    if (!mq) return
+    setText(text.slice(0, mq.at) + replacement)
+    setSelected(0)
+    area.current?.focus()
+  }
+  const pickMention = (index: number, intoFolder: boolean) => {
+    const item = mention?.items[index]
+    if (!item) return
+    if (intoFolder && item.kind === 'folder') replaceMention(`@${item.path}/`) // Tab: 폴더 안으로
+    else replaceMention(`${item.path} `) //                                       Enter: 경로 넣고 닫기(@는 사라진다)
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionOpen && mention && !e.nativeEvent.isComposing) {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && mention.items.length > 0) {
+        e.preventDefault()
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        setSelected((mentionIndex + step + mention.items.length) % mention.items.length)
+        return
+      }
+      if (e.key === 'Enter' && !e.shiftKey && mention.items.length > 0) {
+        e.preventDefault()
+        pickMention(mentionIndex, false)
+        return
+      }
+      if (e.key === 'Tab' && !e.shiftKey && mention.items.length > 0) {
+        e.preventDefault()
+        pickMention(mentionIndex, true)
+        return
+      }
+      if (e.key === 'ArrowLeft' && mention.basePath) {
+        // ←: 한 단계 위 폴더로. docs/weapons → docs/, docs → (맨 위)
+        e.preventDefault()
+        const up = mention.basePath.includes('/') ? mention.basePath.slice(0, mention.basePath.lastIndexOf('/')) + '/' : ''
+        replaceMention(`@${up}`)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setMentionClosed(true)
+        return
+      }
+    }
     if (matches.length > 0 && !e.nativeEvent.isComposing) {
       const item = matches[Math.min(selected, matches.length - 1)]
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -85,6 +145,7 @@ export function ChatInput() {
     <div className="border-t border-white/10 px-4 py-3">
       <div className="mx-auto w-full max-w-3xl">
         <CommandPopup items={matches} selected={Math.min(selected, matches.length - 1)} onPick={(c) => pick(c.name, true)} />
+        {mentionOpen && mention && <MentionPopup data={mention} selected={mentionIndex} onPick={(i) => pickMention(i, true)} />}
       </div>
       <div className="mx-auto w-full max-w-3xl rounded-2xl border border-white/15 bg-white/5 p-2">
         <textarea
@@ -96,6 +157,7 @@ export function ChatInput() {
           onChange={(e) => {
             setText(e.target.value)
             setPopupClosed(false)
+            setMentionClosed(false)
             setSelected(0)
           }}
           onKeyDown={onKeyDown}

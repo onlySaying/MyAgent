@@ -47,6 +47,13 @@ const SettingsSchema = z.object({
   helperModel: z.string().optional(),
   // 보조 호출(웹 검색, 페이지 요약)에 쓸 Model ID. 적지 않으면 대화를 맡은 회사의 작은 Model
   mcpServers: z.record(z.string(), McpServerSchema).default({}),
+  mention: z
+    .object({
+      // @ Mention 목록 규칙(교재 15.1절). 기본 제외 목록(점 폴더, bin, obj, node_modules)에 더해 뺄 것
+      exclude: z.array(z.string()).default([]), //           뺄 폴더 이름. 예: ["Archive"]
+      excludeExtensions: z.array(z.string()).default([]), // 뺄 확장자. 예: [".log"]
+    })
+    .prefault({}),
   // 연결할 MCP Server 목록(이름 → 설정)
 });
 

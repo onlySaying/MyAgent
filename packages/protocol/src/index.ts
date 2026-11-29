@@ -61,6 +61,10 @@ export const MessageType = {
   PermissionRequest: 'permission.request', //   S→C  이 Tool을 실행해도 되는지 물음 (모든 기기에)
   PermissionDecide: 'permission.decide', //     C→S  { toolUseId, decision }
   PermissionResolved: 'permission.resolved', // S→C  누군가 답했음. 다른 기기는 대화상자를 닫는다
+
+  // Mention (교재 15장)
+  MentionQuery: 'mention.query', // C→S  { query }  입력창의 마지막 @ 뒤 글자
+  MentionItems: 'mention.items', // S→C  { query, basePath, items }  그 요청에만 답한다(replyTo). 방송하지 않는다
 } as const;
 
 export type MessageTypeName = (typeof MessageType)[keyof typeof MessageType];
@@ -235,6 +239,22 @@ export interface ChatTurnEndData extends AgentRef {
 }
 
 export interface ChatStatusData { busy: boolean; queued: number } // queued: 대기열에 남은 메시지 수
+
+// ── Mention (교재 15장) ──
+
+export interface MentionQueryData { query: string }
+
+export interface MentionItem {
+  name: string; //  파일 또는 폴더 이름
+  path: string; //  작업 폴더 기준 상대 경로 (구분자 /). 고르면 이 글자가 입력창에 들어간다
+  kind: 'folder' | 'file';
+}
+
+export interface MentionItemsData {
+  query: string; //    어떤 쿼리에 대한 답인지 (늦게 온 옛 답을 버릴 때 쓴다)
+  basePath: string; // 지금 보고 있는 폴더 ("" = 작업 폴더 맨 위)
+  items: MentionItem[];
+}
 
 export interface ErrorData { message: string }
 export interface WelcomeData { protocol: number; server: string }

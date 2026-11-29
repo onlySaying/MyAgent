@@ -22,6 +22,7 @@ import { AgentHub } from '../agent/agent-hub.service.js';
 import { AgentRunner } from '../agent/agent-runner.service.js';
 import { CommandRegistry } from '../command/command-registry.service.js';
 import { SkillRegistry } from '../skill/skill-registry.service.js';
+import { MentionProvider } from '../mention/mention-provider.service.js';
 import type { Agent } from '../agent/agent.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
@@ -47,6 +48,7 @@ export class MessageRouter {
     private readonly mcp: McpConnector,
     private readonly commands: CommandRegistry,
     private readonly skills: SkillRegistry,
+    private readonly mentions: MentionProvider,
   ) {}
 
   settingsState(): SettingsState {
@@ -131,6 +133,12 @@ export class MessageRouter {
 
       case MessageType.ChatCancel:
         this.runner.cancel();
+        return;
+
+      case MessageType.MentionQuery:
+        // 묻은 기기에만 답한다(replyTo). 화면마다 입력 중인 글자가 다르므로 방송하지 않는다.
+        if (typeof data.query !== 'string') return fail('Expected { query: string }.');
+        client.send(MessageType.MentionItems, this.mentions.query(data.query), msg.id);
         return;
 
       case MessageType.PermissionDecide: {
