@@ -21,6 +21,8 @@ export interface RoomInput {
   modelText?: string; // Model(노이·시안)에게 갈 글. Skill이면 Skill 지시로 바뀐다(14.4절). 없으면 text
   addressed?: string[]; // @노이, @시안으로 부른 에이전트 id. 이 순서로 먼저 말한다(MentionMiddleware)
   attachment?: string; //  @파일·폴더의 내용. 처음 말하는 에이전트에게만 붙인다(MentionMiddleware)
+  taskId?: string; //       교재 19장: 외부 에이전트가 MCP로 맡긴 작업이면 그 id
+  caller?: string; //       교재 19장: 맡긴 쪽 이름(ClaudeCode 등). 화면 말풍선에 [이름]으로
   from?: string; //         교재 18장: Teammate의 보고면 그 Teammate 이름. 사용자 메시지가 아니다
   images?: { mediaType: string; data: string }[]; // 교재 17장: 첨부 이미지. 이것도 처음 말하는 에이전트에게만
 }

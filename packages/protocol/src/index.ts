@@ -237,7 +237,7 @@ export interface UsageLine {
 export type SystemLevel = 'info' | 'error';
 
 export type HistoryMessage =
-  | { role: 'user'; id: string; text: string; images?: ImageRef[] }
+  | { role: 'user'; id: string; text: string; images?: ImageRef[]; caller?: string } // caller: 외부 에이전트가 맡긴 일이면 그 이름(교재 19.6절)
   | { role: 'assistant'; id: string; agentId: string; blocks: HistoryBlock[]; usage: UsageLine[]; stopReason?: string } // agentId: 화자
   | { role: 'system'; id: string; level: SystemLevel; text: string };
 
@@ -264,7 +264,7 @@ export interface PermissionRequestData extends AgentRef { // agentId: 허락을 
 export interface PermissionDecideData { toolUseId: string; decision: PermissionDecision }
 export interface PermissionResolvedData { toolUseId: string; decision: PermissionDecision }
 
-export interface ChatUserMessageData { id: string; text: string; images?: ImageRef[] }
+export interface ChatUserMessageData { id: string; text: string; images?: ImageRef[]; caller?: string }
 
 export interface ChatDeltaData extends AgentRef { // agentId: 화자
   messageId: string; // 이 조각이 속한 assistant 메시지

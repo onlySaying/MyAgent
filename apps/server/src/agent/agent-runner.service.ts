@@ -34,6 +34,7 @@ import { MentionMiddleware } from '../mention/mention-middleware.js';
 import { TokenTracker } from '../token/token-tracker.service.js';
 import { ImageStore } from '../image/image-store.service.js';
 import { Runtime } from '../core/runtime.js';
+import { RemoteTaskStore } from '../remote/remote-task-store.service.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -81,6 +82,7 @@ export class AgentRunner {
     skills: SkillRegistry,
     private readonly tracker: TokenTracker,
     private readonly imageStore: ImageStore,
+    private readonly tasks: RemoteTaskStore,
   ) {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
@@ -118,10 +120,11 @@ export class AgentRunner {
     this.system(level, text);
   }
 
-  enqueue(text: string, images: { mediaType: string; data: string }[] = []): string | null {
+  enqueue(text: string, images: { mediaType: string; data: string }[] = [], meta: { taskId?: string; caller?: string } = {}): string | null {
     // 대기열에 넣습니다. 거절하면 이유를, 받으면 null을 돌려줍니다.
+    // meta: 외부 에이전트가 MCP로 맡긴 작업이면 작업 id와 맡긴 쪽 이름(교재 19장)
     if (!text.trim() && images.length === 0) return '빈 메시지입니다.';
-    this.queue.push({ id: randomUUID(), text, images: images.length ? images : undefined });
+    this.queue.push({ id: randomUUID(), text, images: images.length ? images : undefined, ...meta });
     this.broadcastStatus();
     void this.drain();
     return null;
@@ -143,6 +146,7 @@ export class AgentRunner {
   cancel(): void {
     // 대기열을 비우고 지금 만드는 응답을 멈춥니다. 시안이 일하는 중이면 시안도 같은 신호로 멈춥니다. (교재에는 없음)
     const dropped = this.queue.length;
+    for (const m of this.queue) if (m.taskId) this.tasks.finish(m.taskId, { cancelled: true }); // 맡긴 작업도 취소로
     this.queue.length = 0;
     this.abort?.abort();
     if (!this.running && dropped > 0) this.system('info', `대기 중이던 메시지 ${dropped}개를 취소했습니다.`);
@@ -186,9 +190,17 @@ export class AgentRunner {
     }
   }
 
+  private currentTaskId?: string;
+  private lastSpoken: string[] = []; // 이번 메시지에 에이전트들이 한 말("노이: …"). 외부 작업의 결과가 된다(교재 19장)
+  private inputNotes: { level: SystemLevel; text: string }[] = []; // 이번 메시지 처리 중 남긴 안내(Command 결과, 오류)
+
   private async process(msg: QueuedMessage): Promise<void> {
     // 차례가 온 메시지를 Pipeline에 넣습니다. Command면 CommandMiddleware가 처리하고, 아니면 대화(converse)로 갑니다.
     this.abort = new AbortController();
+    this.currentTaskId = msg.taskId;
+    this.lastSpoken = [];
+    this.inputNotes = [];
+    if (msg.taskId) this.tasks.running(msg.taskId);
     try {
       await this.pipeline.execute(msg);
     } catch (e) {
@@ -196,6 +208,12 @@ export class AgentRunner {
       if (!aborted) this.log.error(`처리 실패: ${String(e)}`);
       this.system(aborted ? 'info' : 'error', aborted ? '중지했습니다.' : describeError(e));
     } finally {
+      if (msg.taskId) {
+        // 외부 작업의 결과: 에이전트들이 한 말, 없으면(Command 등) 남긴 안내. 오류 안내가 있으면 error로.
+        const errors = this.inputNotes.filter((n) => n.level === 'error').map((n) => n.text);
+        const text = this.lastSpoken.join('\n\n') || this.inputNotes.filter((n) => n.level === 'info').map((n) => n.text).join('\n');
+        this.tasks.finish(msg.taskId, { text, error: errors.join('\n') || undefined, cancelled: this.abort.signal.aborted });
+      }
       this.abort = undefined;
     }
   }
@@ -218,10 +236,12 @@ export class AgentRunner {
     const imageRefs = msg.images ? this.imageStore.save(msg.images) : undefined;
     // 이미지 원본은 서버 메모리에, 화면 기록에는 id만(교재 17장 확장). 기기들은 /images/{id}로 받아 그린다.
     const imageNote = msg.images?.length ? ` [이미지 ${msg.images.length}장]` : '';
-    this.room.push({ speaker: USER, text: (msg.modelText ?? msg.text) + imageNote });
+    const callerNote = msg.caller ? `[${msg.caller}(외부 에이전트)가 맡긴 일] ` : '';
+    this.room.push({ speaker: USER, text: callerNote + (msg.modelText ?? msg.text) + imageNote });
+    // 외부 에이전트가 맡긴 일이면 주인님이 아니라는 표시를 붙인다. 노이·시안이 그 사람을 주인님으로 착각하지 않게.
     // 방의 대화(감독과 두 번째 화자가 보는 글)에는 "이미지가 있었다"는 표시만. 이미지 자체는 처음 말하는 에이전트에게만 간다.
-    this.store.addUser(userMessageId, msg.text, imageRefs);
-    this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text, images: imageRefs });
+    this.store.addUser(userMessageId, msg.text, imageRefs, msg.caller);
+    this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text, images: imageRefs, caller: msg.caller });
 
     await this.speak(msg, msg.addressed ?? []);
   }
@@ -280,6 +300,7 @@ export class AgentRunner {
         if (said) {
           this.room.push({ speaker: agent.id, text: said });
           spokenThisTime.push(said);
+          this.lastSpoken.push(`${agent.profile.name}: ${said}`);
         }
         if (stopReason !== 'end_turn') agent.session.conversation.repairAfterFailure(span);
         current = undefined;
@@ -338,6 +359,7 @@ export class AgentRunner {
         // 답이 올 때까지 질문을 보관하고 모든 기기에 묻습니다. 가장 먼저 답한 기기의 결정을 따릅니다.
         const data: PermissionRequestData = { agentId, messageId, toolUseId: evt.toolUseId, name: evt.name, input: evt.input, kind: evt.toolKind };
         this.pending = { data, decide: evt.decide };
+        for (const m of [this.currentTaskId].filter(Boolean)) this.tasks.poke(m!); // 외부 작업을 기다리는 쪽에 "허락 필요"를 바로 알린다
         this.store.toolAwaitingApproval(messageId, evt.toolUseId, evt.name, evt.input);
         this.hub.broadcast<PermissionRequestData>(MessageType.PermissionRequest, data);
         break;
@@ -382,6 +404,7 @@ export class AgentRunner {
   }
 
   private system(level: SystemLevel, text: string): void {
+    this.inputNotes.push({ level, text });
     const m = this.store.addSystem(level, text);
     this.hub.broadcast<ChatSystemData>(MessageType.ChatSystem, { id: m.id, level, text });
   }

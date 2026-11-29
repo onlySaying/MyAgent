@@ -4,9 +4,13 @@ import type { ImageRef } from '@myagent/protocol'
 // 서버가 차례가 온 메시지만 방송하므로, 대기 중인 메시지는 아직 여기 나타나지 않습니다.
 // 이미지는 서버가 보관한 것을 /images/{id}로 받아 그립니다. 누르면 새 탭에서 크게 봅니다.
 
-export function UserMessage({ text, images }: { text: string; images?: ImageRef[] }) {
+export function UserMessage({ text, images, caller }: { text: string; images?: ImageRef[]; caller?: string }) {
   return (
     <div className="flex max-w-[85%] flex-col items-end gap-1.5 self-end">
+      {caller && (
+        // 교재 19.6절: 외부 에이전트(Claude Code 등)가 MCP로 맡긴 일이면 누가 보냈는지 표시한다
+        <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-200">[{caller}]</span>
+      )}
       {images && images.length > 0 && (
         <div className="flex flex-wrap justify-end gap-1.5">
           {images.map((img) => (

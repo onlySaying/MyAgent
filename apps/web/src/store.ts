@@ -136,7 +136,7 @@ export const useApp = create<AppState>((set, get) => {
       case MessageType.ChatUserMessage: {
         const d = msg.data as ChatUserMessageData
         if (!get().messages.some((m) => m.role === 'user' && m.id === d.id))
-          set({ messages: [...get().messages, { role: 'user', id: d.id, text: d.text, images: d.images }] })
+          set({ messages: [...get().messages, { role: 'user', id: d.id, text: d.text, images: d.images, caller: d.caller }] })
         break
       }
 
