@@ -16,6 +16,8 @@ import {
   type SystemLevel,
 } from '@myagent/protocol';
 import { ChatStore } from '../chat/chat-store.service.js';
+import { modeNote } from '../prompt/mode-notes.js';
+import { ToolRegistry } from '../tool/tool-registry.service.js';
 import { estimateCostUsd } from '../model/model.js';
 import { ModelRegistry } from '../model/model-registry.service.js';
 import { ProviderRegistry } from '../provider/provider-registry.service.js';
@@ -57,7 +59,13 @@ export class AgentRunner {
     private readonly hub: ConnectionHub,
     private readonly models: ModelRegistry,
     private readonly providers: ProviderRegistry,
+    private readonly tools: ToolRegistry,
   ) {}
+
+  announce(level: SystemLevel, text: string): void {
+    // 서버 쪽에서 화면에 안내를 남깁니다(예: Permission Mode가 바뀌었다).
+    this.system(level, text);
+  }
 
   enqueue(text: string): string | null {
     // 대기열에 넣습니다. 거절하면 이유를, 받으면 null을 돌려줍니다.
@@ -126,7 +134,12 @@ export class AgentRunner {
       return;
     }
 
-    const span = this.session.conversation.addMessageSpan({ text: msg.text });
+    const conversation = this.session.conversation;
+    const previousMode = conversation.lastMode;
+    const span = conversation.addMessageSpan({ text: msg.text });
+    span.mode = this.session.permissionMode;
+    if (span.mode !== previousMode) span.systemNote = modeNote(span.mode, this.tools.namesOfKind('edit'));
+    // Mode가 바뀐 뒤 첫 메시지 바로 뒤에 Mode 안내를 한 번 끼워 넣습니다(대화 중간 system 메시지, mode-notes.ts 참고).
     const messageId = span.id;
     this.store.addUser(messageId, msg.text);
     this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: messageId, text: msg.text });

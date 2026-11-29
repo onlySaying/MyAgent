@@ -8,6 +8,8 @@ import {
   type ErrorData,
   type PermissionDecideData,
   type PermissionDecision,
+  type PermissionModeName,
+  PERMISSION_MODES,
   type SettingsState,
   type WelcomeData,
 } from '@myagent/protocol';
@@ -19,7 +21,10 @@ import { AgentRunner } from '../agent/agent-runner.service.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { AgentSettings } from '../core/agent-settings.js';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
+import { AgentSession } from '../agent/agent-session.service.js';
 import type { ClientConnection } from './client-connection.js';
+
+const MODE_LABEL: Record<PermissionModeName, string> = { manual: '수동(매번 묻기)', acceptEdits: '편집 자동 허용', plan: '계획' };
 
 @Injectable()
 export class MessageRouter {
@@ -33,6 +38,7 @@ export class MessageRouter {
     private readonly runner: AgentRunner,
     private readonly agent: AgentSettings,
     private readonly mcp: McpConnector,
+    private readonly session: AgentSession,
   ) {}
 
   settingsState(): SettingsState {
@@ -49,6 +55,7 @@ export class MessageRouter {
       profile: this.agent.data.agent,
       workspace: AgentPaths.rootPath,
       mcpServers: this.mcp.statuses(),
+      permissionMode: this.session.permissionMode,
     };
   }
 
@@ -88,6 +95,20 @@ export class MessageRouter {
         if (typeof data.effort !== 'string' || !(EFFORT_ORDER as string[]).includes(data.effort)) return fail('Unknown effort.');
         this.settings.setEffort(data.effort as EffortName);
         return;
+
+      case MessageType.SettingsSetMode:
+      case MessageType.SettingsCycleMode: {
+        const current = this.session.permissionMode;
+        const mode =
+          msg.type === MessageType.SettingsCycleMode
+            ? PERMISSION_MODES[(PERMISSION_MODES.indexOf(current) + 1) % PERMISSION_MODES.length]
+            : (data.mode as PermissionModeName);
+        if (!PERMISSION_MODES.includes(mode)) return fail('Unknown mode.');
+        if (mode === this.session.permissionMode) return;
+        this.session.setPermissionMode(mode); // 바뀌면 onModeChanged가 모든 기기에 새 설정을 방송한다
+        this.runner.announce('info', `Permission Mode: ${MODE_LABEL[mode]}`);
+        return;
+      }
 
       case MessageType.ChatSend: {
         const text = (data as Partial<ChatSendData>).text;

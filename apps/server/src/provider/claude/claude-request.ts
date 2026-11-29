@@ -63,6 +63,9 @@ export function toMessages(spans: readonly MessageSpan[], prefixKey?: string): B
 
   for (const span of spans) {
     messages.push({ role: 'user', content: [{ type: 'text', text: span.userInput.text }] });
+    if (span.systemNote) messages.push({ role: 'system', content: span.systemNote });
+    // 대화 중간 system 메시지(교재 11장의 Permission Mode 안내). user 메시지 바로 뒤에 오고, 다음은 assistant이거나 맨 끝이어야 한다.
+    // 앞부분(System Prompt, Tool, 이전 대화)을 건드리지 않으므로 캐시와 생각 Block이 그대로 유지된다.
 
     for (const a of span.assistantSpans) {
       const keepThinking = a.prefixKey === prefixKey;

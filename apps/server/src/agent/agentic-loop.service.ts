@@ -55,7 +55,8 @@ export class AgenticLoop {
       if (result.kind === 'executeTools') {
         for (const call of result.toolCalls) {
           // ── Permission 확인 (교재 10.1절) ──
-          if (this.permissions.check(call.name) === 'ask') {
+          if (this.permissions.check(call.name, this.session.permissionMode) === 'ask') {
+            // 지금 Mode로 판정합니다. 응답 도중 Mode를 바꾸면 다음 Tool부터 바로 적용됩니다(코드로 막는 부분).
             let resolve!: (d: PermissionDecision) => void;
             const promise = new Promise<PermissionDecision>((r) => (resolve = r));
             // 나중에 채우는 약속: resolve를 바깥(AgentRunner)에 건네고, 누가 resolve(답)를 부르면 promise가 풀린다.

@@ -32,6 +32,10 @@ export const MessageType = {
   SettingsSelectModel: 'settings.selectModel', // C→S { modelId }
   SettingsSetThinking: 'settings.setThinking', // C→S { enabled }
   SettingsSetEffort: 'settings.setEffort', //     C→S { effort }
+  SettingsSetMode: 'settings.setMode', //         C→S { mode }  Permission Mode (교재 11장)
+  SettingsCycleMode: 'settings.cycleMode', //     C→S 다음 Mode로 (Shift+Tab). 어느 Mode가 "다음"인지는 서버가 정한다
+  // 화면이 "지금이 manual이니 다음은 acceptEdits"라고 계산해 보내면, 빠르게 두 번 누를 때 서버 답이 오기 전이라
+  // 두 번 다 acceptEdits를 보내는 문제가 생긴다. 지금 상태를 아는 서버가 돌리면 몇 번을 눌러도 정확하다.
 
   // 대화 (교재 7장)
   ChatSend: 'chat.send', //             C→S  { text }  응답 중이면 대기열에 들어간다
@@ -94,7 +98,15 @@ export interface SettingsState {
   profile: { name: string; role: string }; // 작업 폴더 settings.json의 프로필 (교재 8.3절). 화면 제목에 쓴다
   workspace: string; //                      작업 폴더 경로
   mcpServers: McpServerStatus[]; //          MCP Server 연결 상태 (교재 9장)
+  permissionMode: PermissionModeName; //     Permission Mode (교재 11장)
 }
+
+export type PermissionModeName = 'manual' | 'acceptEdits' | 'plan';
+// manual     : 읽기가 아닌 Tool은 쓸 때마다 묻는다 (10장)
+// acceptEdits: 편집 Tool은 묻지 않는다. 웹 검색 같은 다른 Tool은 manual처럼 묻는다
+// plan       : 계획만 세운다. 읽기만 하라고 안내하고, 읽기가 아닌 Tool은 항상 허용한 것이라도 매번 묻는다
+export const PERMISSION_MODES: readonly PermissionModeName[] = ['manual', 'acceptEdits', 'plan'];
+export interface SetModeData { mode: PermissionModeName }
 
 export interface McpServerStatus {
   name: string;

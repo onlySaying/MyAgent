@@ -13,6 +13,7 @@ import {
   type HistoryBlock,
   type HistoryMessage,
   type PermissionDecision,
+  type PermissionModeName,
   type PermissionRequestData,
   type PermissionResolvedData,
   type ServerEnvelope,
@@ -48,6 +49,8 @@ interface AppState {
   selectModel: (modelId: string) => void
   setThinking: (enabled: boolean) => void
   setEffort: (effort: EffortName) => void
+  setMode: (mode: PermissionModeName) => void
+  cycleMode: () => void
   clearError: () => void
 }
 
@@ -203,6 +206,8 @@ export const useApp = create<AppState>((set, get) => {
     selectModel: (modelId) => client?.send(MessageType.SettingsSelectModel, { modelId }),
     setThinking: (enabled) => client?.send(MessageType.SettingsSetThinking, { enabled }),
     setEffort: (effort) => client?.send(MessageType.SettingsSetEffort, { effort }),
+    setMode: (mode) => client?.send(MessageType.SettingsSetMode, { mode }),
+    cycleMode: () => client?.send(MessageType.SettingsCycleMode),
     clearError: () => set({ lastError: undefined }),
   }
 })

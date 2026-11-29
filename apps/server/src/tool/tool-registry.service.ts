@@ -31,6 +31,11 @@ export class ToolRegistry {
     return this.tools.get(name)?.kind;
   }
 
+  namesOfKind(kind: ToolKind): string[] {
+    // Accept Edits 안내에 편집 Tool의 이름을 적을 때 씁니다(교재 11.2절).
+    return [...this.tools.values()].filter((t) => t.kind === kind).map((t) => t.name);
+  }
+
   getDefinitions(): ToolDefinition[] {
     // 등록 순서가 매번 같아야 Prompt Caching이 깨지지 않습니다(4.3절). Map은 넣은 순서를 지킵니다.
     return [...this.tools.values()].map((t) => t.definition());

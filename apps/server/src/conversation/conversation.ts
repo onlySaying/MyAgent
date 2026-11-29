@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { PermissionModeName } from '@myagent/protocol';
 import type { Block } from '../core/block.js';
 
 // 대화 기록입니다. (교재 3.5절 UserInput, AssistantSpan, MessageSpan, Conversation)
@@ -38,6 +39,12 @@ export class MessageSpan {
 
   readonly assistantSpans: AssistantSpan[] = [];
 
+  mode: PermissionModeName = 'manual';
+  // 이 메시지를 처리하기 시작할 때의 Permission Mode (교재 11장)
+
+  systemNote?: string;
+  // 이 사용자 메시지 바로 뒤에 넣을 system 안내입니다(Mode가 바뀌었을 때 한 번). 한 번 정하면 고치지 않습니다.
+
   constructor(readonly userInput: UserInput) {}
 }
 
@@ -52,6 +59,11 @@ export class Conversation {
     const span = new MessageSpan(input);
     this.messageSpans.push(span);
     return span;
+  }
+
+  get lastMode(): PermissionModeName {
+    // 대화 기록에 마지막으로 적힌 Mode. 실패해서 지운 메시지는 목록에 없으므로 자연히 빠진다.
+    return this.messageSpans.at(-1)?.mode ?? 'manual';
   }
 
   repairAfterFailure(span: MessageSpan): void {

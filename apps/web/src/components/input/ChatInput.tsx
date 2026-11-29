@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { useApp } from '../../store'
 import { EffortLevelSelector } from './EffortLevelSelector'
+import { ModeSwitcher } from './ModeSwitcher'
 import { ModelSelector } from './ModelSelector'
 import { ThinkingToggle } from './ThinkingToggle'
 
@@ -25,7 +26,16 @@ export function ChatInput() {
     area.current?.focus()
   }
 
+  const cycleMode = useApp((s) => s.cycleMode)
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Tab' && e.shiftKey) {
+      // Shift+Tab: Permission Mode를 다음 것으로 돌린다(Claude Code와 같은 단축키). 교재는 JS Interop으로 잡는다.
+      // "다음"은 서버가 정한다. 빠르게 여러 번 눌러도 정확하게 돈다.
+      e.preventDefault()
+      cycleMode()
+      return
+    }
     // 한글 입력 중(조합 중)에 누른 Enter는 글자를 확정하는 Enter라서 보내면 안 된다.
     // 교재 6.4절이 JS Interop으로 풀던 문제를 여기서는 isComposing 한 줄로 막는다.
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -48,6 +58,7 @@ export function ChatInput() {
         />
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex flex-wrap items-center gap-2">
+            <ModeSwitcher />
             <ModelSelector />
             <ThinkingToggle />
             <EffortLevelSelector />
