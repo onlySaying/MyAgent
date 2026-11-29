@@ -30,7 +30,8 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
 
   onApplicationBootstrap(): void {
     const server = this.http.httpAdapter.getHttpServer() as Server;
-    this.wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 * 1024 });
+    this.wss = new WebSocketServer({ server, path: '/ws', maxPayload: 32 * 1024 * 1024 });
+    // 메시지 하나의 최대 크기. 교재 17장: 이미지(5MB × 4장, Base64면 약 1.33배)가 들어가도록 32MB. 화면은 보통 줄여서 1MB 안쪽으로 보낸다
 
     this.wss.on('connection', (socket, req) => {
       const client = new ClientConnection(socket, req.socket.remoteAddress ?? '?');

@@ -31,6 +31,7 @@ import { SkillTool } from './tool/tools/skill.tool.js';
 import { SkillRegistry } from './skill/skill-registry.service.js';
 import { MentionProvider } from './mention/mention-provider.service.js';
 import { TokenTracker } from './token/token-tracker.service.js';
+import { ImageController, ImageStore } from './image/image-store.service.js';
 
 @Controller()
 class HealthController {
@@ -44,7 +45,7 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController],
+  controllers: [HealthController, ImageController],
   providers: [
     // 서비스 등록입니다. 교재 Program.cs의 Builder.Services.AddSingleton<...>()에 해당합니다.
     // Nest는 @Injectable() 클래스를 기본으로 하나만 만들어 함께 씁니다(Singleton).
@@ -90,6 +91,8 @@ class HealthController {
     { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand] },
     // "모든 Command" 목록입니다. 새 Command는 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다(Tool과 같은 방식).
     CommandRegistry,
+
+    ImageStore, //                                         ── Image Module ── (교재 17장: 첨부 이미지 보관, /images/{id})
 
     TokenTracker, //                                       ── Token Module ── (교재 16장: Context 사용량)
 

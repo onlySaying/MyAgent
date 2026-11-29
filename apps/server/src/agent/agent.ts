@@ -37,12 +37,12 @@ export class Agent {
     return this.session.profile;
   }
 
-  beginSpan(text: string, editToolNames: string[]): MessageSpan {
+  beginSpan(text: string, editToolNames: string[], images?: { mediaType: string; data: string }[]): MessageSpan {
     // 이 에이전트의 대화 기록에 새 메시지(방에서 새로 들은 말)를 엽니다.
     // Mode가 바뀐 뒤 첫 메시지면 바로 뒤에 Mode 안내를 한 번 끼워 넣습니다(교재 11장, mode-notes.ts).
     const conversation = this.session.conversation;
     const previousMode = conversation.lastMode;
-    const span = conversation.addMessageSpan({ text });
+    const span = conversation.addMessageSpan({ text, images: images?.length ? images : undefined });
     span.mode = this.session.permissionMode;
     if (span.mode !== previousMode) span.systemNote = modeNote(span.mode, this.session.canUseKind('edit') ? editToolNames : []);
     return span;

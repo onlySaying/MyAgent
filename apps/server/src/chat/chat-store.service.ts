@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { HistoryBlock, HistoryMessage, SystemLevel, UsageLine } from '@myagent/protocol';
+import type { HistoryBlock, HistoryMessage, ImageRef, SystemLevel, UsageLine } from '@myagent/protocol';
 
 // 화면용 대화 기록입니다. (교재 7.2절 ChatStore)
 //
@@ -40,8 +40,8 @@ export class ChatStore {
     return structuredClone(this.messages);
   }
 
-  addUser(id: string, text: string): void {
-    this.messages.push({ role: 'user', id, text });
+  addUser(id: string, text: string, images?: ImageRef[]): void {
+    this.messages.push({ role: 'user', id, text, ...(images?.length ? { images } : {}) });
   }
 
   addSystem(level: SystemLevel, text: string): { id: string; level: SystemLevel; text: string } {

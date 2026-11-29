@@ -3,6 +3,7 @@ import { useApp } from '../../store'
 import { agentStyle } from '../agent-style'
 import { CommandPopup, matchCommands } from './CommandPopup'
 import { ContextMeter } from './ContextMeter'
+import { MAX_IMAGES, prepareImage, type PendingImage } from './image-prepare'
 import { MentionPopup, mentionQuery } from './MentionPopup'
 import { ModeSwitcher } from './ModeSwitcher'
 import { ModelSelector } from './ModelSelector'
@@ -19,14 +20,33 @@ export function ChatInput() {
   const queued = useApp((s) => s.queued)
   const agents = useApp((s) => s.settings?.agents)
   const connected = useApp((s) => s.connection === 'open')
-  const canSend = connected && text.trim().length > 0
+  // ── 이미지 첨부 (교재 17장) ──
+  // 📎 버튼으로 고르거나, 입력창에 붙여넣기(Ctrl+V)합니다. 보내기 전에 긴 변 1568px로 줄입니다(image-prepare.ts).
+  const [images, setImages] = useState<PendingImage[]>([])
+  const fileInput = useRef<HTMLInputElement>(null)
+  const setError = (message: string) => useApp.setState({ lastError: message })
+  const addFiles = async (files: File[]) => {
+    const room = MAX_IMAGES - images.length
+    if (files.length > room) setError(`이미지는 한 번에 ${MAX_IMAGES}장까지예요.`)
+    for (const file of files.slice(0, Math.max(0, room))) {
+      try {
+        const img = await prepareImage(file)
+        setImages((prev) => (prev.length < MAX_IMAGES ? [...prev, img] : prev))
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e)) // 형식이 다르거나 너무 크면 까닭을 알린다
+      }
+    }
+  }
+
+  const canSend = connected && (text.trim().length > 0 || images.length > 0)
   // 응답 중에도 보낼 수 있다. 서버 대기열에 들어가 차례가 오면 처리된다(교재 7.3·7.4절).
 
   const send = (override?: string) => {
     const value = (override ?? text).trim()
-    if (!connected || !value) return
-    sendChat(value)
+    if (!connected || (!value && images.length === 0)) return
+    sendChat(value, images.map(({ mediaType, data }) => ({ mediaType, data })))
     setText('')
+    setImages([])
     area.current?.focus()
   }
 
@@ -150,7 +170,32 @@ export function ChatInput() {
         {mentionOpen && mention && <MentionPopup data={mention} selected={mentionIndex} onPick={(i) => pickMention(i, true)} />}
       </div>
       <div className="mx-auto w-full max-w-3xl rounded-2xl border border-white/15 bg-white/5 p-2">
+        {images.length > 0 && (
+          // 미리보기(교재 17.3절 ImagePreview). ✕로 뺀다
+          <div className="flex flex-wrap gap-2 px-2 pt-1">
+            {images.map((img, i) => (
+              <div key={i} className="relative">
+                <img src={img.previewUrl} alt={img.name} title={img.name} className="h-16 w-16 rounded-md border border-white/15 object-cover" />
+                <button
+                  className="absolute -right-1.5 -top-1.5 h-5 w-5 rounded-full bg-black/80 text-xs text-white/80 hover:text-white"
+                  title="빼기"
+                  onClick={() => setImages(images.filter((_, j) => j !== i))}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <textarea
+          onPaste={(e) => {
+            // 붙여넣은 것 중 이미지가 있으면 첨부한다(스크린샷을 바로 붙일 때 편하다)
+            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
+            if (files.length > 0) {
+              e.preventDefault()
+              void addFiles(files)
+            }
+          }}
           ref={area}
           className="max-h-48 min-h-[44px] w-full resize-none bg-transparent px-2 py-1.5 outline-none placeholder:text-white/30"
           placeholder={connected ? `${agents?.map((a) => a.name).join('·') ?? ''}에게 말 걸기` : '서버에 연결하는 중…'}
@@ -166,6 +211,25 @@ export function ChatInput() {
         />
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              className="rounded-md border border-white/15 px-2 py-1 text-xs text-white/70 hover:bg-white/10 disabled:opacity-30"
+              title={`이미지 첨부 (PNG, JPEG, GIF, WebP · ${MAX_IMAGES}장까지 · 붙여넣기도 됩니다)`}
+              disabled={images.length >= MAX_IMAGES}
+              onClick={() => fileInput.current?.click()}
+            >
+              📎
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              multiple
+              hidden
+              onChange={(e) => {
+                void addFiles([...(e.target.files ?? [])])
+                e.target.value = '' // 같은 파일을 다시 고를 수 있게
+              }}
+            />
             <ModeSwitcher />
             {agents?.map((a) => (
               // 에이전트마다 Model을 고른다. 생각·Effort는 설정 패널에서.

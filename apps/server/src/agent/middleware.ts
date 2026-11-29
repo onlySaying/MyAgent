@@ -21,6 +21,7 @@ export interface RoomInput {
   modelText?: string; // Model(노이·시안)에게 갈 글. Skill이면 Skill 지시로 바뀐다(14.4절). 없으면 text
   addressed?: string[]; // @노이, @시안으로 부른 에이전트 id. 이 순서로 먼저 말한다(MentionMiddleware)
   attachment?: string; //  @파일·폴더의 내용. 처음 말하는 에이전트에게만 붙인다(MentionMiddleware)
+  images?: { mediaType: string; data: string }[]; // 교재 17장: 첨부 이미지. 이것도 처음 말하는 에이전트에게만
 }
 
 export type Handler = (input: RoomInput) => Promise<void>;

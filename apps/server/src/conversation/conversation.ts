@@ -13,6 +13,8 @@ import type { Block } from '../core/block.js';
 
 export interface UserInput {
   text: string;
+  images?: { mediaType: string; data: string }[];
+  // 교재 17장: 첨부 이미지(Base64). Provider가 회사의 Image Block으로 바꾼다
 }
 
 export interface ToolExecution {

@@ -24,6 +24,7 @@ import { CommandRegistry } from '../command/command-registry.service.js';
 import { SkillRegistry } from '../skill/skill-registry.service.js';
 import { MentionProvider } from '../mention/mention-provider.service.js';
 import { TokenTracker } from '../token/token-tracker.service.js';
+import { ImageStore } from '../image/image-store.service.js';
 import type { Agent } from '../agent/agent.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
@@ -51,6 +52,7 @@ export class MessageRouter {
     private readonly skills: SkillRegistry,
     private readonly mentions: MentionProvider,
     private readonly tracker: TokenTracker,
+    private readonly images: ImageStore,
   ) {}
 
   settingsState(): SettingsState {
@@ -127,9 +129,11 @@ export class MessageRouter {
 
       case MessageType.ChatSend: {
         const text = (data as Partial<ChatSendData>).text;
-        if (typeof text !== 'string') return fail('Expected { text: string }.');
+        if (typeof text !== 'string') return fail('Expected { text: string, images? }.');
+        const images = this.images.validate((data as Partial<ChatSendData>).images);
+        if (typeof images === 'string') return fail(images);
         // 대기열에 넣고 바로 돌아온다. 진행 상황은 chat.* 방송으로 간다.
-        const reason = this.runner.enqueue(text);
+        const reason = this.runner.enqueue(text, images);
         if (reason) fail(reason);
         return;
       }

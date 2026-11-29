@@ -8,7 +8,7 @@ import { UserMessage } from './UserMessage'
 export function MessageBubble({ message }: { message: UiMessage }) {
   switch (message.role) {
     case 'user':
-      return <UserMessage text={message.text} />
+      return <UserMessage text={message.text} images={message.images} />
     case 'assistant':
       return <AssistantMessage message={message} />
     case 'system':

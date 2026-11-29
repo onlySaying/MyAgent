@@ -13,6 +13,7 @@ import {
   type ErrorData,
   type HistoryBlock,
   type HistoryMessage,
+  type ImageInput,
   type MentionItemsData,
   type PermissionDecision,
   type PermissionModeName,
@@ -51,7 +52,7 @@ interface AppState {
   queryMention: (query: string) => void
   clearMention: () => void
 
-  sendChat: (text: string) => void
+  sendChat: (text: string, images?: ImageInput[]) => void
   cancel: () => void
   decide: (decision: PermissionDecision) => void
   selectModel: (agentId: string, modelId: string) => void
@@ -133,7 +134,7 @@ export const useApp = create<AppState>((set, get) => {
       case MessageType.ChatUserMessage: {
         const d = msg.data as ChatUserMessageData
         if (!get().messages.some((m) => m.role === 'user' && m.id === d.id))
-          set({ messages: [...get().messages, { role: 'user', id: d.id, text: d.text }] })
+          set({ messages: [...get().messages, { role: 'user', id: d.id, text: d.text, images: d.images }] })
         break
       }
 
@@ -211,7 +212,7 @@ export const useApp = create<AppState>((set, get) => {
     messages: [],
     busy: false,
     queued: 0,
-    sendChat: (text) => client?.send(MessageType.ChatSend, { text }),
+    sendChat: (text, images) => client?.send(MessageType.ChatSend, images?.length ? { text, images } : { text }),
     cancel: () => client?.send(MessageType.ChatCancel),
     decide: (decision) => {
       const p = get().pendingPermission

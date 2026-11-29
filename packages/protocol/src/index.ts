@@ -46,7 +46,7 @@ export const MessageType = {
   // 두 번 다 acceptEdits를 보내는 문제가 생긴다. 지금 상태를 아는 서버가 돌리면 몇 번을 눌러도 정확하다.
 
   // 대화 (교재 7장)
-  ChatSend: 'chat.send', //             C→S  { text }  진행자(노이)가 받는다. 응답 중이면 대기열에 들어간다
+  ChatSend: 'chat.send', //             C→S  { text, images? }  응답 중이면 대기열에 들어간다
   ChatCancel: 'chat.cancel', //         C→S  지금 만드는 응답(시안의 일 포함)을 멈추고 대기열을 비운다
   ChatSystem: 'chat.system', //         S→C  시스템 안내(오류, 중지 알림)
   ChatHistory: 'chat.history', //       S→C  대화방 전체 스냅샷 (hello에 대한 답, 재동기화). /clear·/compact 뒤에도 모두에게 보낸다
@@ -168,7 +168,20 @@ export interface SetEffortData extends AgentRef { effort: EffortName }
 
 // ── 대화 ──
 
-export interface ChatSendData { text: string }
+export interface ChatSendData {
+  text: string; //          이미지만 보낼 때는 빈 문자열
+  images?: ImageInput[]; // 교재 17장: 첨부 이미지(최대 4장)
+}
+
+export interface ImageInput {
+  mediaType: string; // image/png, image/jpeg, image/gif, image/webp
+  data: string; //      Base64. 화면이 긴 변 1568px로 줄여 보낸다(Claude가 어차피 그 크기로 줄여 읽는다)
+}
+
+export interface ImageRef {
+  id: string; //        서버가 보관한 이미지. 화면은 /images/{id}로 받아 그린다
+  mediaType: string;
+}
 
 export type HistoryBlock =
   | { type: 'text'; text: string }
@@ -195,7 +208,7 @@ export interface UsageLine {
 export type SystemLevel = 'info' | 'error';
 
 export type HistoryMessage =
-  | { role: 'user'; id: string; text: string }
+  | { role: 'user'; id: string; text: string; images?: ImageRef[] }
   | { role: 'assistant'; id: string; agentId: string; blocks: HistoryBlock[]; usage: UsageLine[]; stopReason?: string } // agentId: 화자
   | { role: 'system'; id: string; level: SystemLevel; text: string };
 
@@ -222,7 +235,7 @@ export interface PermissionRequestData extends AgentRef { // agentId: 허락을 
 export interface PermissionDecideData { toolUseId: string; decision: PermissionDecision }
 export interface PermissionResolvedData { toolUseId: string; decision: PermissionDecision }
 
-export interface ChatUserMessageData { id: string; text: string }
+export interface ChatUserMessageData { id: string; text: string; images?: ImageRef[] }
 
 export interface ChatDeltaData extends AgentRef { // agentId: 화자
   messageId: string; // 이 조각이 속한 assistant 메시지

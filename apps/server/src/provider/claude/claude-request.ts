@@ -1,6 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { EffortName } from '@myagent/protocol';
-import type { MessageSpan, ToolExecution } from '../../conversation/conversation.js';
+import type { MessageSpan, ToolExecution, UserInput } from '../../conversation/conversation.js';
 import type { Block } from '../../core/block.js';
 import type { ModelDefinition } from '../../model/model.js';
 import type { ToolDefinition } from '../../tool/agent-tool.js';
@@ -70,7 +70,7 @@ export function toMessages(spans: readonly MessageSpan[], prefixKey?: string, in
   // 부를 때마다 새 목록을 만들므로 대화 기록(Conversation)에는 쌓이지 않습니다.
 
   for (const span of spans) {
-    messages.push({ role: 'user', content: [{ type: 'text', text: span.userInput.text }] });
+    messages.push({ role: 'user', content: toUserContent(span.userInput) });
     if (span.systemNote) messages.push({ role: 'system', content: span.systemNote });
     // 대화 중간 system 메시지(교재 11장의 Permission Mode 안내). user 메시지 바로 뒤에 오고, 다음은 assistant이거나 맨 끝이어야 한다.
     // 앞부분(System Prompt, Tool, 이전 대화)을 건드리지 않으므로 캐시와 생각 Block이 그대로 유지된다.
@@ -84,6 +84,17 @@ export function toMessages(spans: readonly MessageSpan[], prefixKey?: string, in
   }
 
   return messages;
+}
+
+function toUserContent(input: UserInput): BetaContentBlockParam[] {
+  // 사용자 입력을 Claude의 블록 목록으로 바꿉니다. 이미지는 Image Block으로, 글보다 앞에 둡니다(교재 17.1절).
+  // Anthropic 문서도 이미지를 글보다 앞에 두기를 권합니다.
+  const blocks: BetaContentBlockParam[] = (input.images ?? []).map((img) => ({
+    type: 'image',
+    source: { type: 'base64', media_type: img.mediaType as 'image/png', data: img.data },
+  }));
+  if (input.text.trim()) blocks.push({ type: 'text', text: input.text });
+  return blocks.length > 0 ? blocks : [{ type: 'text', text: '.' }]; // 빈 user 메시지는 API가 거절한다
 }
 
 function toContent(block: Block, keepThinking: boolean): BetaContentBlockParam[] {

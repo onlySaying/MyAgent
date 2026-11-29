@@ -32,6 +32,7 @@ import { SkillRegistry } from '../skill/skill-registry.service.js';
 import { AgentPipeline, CommandMiddleware, type RoomInput } from './middleware.js';
 import { MentionMiddleware } from '../mention/mention-middleware.js';
 import { TokenTracker } from '../token/token-tracker.service.js';
+import { ImageStore } from '../image/image-store.service.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -77,6 +78,7 @@ export class AgentRunner {
     commands: CommandRegistry,
     skills: SkillRegistry,
     private readonly tracker: TokenTracker,
+    private readonly imageStore: ImageStore,
   ) {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
@@ -99,6 +101,7 @@ export class AgentRunner {
   private resetRoom(): void {
     // 화면 기록과 방의 대화를 비우고, 모든 기기에 빈 화면(새 스냅샷)을 보냅니다.
     this.store.clear();
+    this.imageStore.clear();
     this.room.length = 0;
     for (const a of this.agents.all()) {
       a.seen = 0;
@@ -113,10 +116,10 @@ export class AgentRunner {
     this.system(level, text);
   }
 
-  enqueue(text: string): string | null {
+  enqueue(text: string, images: { mediaType: string; data: string }[] = []): string | null {
     // 대기열에 넣습니다. 거절하면 이유를, 받으면 null을 돌려줍니다.
-    if (!text.trim()) return '빈 메시지입니다.';
-    this.queue.push({ id: randomUUID(), text });
+    if (!text.trim() && images.length === 0) return '빈 메시지입니다.';
+    this.queue.push({ id: randomUUID(), text, images: images.length ? images : undefined });
     this.broadcastStatus();
     void this.drain();
     return null;
@@ -195,9 +198,13 @@ export class AgentRunner {
     }
 
     const userMessageId = randomUUID();
-    this.room.push({ speaker: USER, text: msg.modelText ?? msg.text }); // Skill이면 에이전트들은 Skill 지시를 받는다
-    this.store.addUser(userMessageId, msg.text);
-    this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text });
+    const imageRefs = msg.images ? this.imageStore.save(msg.images) : undefined;
+    // 이미지 원본은 서버 메모리에, 화면 기록에는 id만(교재 17장 확장). 기기들은 /images/{id}로 받아 그린다.
+    const imageNote = msg.images?.length ? ` [이미지 ${msg.images.length}장]` : '';
+    this.room.push({ speaker: USER, text: (msg.modelText ?? msg.text) + imageNote });
+    // 방의 대화(감독과 두 번째 화자가 보는 글)에는 "이미지가 있었다"는 표시만. 이미지 자체는 처음 말하는 에이전트에게만 간다.
+    this.store.addUser(userMessageId, msg.text, imageRefs);
+    this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text, images: imageRefs });
 
     const signal = this.abort!.signal;
     let current: { agent: Agent; span: MessageSpan; messageId: string; ended: boolean } | undefined;
@@ -209,6 +216,7 @@ export class AgentRunner {
       // @노이, @시안으로 부른 에이전트는 감독에게 묻지 않고 그 순서로 말한다. 그 뒤는 감독이 정한다.
       const pickNext = () => (addressed.length > 0 ? Promise.resolve(addressed.shift()!) : this.director.next(this.room, turns, signal));
       let attachment = msg.attachment; // @파일 내용은 처음 말하는 에이전트에게만
+      let images = msg.images; //         이미지도 처음 말하는 에이전트에게만(한 장에 약 1,600 Token이라 둘 다 주면 두 배)
 
       for (let next = await pickNext(); next !== USER; next = await pickNext()) {
         const agent = this.agents.get(next);
@@ -217,8 +225,9 @@ export class AgentRunner {
         await this.tracker.measure(agent, signal);
         // 고정 부분(System, 지침, Skill, Tool)의 Token을 잽니다. 지난번과 같으면 아무 요청도 보내지 않습니다(교재 16.1절).
 
-        const span = agent.beginSpan(this.digest(agent, attachment), this.tools.namesOfKind('edit'));
+        const span = agent.beginSpan(this.digest(agent, attachment), this.tools.namesOfKind('edit'), images);
         attachment = undefined;
+        images = undefined;
         current = { agent, span, messageId: this.store.open(agent.id), ended: false };
 
         let stopReason = 'error';

@@ -38,7 +38,7 @@ async function bootstrap() {
   if (fs.existsSync(webDist)) {
     app.useStaticAssets(webDist);
     app.use((req: { method: string; path: string }, res: { sendFile: (p: string) => void }, next: () => void) => {
-      if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !path.extname(req.path))
+      if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !req.path.startsWith('/images') && !path.extname(req.path))
         return res.sendFile(path.join(webDist, 'index.html'));
       next();
     });
