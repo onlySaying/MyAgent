@@ -94,10 +94,15 @@ export class RealtimeClient {
       if (msg.eventId) this.lastEventId = msg.eventId // 적용한 뒤에 기억한다
     }
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       clearInterval(this.heartbeat)
       this.onState('closed')
       if (this.stopped) return
+      if (ev.code === 4401) {
+        // 인증 없음·기기 해제(실시간 동기화 C단계). 다시 붙어도 소용없으니 코드를 넣는 페이지로
+        location.assign('/pair')
+        return
+      }
       const delay = Math.min(10_000, 500 * 2 ** this.retry++)
       this.reconnectTimer = window.setTimeout(() => this.connect(), delay)
     }

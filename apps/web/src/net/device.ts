@@ -22,9 +22,15 @@ function guess(): { name: string; kind: DeviceKind } {
 export function deviceIdentity(): DeviceIdentity {
   let id = localStorage.getItem('myagent.deviceId')
   if (!id) {
-    id = crypto.randomUUID()
+    id = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : fallbackId()
+    // randomUUID는 HTTPS(보안 컨텍스트)에서만 있다. http://로 열었을 때를 위해 getRandomValues로 만든다
     localStorage.setItem('myagent.deviceId', id)
   }
   const g = guess()
   return { deviceId: id, deviceName: localStorage.getItem('myagent.deviceName') || g.name, deviceKind: g.kind }
+}
+
+function fallbackId(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
 }

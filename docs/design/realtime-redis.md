@@ -1,6 +1,6 @@
 # 설계: 실시간 동기화 + Redis
 
-상태: **A·B단계 구현됨** (2026-11-30). C~E는 설계
+상태: **A·B단계 구현됨, C단계 구현됨(실제 iPhone 연결 확인 전)** (2026-11-30). D·E는 설계
 
 ## 0. 지금 있는 것과 없는 것
 
@@ -176,3 +176,47 @@ PC     ─ws─ core(55558) ────┼─ Redis ─────────
 | 같은 질문 PC vs iPhone(`bench-device.mjs`) | 노이 답 129자 → 88자. 캐시 읽기 98% → 97%(유지) |
 
 - 길이 비교는 한 번뿐이고, 이 대화방은 앞서 "짧게" 요청이 많아 PC 답도 이미 짧다. 효과가 있다는 정도로만 본다
+
+## 12. C단계: 밖에서 접속 (2026-11-30)
+
+### 방식: tailscale serve (설계의 "HOST를 Tailscale 주소로"에서 바꿈)
+- 서버는 그대로 `127.0.0.1`에만 연다. `tailscale serve --bg 55558`이 `https://<PC>.<tailnet>.ts.net`으로 받은 요청을 넘겨 준다
+- 이유: 공유기 포트 개방이 없다 / **HTTPS**라서 PWA·`crypto.randomUUID`·나중의 마이크(음성) 같은 보안 컨텍스트 기능이 된다 / WireGuard 위에 TLS 한 겹 더
+- 대가: 밖에서 온 요청도 주소는 127.0.0.1이다 → tailscale serve가 붙이는 `X-Forwarded-For`·`Tailscale-User-Login` 헤더가 있으면 "밖"으로 본다(이 PC의 다른 프로그램은 원래 믿는 대상)
+
+### 인증: 기기 쿠키
+- 쿠키 = `<기기 id>.<비밀값 32바이트>`. DB(`paired_devices`, v3)에는 SHA-256만. 비교는 `timingSafeEqual`
+- `HttpOnly`(JS가 못 읽음), `SameSite=Strict`, HTTPS로 들어왔으면 `Secure`, 1년
+- 쿠키 하나로 HTML·JS·이미지·WebSocket을 모두 인증한다(`<img>`에는 헤더를 붙일 수 없어서 토큰 헤더 방식보다 쿠키가 맞다)
+- 밖에서 온 요청: 쿠키 없으면 페이지는 `/pair`로, 나머지는 401. `/mcp`(Claude Code용)는 쿠키가 있어도 PC에서만
+
+### 페어링
+- PC 화면 설정 → 기기 추가 → 8자 코드(헷갈리는 글자 뺀 32자 × 8 = 40비트) + `tailscale status --json`으로 찾은 주소의 QR
+- 코드는 Redis `pair:{코드}` EX 300, 꺼낼 때 `GETDEL`(1회용, 두 기기가 같은 코드로 붙지 못함)
+- 틀린 코드: Redis `pairfail:{IP}` INCR + EX 300, 10번이면 5분 막음
+- 기기 추가·해제는 PC 화면에서만(폰을 잃어버려도 그 폰으로 기기를 늘리지 못한다). 해제하면 그 기기의 연결을 4401로 바로 끊고, 화면은 `/pair`로 간다
+
+### 하다가 찾은 원래 있던 구멍: 다른 사이트에서 연 WebSocket
+- 브라우저는 다른 사이트에서도 `ws://127.0.0.1:55558/ws`를 열 수 있다(Cross-Site WebSocket Hijacking). 서버는 "이 PC에서 왔으니 믿는다"였으므로 **PC 브라우저로 악성 사이트를 열기만 해도 그 사이트가 노이·시안에게 파일 수정을 시킬 수 있었다**
+- WebSocket과 `/pair` POST에 Origin 검사: Origin이 없으면(스크립트) 허용, 있으면 요청 Host와 같아야(우리 화면) 한다. 아니면 4403
+
+### PWA
+- `manifest.webmanifest`, `apple-touch-icon.png`(180), 192·512 아이콘(노이 분홍·시안 하늘 두 원, 파이썬으로 PNG 직접 생성), iOS용 meta
+- Safari 공유 → 홈 화면에 추가 → 주소창 없이 앱처럼 열린다. 오프라인(Service Worker)은 안 함
+
+### 시험 (`scripts/test-auth.mjs`, 밖의 요청은 X-Forwarded-For를 붙여 흉내) — 22개 통과
+| 시험 | 결과 |
+|---|---|
+| 밖에서 쿠키 없이 페이지 / 정적 파일 / 이미지 / `/mcp` | /pair로 302 / 401 / 401 / 403 |
+| 밖에서 쿠키 없이 WebSocket, PC에서 다른 사이트 Origin | 4401, 4403 |
+| 코드 제출: 다른 사이트에서 / 정상 / 같은 코드 두 번째 | 403(코드 안 씀) / 쿠키 + 302 / 400 |
+| 쿠키 속성 | HttpOnly, SameSite=Strict, Secure |
+| 비밀값 한 글자 바꾼 쿠키 | 거절 |
+| 밖의 연결에서 기기 추가 시도 | 거절 |
+| PC에서 해제 | 밖의 연결이 4401로 끊기고, 그 쿠키로는 다시 /pair |
+| 틀린 코드 11번 | 막힘 |
+
+- 실패 2개를 먼저 겪었다: (1) 이미지 요청도 /pair로 302를 줘서 fetch가 따라가 200이 됨 → 페이지 요청(`Accept: text/html`)만 302, 나머지는 401 (2) 시험 스크립트가 해제 전에 연결을 닫음 → 시험 고침
+
+### 남은 것
+- 실제 iPhone·iPad 연결: Tailscale 설치, tailnet에서 HTTPS 인증서 켜기, `tailscale serve --bg 55558`

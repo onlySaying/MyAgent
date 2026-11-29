@@ -14,6 +14,8 @@ export class ClientConnection {
 
   lastSeen = Date.now();
 
+  local = false; //      서버 PC에서 온 연결(실시간 동기화 C단계). 기기 추가·해제는 이 연결만 할 수 있다
+  pairedId?: string; //  밖에서 페어링한 기기로 들어왔으면 그 id. 해제하면 이 연결을 끊는다
   device?: DeviceInfo; // 화면이 hello에서 알려 준 기기(실시간 동기화 B단계). 측정 스크립트·Teammate는 없다
   touchedAt?: number; //  접속 상태 TTL을 마지막으로 늘린 시각
 

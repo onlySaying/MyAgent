@@ -10,6 +10,7 @@ import { ClientConnection } from './client-connection.js';
 import { ConnectionHub } from './connection-hub.service.js';
 import { MessageRouter } from './message-router.service.js';
 import { PresenceService } from '../presence/presence.service.js';
+import { DeviceAuth } from '../auth/device-auth.service.js';
 
 @Injectable()
 export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -30,6 +31,7 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
     private readonly agents: AgentHub,
     private readonly team: AgentTeam,
     private readonly presence: PresenceService,
+    private readonly auth: DeviceAuth,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -38,7 +40,16 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
     // 메시지 하나의 최대 크기. 교재 17장: 이미지(5MB × 4장, Base64면 약 1.33배)가 들어가도록 32MB. 화면은 보통 줄여서 1MB 안쪽으로 보낸다
 
     this.wss.on('connection', (socket, req) => {
-      const client = new ClientConnection(socket, req.socket.remoteAddress ?? '?');
+      // 실시간 동기화 C단계: 다른 사이트에서 연 연결은 거절, 밖에서 온 연결은 기기 쿠키가 있어야 한다
+      if (!this.auth.originAllowed(req)) return socket.close(4403, 'origin');
+      const who = this.auth.authorize(req);
+      if (!who) return socket.close(4401, 'unauthorized');
+      const client = new ClientConnection(socket, who.local ? (req.socket.remoteAddress ?? '?') : `${who.name}@${this.auth.clientIp(req)}`);
+      client.local = who.local;
+      if (!who.local) {
+        client.pairedId = who.deviceId;
+        this.auth.touch(who.deviceId); // 마지막 접속 시각(설정 화면 목록에 보인다)
+      }
       this.hub.add(client);
 
       socket.on('message', (raw) => {

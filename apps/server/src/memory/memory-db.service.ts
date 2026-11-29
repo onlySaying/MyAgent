@@ -86,6 +86,17 @@ const MIGRATIONS: string[] = [
     deleted_at  INTEGER                    -- forget하면 표시만. 지우지 않는다
   ) STRICT;
   `,
+  // v3: 밖에서 접속하는 기기(실시간 동기화 C단계). 페어링한 기기마다 토큰 하나. 토큰 원문은 저장하지 않고 SHA-256만
+  `
+  CREATE TABLE paired_devices (
+    id          TEXT PRIMARY KEY,          -- 쿠키 앞부분. 어느 기기의 토큰인지 찾는 데 쓴다
+    name        TEXT NOT NULL,
+    token_hash  TEXT NOT NULL,             -- sha256(비밀값) hex. DB 파일이 새도 토큰을 되살릴 수 없다
+    created_at  INTEGER NOT NULL,
+    last_seen   INTEGER,
+    revoked_at  INTEGER                    -- 해제하면 표시만
+  ) STRICT;
+  `,
 ];
 
 @Injectable()

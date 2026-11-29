@@ -3,6 +3,7 @@ import { agentStyle } from '../agent-style'
 import { EffortLevelSelector } from '../input/EffortLevelSelector'
 import { ModelSelector } from '../input/ModelSelector'
 import { ThinkingToggle } from '../input/ThinkingToggle'
+import { PairedDevices } from './PairedDevices'
 
 // 설정 패널입니다. (교재 6.5절 SettingsPanel)
 // 교재는 여기서 API Key를 입력받지만, 우리는 `ant auth login`으로 로그인한 정보를 쓰므로 인증 상태만 보여 줍니다.
@@ -68,6 +69,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             </li>
           ))}
         </ul>
+
+        <PairedDevices />
 
         <p className="mt-4 text-xs text-white/40">
           로그인이 만료되면 터미널에서 <code>ant auth login</code>을 다시 실행하세요. Model과 생각, Effort는 입력창 아래에서 바꿉니다.

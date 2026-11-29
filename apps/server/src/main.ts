@@ -9,6 +9,7 @@ import { AppModule } from './app.module.js';
 import { AgentPaths } from './core/agent-paths.js';
 import { AgentSettings } from './core/agent-settings.js';
 import { Runtime } from './core/runtime.js';
+import { DeviceAuth } from './auth/device-auth.service.js';
 
 // 서버 시작점입니다. (교재 6장 Program.cs → 8.2절: 작업 폴더와 포트)
 //
@@ -34,6 +35,18 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const settings = app.get(AgentSettings).data;
   const port = Number(args.port ?? process.env.PORT ?? settings.ports.agent);
+
+  // 밖(tailscale serve)에서 온 요청은 기기 쿠키가 있어야 한다(실시간 동기화 C단계). 정적 파일·이미지·API 모두 이 문을 지난다
+  // 그래서 화면 파일보다 먼저 건다. /pair(코드 넣는 페이지)만 쿠키 없이 열린다. /mcp(Claude Code가 부르는 곳)는 이 PC에서만
+  const auth = app.get(DeviceAuth);
+  app.use((req: Parameters<DeviceAuth['authorize']>[0] & { method: string; path: string }, res: { status: (n: number) => { send: (b: string) => void }; redirect: (u: string) => void }, next: () => void) => {
+    if (auth.isLocal(req)) return next();
+    if (req.path === '/pair') return next();
+    if (req.path.startsWith('/mcp')) return res.status(403).send('MCP is only available on this PC.');
+    if (auth.authorize(req)) return next();
+    if (req.method === 'GET' && (req.headers.accept ?? '').includes('text/html')) return res.redirect('/pair'); // 브라우저가 페이지를 열 때만. 이미지·API는 401
+    res.status(401).send('Pair this device first: /pair');
+  });
 
   // React 빌드 결과(apps/web/dist)가 있으면 같은 주소에서 내보낸다.
   // 화면과 WebSocket이 같은 출처라 CORS가 필요 없다. 개발 중에는 Vite 개발 서버가 /ws를 이 서버로 넘긴다.

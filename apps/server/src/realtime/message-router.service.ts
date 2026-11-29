@@ -15,6 +15,8 @@ import {
   PERMISSION_MODES,
   type SettingsState,
   type WelcomeData,
+  type PairCodeData,
+  type PairDevicesData,
 } from '@myagent/protocol';
 import { EFFORT_ORDER } from '../model/model.js';
 import { ModelRegistry } from '../model/model-registry.service.js';
@@ -36,6 +38,9 @@ import type { ClientConnection } from './client-connection.js';
 import { ConnectionHub } from './connection-hub.service.js';
 import { compareIds, forReplay, isEventId } from './event-bus.js';
 import { PresenceService } from '../presence/presence.service.js';
+import { DeviceAuth } from '../auth/device-auth.service.js';
+import { MemoryRepository } from '../memory/memory-repository.service.js';
+import QRCode from 'qrcode';
 
 const MODE_LABEL: Record<PermissionModeName, string> = { manual: '수동(매번 묻기)', acceptEdits: '편집 자동 허용', plan: '계획' };
 
@@ -62,6 +67,8 @@ export class MessageRouter {
     private readonly team: AgentTeam,
     private readonly hub: ConnectionHub,
     private readonly presence: PresenceService,
+    private readonly auth: DeviceAuth,
+    private readonly repo: MemoryRepository,
   ) {
     this.team.onUnexpectedExit((name, code) =>
       // Teammate가 보고 없이 죽으면 그 사실을 보고처럼 방에 넣는다. 시안이 계속 기다리지 않고 판단할 수 있게.
@@ -162,6 +169,14 @@ export class MessageRouter {
         return;
       }
 
+      case MessageType.PairCreate:
+      case MessageType.PairRevoke:
+      case MessageType.PairList:
+        // 기기 추가·해제는 이 PC 화면에서만. 폰을 잃어버려도 그 폰으로 기기를 늘리거나 PC를 해제하지 못한다
+        if (!client.local) return fail('기기 관리는 서버 PC에서만 할 수 있습니다.');
+        void this.pair(client, msg, data, fail);
+        return;
+
       case MessageType.ChatCancel:
         this.runner.cancel();
         return;
@@ -193,6 +208,20 @@ export class MessageRouter {
     }
   }
 
+  private async pair(client: ClientConnection, msg: ClientEnvelope, data: Record<string, unknown>, fail: (m: string) => void): Promise<void> {
+    if (msg.type === MessageType.PairCreate) {
+      const c = await this.auth.createCode();
+      const qrSvg = c.url ? await QRCode.toString(c.url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : undefined;
+      client.send<PairCodeData>(MessageType.PairCode, { ...c, qrSvg }, msg.id);
+      return;
+    }
+    if (msg.type === MessageType.PairRevoke) {
+      if (typeof data.id !== 'string' || !this.repo.revokePairedDevice(data.id)) return fail('없는 기기입니다.');
+      for (const c of this.hub.all()) if (c.pairedId === data.id) c.close(4401, 'revoked'); // 그 기기의 연결은 바로 끊는다
+    }
+    client.send<PairDevicesData>(MessageType.PairDevices, { devices: this.repo.pairedDevices() }, msg.id);
+  }
+
   private async greet(client: ClientConnection, replyTo: number | undefined, hello: Partial<HelloData>): Promise<void> {
     // 처음 연결했거나 다시 연결했다(실시간 동기화 A단계).
     //   lastEventId가 있고 서버가 그 뒤의 기록을 갖고 있으면 → 이어받기: 지금 설정 + 놓친 이벤트만
@@ -208,7 +237,7 @@ export class MessageRouter {
       client.pending = undefined;
       if (missed) {
         const replay = forReplay(missed);
-        client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent', resumed: true, replayed: replay.length }, replyTo);
+        client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent', resumed: true, replayed: replay.length, local: client.local }, replyTo);
         if (missed.some((e) => e.type === MessageType.SettingsState)) client.send(MessageType.SettingsState, this.settingsState(), replyTo);
         // 놓친 사이 설정이 바뀌었을 때만 지금 설정을 보낸다(하나에 3KB라 놓친 대화보다 클 때가 많다)
         client.send(MessageType.PresenceState, this.presence.state(), replyTo); // 기기 목록은 작아서 늘 지금 것
@@ -220,7 +249,7 @@ export class MessageRouter {
         return;
       }
     }
-    client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent', resumed: false }, replyTo);
+    client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent', resumed: false, local: client.local }, replyTo);
     client.send(MessageType.SettingsState, this.settingsState(), replyTo);
     client.send(MessageType.PresenceState, this.presence.state(), replyTo);
     client.send(MessageType.ChatHistory, this.runner.history(), replyTo, events.lastId);

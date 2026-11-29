@@ -49,6 +49,8 @@ import { createEventBus } from './realtime/redis-event-bus.js';
 import { REDIS, createRedis, type RedisClient } from './realtime/redis-client.js';
 import { MemoryPresenceStore, PRESENCE_STORE, RedisPresenceStore } from './presence/presence-store.js';
 import { PresenceService } from './presence/presence.service.js';
+import { DeviceAuth } from './auth/device-auth.service.js';
+import { PairController } from './auth/pair.controller.js';
 import { Runtime } from './core/runtime.js';
 
 @Controller()
@@ -63,7 +65,7 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, ImageController, AgentMcpController],
+  controllers: [HealthController, ImageController, AgentMcpController, PairController],
   providers: [
     // 서비스 등록입니다. 교재 Program.cs의 Builder.Services.AddSingleton<...>()에 해당합니다.
     // Nest는 @Injectable() 클래스를 기본으로 하나만 만들어 함께 씁니다(Singleton).
@@ -155,6 +157,7 @@ class HealthController {
       inject: [REDIS],
     },
     PresenceService,
+    DeviceAuth, //   밖에서 접속하는 기기의 인증(실시간 동기화 C단계)
     ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──
     ChatStore, //    대화방은 하나 (노이와 시안의 말풍선이 함께 쌓인다)
     AgentRunner,

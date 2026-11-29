@@ -30,6 +30,14 @@ export interface MemoryNote {
   createdAt: number;
 }
 
+export interface PairedDeviceRow {
+  id: string;
+  name: string;
+  tokenHash: string;
+  createdAt: number;
+  lastSeen?: number;
+}
+
 export interface AgentStateRow {
   seen: number;
   lastInputTokens: number;
@@ -151,6 +159,38 @@ export class MemoryRepository {
 
   forgetNote(id: number): boolean {
     const r = this.mem.db?.prepare('UPDATE memory_notes SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').run(Date.now(), id);
+    return Number(r?.changes ?? 0) > 0;
+  }
+
+  // ── 밖에서 접속하는 기기 (실시간 동기화 C단계) ──
+
+  pairedDevice(id: string): PairedDeviceRow | undefined {
+    const r = this.mem.db?.prepare('SELECT id, name, token_hash, created_at, last_seen FROM paired_devices WHERE id = ? AND revoked_at IS NULL').get(id) as
+      | { id: string; name: string; token_hash: string; created_at: number; last_seen: number | null }
+      | undefined;
+    return r && { id: r.id, name: r.name, tokenHash: r.token_hash, createdAt: r.created_at, lastSeen: r.last_seen ?? undefined };
+  }
+
+  pairedDevices(): Omit<PairedDeviceRow, 'tokenHash'>[] {
+    const rows = (this.mem.db?.prepare('SELECT id, name, created_at, last_seen FROM paired_devices WHERE revoked_at IS NULL ORDER BY created_at').all() ?? []) as {
+      id: string;
+      name: string;
+      created_at: number;
+      last_seen: number | null;
+    }[];
+    return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at, lastSeen: r.last_seen ?? undefined }));
+  }
+
+  addPairedDevice(id: string, name: string, tokenHash: string): void {
+    this.mem.db?.prepare('INSERT INTO paired_devices (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)').run(id, name, tokenHash, Date.now());
+  }
+
+  touchPairedDevice(id: string): void {
+    this.mem.db?.prepare('UPDATE paired_devices SET last_seen = ? WHERE id = ?').run(Date.now(), id);
+  }
+
+  revokePairedDevice(id: string): boolean {
+    const r = this.mem.db?.prepare('UPDATE paired_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(Date.now(), id);
     return Number(r?.changes ?? 0) > 0;
   }
 

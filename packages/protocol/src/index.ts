@@ -72,6 +72,13 @@ export const MessageType = {
   // 접속 상태 (실시간 동기화 B단계)
   PresenceState: 'presence.state', // S→C  { devices } 지금 붙어 있는 기기. 바뀌면 모두에게 방송, hello에 대한 답에도
 
+  // 밖에서 접속하는 기기 (실시간 동기화 C단계). 기기 추가·해제는 이 PC 화면에서만
+  PairCreate: 'pair.create', //   C→S  1회용 코드를 만든다
+  PairCode: 'pair.code', //       S→C  { code, expiresAt, url?, qrSvg? } 그 요청에만 답한다
+  PairList: 'pair.list', //       C→S  페어링한 기기 목록
+  PairRevoke: 'pair.revoke', //   C→S  { id } 해제. 그 기기의 연결은 바로 끊긴다(close 4401)
+  PairDevices: 'pair.devices', // S→C  { devices } 목록. 요청한 기기에만
+
   // 측정
   UsageHelper: 'usage.helper', //    S→C  보조 Model 호출(감독 등)의 Token 사용량. 화면 말풍선에는 안 붙는다. 측정 스크립트가 모은다
 
@@ -168,6 +175,20 @@ export interface DeviceInfo {
 }
 
 export interface PresenceStateData { devices: DeviceInfo[] }
+
+// ── 밖에서 접속하는 기기 (실시간 동기화 C단계) ──
+
+export interface PairCodeData {
+  code: string; //      8자리. 새 기기의 /pair 페이지에 넣는다
+  expiresAt: string; // 5분 뒤
+  url?: string; //      https://<PC>.<tailnet>.ts.net/pair?code=… tailscale이 있을 때만
+  qrSvg?: string; //    url의 QR 코드(SVG). iPhone 카메라로 찍으면 바로 열린다
+}
+
+export interface PairedDeviceInfo { id: string; name: string; createdAt: number; lastSeen?: number }
+export interface PairDevicesData { devices: PairedDeviceInfo[] }
+
+// WebSocket close code: 4401 인증 없음·해제됨(화면은 /pair로 간다), 4403 다른 사이트(Origin)에서 온 연결
 
 export interface ContextUsage {
   // Context Window를 무엇이 얼마나 쓰는지 (교재 16장 TokenUsage). 단위는 Token
@@ -358,4 +379,5 @@ export interface WelcomeData {
   server: string;
   resumed?: boolean; // true면 이어받기: 화면 상태를 지우지 말고, 뒤따르는 놓친 이벤트만 적용한다. false·없음이면 상태 전체가 온다
   replayed?: number; // 이어받기로 다시 보내는 이벤트 수
+  local?: boolean; //   이 연결이 서버 PC에서 온 것인지. 기기 추가·해제 버튼은 PC 화면에만 보인다
 }

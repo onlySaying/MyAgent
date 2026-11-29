@@ -25,6 +25,9 @@ import {
   type WelcomeData,
   type PresenceStateData,
   type DeviceInfo,
+  type PairCodeData,
+  type PairDevicesData,
+  type PairedDeviceInfo,
 } from '@myagent/protocol'
 import { create } from 'zustand'
 import { RealtimeClient, defaultSocketUrl, type ConnectionState } from './net/realtime-client'
@@ -45,6 +48,12 @@ interface AppState {
   connection: ConnectionState
   protocol?: number
   settings?: SettingsState
+  local: boolean // 이 화면이 서버 PC에서 열렸는지(실시간 동기화 C단계). 기기 추가·해제는 PC에서만
+  paired: PairedDeviceInfo[] // 페어링한 기기(PC 화면에서만 받는다)
+  pairCode?: PairCodeData // 방금 만든 1회용 코드
+  listPaired: () => void
+  createPairCode: () => void
+  revokePaired: (id: string) => void
   devices: DeviceInfo[] // 지금 붙어 있는 기기(실시간 동기화 B단계). 서버가 presence.state로 알려 준다
   messages: UiMessage[]
   busy: boolean
@@ -102,13 +111,21 @@ export const useApp = create<AppState>((set, get) => {
     switch (msg.type) {
       case MessageType.Welcome: {
         const w = msg.data as WelcomeData
-        set({ protocol: w.protocol })
+        set({ protocol: w.protocol, local: !!w.local })
         if (w.resumed) console.info(`이어받기: 놓친 이벤트 ${w.replayed ?? 0}개`) // 화면 상태는 그대로 두고 뒤따르는 이벤트만 적용한다
         break
       }
 
       case MessageType.SettingsState:
         set({ settings: msg.data as SettingsState })
+        break
+
+      case MessageType.PairCode:
+        set({ pairCode: msg.data as PairCodeData })
+        break
+
+      case MessageType.PairDevices:
+        set({ paired: (msg.data as PairDevicesData).devices })
         break
 
       case MessageType.PresenceState:
@@ -234,6 +251,11 @@ export const useApp = create<AppState>((set, get) => {
     setView: (view) => set({ view }),
     messages: [],
     devices: [],
+    local: false,
+    paired: [],
+    listPaired: () => client?.send(MessageType.PairList),
+    createPairCode: () => client?.send(MessageType.PairCreate),
+    revokePaired: (id) => client?.send(MessageType.PairRevoke, { id }),
     busy: false,
     queued: 0,
     sendChat: (text, images) => client?.send(MessageType.ChatSend, images?.length ? { text, images } : { text }),
