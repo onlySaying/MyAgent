@@ -36,9 +36,10 @@ export class ToolRegistry {
     return [...this.tools.values()].filter((t) => t.kind === kind).map((t) => t.name);
   }
 
-  getDefinitions(): ToolDefinition[] {
+  getDefinitions(include: (kind: ToolKind) => boolean = () => true): ToolDefinition[] {
     // 등록 순서가 매번 같아야 Prompt Caching이 깨지지 않습니다(4.3절). Map은 넣은 순서를 지킵니다.
-    return [...this.tools.values()].map((t) => t.definition());
+    // include로 에이전트에게 줄 분류만 고릅니다(12장: 노이는 edit 없음).
+    return [...this.tools.values()].filter((t) => include(t.kind)).map((t) => t.definition());
   }
 
   async execute(name: string, inputJson: string, session: AgentSession, signal?: AbortSignal): Promise<ToolResult> {

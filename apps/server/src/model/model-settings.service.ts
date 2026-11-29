@@ -1,26 +1,32 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { EffortName } from '@myagent/protocol';
 import { AgentPaths } from '../core/agent-paths.js';
 import { EFFORT_ORDER, effortRank, type ModelDefinition } from './model.js';
 import { ModelRegistry } from './model-registry.service.js';
-import { Opus55 } from './models.js';
 
-@Injectable()
 export class ModelSettings {
   // 지금 고른 Model, 생각 켜기, Effort Level을 들고 있습니다. (교재 6.6·6.8절 ModelSettings)
-  // 값을 바꾸면 다음 호출부터 쓰이고, ~/.myagent/ModelSettings.json에 저장됩니다.
+  // 12장부터 에이전트마다 하나씩 있습니다(노이는 Sonnet, 시안은 Opus처럼 따로 고른다). AgentHub가 만듭니다.
+  // 값을 바꾸면 다음 호출부터 쓰이고, ~/.myagent/ModelSettings.{에이전트 id}.json에 저장됩니다.
 
-  private readonly configPath = path.join(AgentPaths.userConfigDir, 'ModelSettings.json');
+  private readonly configPath: string;
   private readonly log = new Logger(ModelSettings.name);
   private readonly listeners = new Set<() => void>();
 
-  private currentModel: ModelDefinition = Opus55;
+  private currentModel: ModelDefinition;
   private thinkingEnabled = true;
-  private currentEffort: EffortName = 'medium';
+  private currentEffort: EffortName;
 
-  constructor(private readonly registry: ModelRegistry) {
+  constructor(
+    private readonly registry: ModelRegistry,
+    agentId: string,
+    initialModel: ModelDefinition, // 저장된 선택이 없을 때 쓸 Model (settings.json의 agents[].model)
+  ) {
+    this.configPath = path.join(AgentPaths.userConfigDir, `ModelSettings.${agentId}.json`);
+    this.currentModel = initialModel;
+    this.currentEffort = initialModel.defaultEffort;
     this.load();
   }
 

@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import { useApp } from '../../store'
+import { useApp, useChat } from '../../store'
 import { EffortLevelSelector } from './EffortLevelSelector'
 import { ModeSwitcher } from './ModeSwitcher'
 import { ModelSelector } from './ModelSelector'
@@ -13,8 +13,8 @@ export function ChatInput() {
   const area = useRef<HTMLTextAreaElement>(null)
   const sendChat = useApp((s) => s.sendChat)
   const cancel = useApp((s) => s.cancel)
-  const busy = useApp((s) => s.busy)
-  const queued = useApp((s) => s.queued)
+  const { busy, queued } = useChat() // 지금 보는 에이전트의 상태 (탭을 바꾸면 그 에이전트 것)
+  const agentName = useApp((s) => s.settings?.agents.find((a) => a.id === s.activeAgentId)?.name)
   const connected = useApp((s) => s.connection === 'open')
   const canSend = connected && text.trim().length > 0
   // 응답 중에도 보낼 수 있다. 서버 대기열에 들어가 차례가 오면 처리된다(교재 7.3·7.4절).
@@ -50,7 +50,7 @@ export function ChatInput() {
         <textarea
           ref={area}
           className="max-h-48 min-h-[44px] w-full resize-none bg-transparent px-2 py-1.5 outline-none placeholder:text-white/30"
-          placeholder={connected ? '메시지를 입력하세요' : '서버에 연결하는 중…'}
+          placeholder={connected ? `${agentName ?? ''}에게 메시지 보내기` : '서버에 연결하는 중…'}
           rows={1}
           value={text}
           onChange={(e) => setText(e.target.value)}

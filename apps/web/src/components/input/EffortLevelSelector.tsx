@@ -1,5 +1,5 @@
 import type { EffortName } from '@myagent/protocol'
-import { useApp } from '../../store'
+import { useAgentState, useApp } from '../../store'
 
 // Effort Level 선택기입니다. (교재 6.9절 EffortLevelSelector)
 // 서버가 보낸 usableEfforts에 없는 단계는 끕니다(예: Sonnet에서 생각을 끄면 high까지만).
@@ -7,18 +7,19 @@ import { useApp } from '../../store'
 const LABEL: Record<EffortName, string> = { low: '낮음', medium: '보통', high: '높음', extrahigh: '매우 높음', max: '최대' }
 
 export function EffortLevelSelector() {
-  const settings = useApp((s) => s.settings)
+  const models = useApp((s) => s.settings?.models)
+  const agent = useAgentState()
   const setEffort = useApp((s) => s.setEffort)
-  if (!settings) return null
+  if (!models || !agent) return null
 
-  const model = settings.models.find((m) => m.id === settings.modelId)
+  const model = models.find((m) => m.id === agent.modelId)
   if (!model || model.efforts.length === 0) return null
 
   return (
     <div className="flex overflow-hidden rounded-md border border-white/15 text-xs">
       {model.efforts.map((e) => {
-        const usable = settings.usableEfforts.includes(e)
-        const active = settings.effort === e
+        const usable = agent.usableEfforts.includes(e)
+        const active = agent.effort === e
         return (
           <button
             key={e}

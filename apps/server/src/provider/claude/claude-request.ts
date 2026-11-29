@@ -28,7 +28,7 @@ export function buildParams(request: ModelRequest) {
     // 요청의 앞부분(System Prompt, Tool 정의, 앞선 대화)을 서버에 5분 저장해 다시 쓴다(4.3절)
     system: request.systemPrompt ? [{ type: 'text' as const, text: request.systemPrompt }] : undefined,
     tools: request.tools.length > 0 ? request.tools.map(toTool) : undefined,
-    messages: toMessages(request.messages, request.prefixKey),
+    messages: toMessages(request.messages, request.prefixKey, request.instructions),
     thinking: toThinking(request.model, request.thinking),
     output_config: request.effort ? { effort: toEffort(request.effort) } : undefined,
     ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {}),
@@ -56,10 +56,16 @@ function toTool(d: ToolDefinition): BetaToolUnion {
   };
 }
 
-export function toMessages(spans: readonly MessageSpan[], prefixKey?: string): BetaMessageParam[] {
+export function toMessages(spans: readonly MessageSpan[], prefixKey?: string, instructions?: string): BetaMessageParam[] {
   // 대화 기록을 Claude의 메시지 목록으로 펼칩니다.
-  // [user] → [assistant: 생각+글+tool_use] → [user: tool_result] → [assistant: 글] …
+  // [user: 지침] → [user] → [assistant: 생각+글+tool_use] → [user: tool_result] → [assistant: 글] …
   const messages: BetaMessageParam[] = [];
+
+  if (instructions) messages.push({ role: 'user', content: [{ type: 'text', text: instructions }] });
+  // [12장] Instruction File은 System Prompt가 아니라 대화 맨 앞의 User Message로 넣습니다(Claude Code의 CLAUDE.md와 같은 자리).
+  // System Prompt는 하네스를 만든 사람의 규칙, 지침은 사용자가 쓴 정보라서 자리를 나눕니다.
+  // 바로 뒤에 사용자의 첫 메시지가 와서 user가 두 번 이어지지만, API는 이어진 user 메시지를 한 Turn으로 합쳐 받습니다.
+  // 부를 때마다 새 목록을 만들므로 대화 기록(Conversation)에는 쌓이지 않습니다.
 
   for (const span of spans) {
     messages.push({ role: 'user', content: [{ type: 'text', text: span.userInput.text }] });

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useApp } from '../../store'
+import { useApp, useChat } from '../../store'
 import { CodeBlock } from '../messages/tools/CodeBlock'
 import { permissionSummary } from './permission-summary'
 
@@ -9,7 +9,7 @@ import { permissionSummary } from './permission-summary'
 // 여러 기기에 동시에 뜨면 가장 먼저 누른 쪽의 결정을 따르고 나머지는 닫힙니다.
 
 export function PermissionPrompt() {
-  const pending = useApp((s) => s.pendingPermission)
+  const pending = useChat().pendingPermission // 지금 보는 에이전트의 질문만 띄운다
   const decide = useApp((s) => s.decide)
 
   useEffect(() => {

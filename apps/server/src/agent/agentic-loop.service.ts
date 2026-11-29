@@ -8,7 +8,7 @@ import { PromptBuilder } from '../prompt/prompt-builder.service.js';
 import { ModelTurn } from '../provider/model-provider.js';
 import { ProviderRegistry } from '../provider/provider-registry.service.js';
 import { ToolExecutor } from '../tool/tool-executor.service.js';
-import { AgentSession } from './agent-session.service.js';
+import type { Agent } from './agent.js';
 
 export type LoopEvent = ChatEvent | { kind: 'turnEnd'; stopReason: string };
 
@@ -22,8 +22,9 @@ export class AgenticLoop {
   static readonly MAX_ITERATIONS = 25;
   // 버그로 Tool 호출이 끝없이 반복되면 돈이 계속 나갑니다. 상한을 둡니다.
 
+  // 12장부터 상태(대화, Mode)는 에이전트마다 다르므로 run이 에이전트를 받습니다. 이 클래스는 상태 없이 하나만 둡니다.
+
   constructor(
-    private readonly session: AgentSession,
     private readonly prompt: PromptBuilder,
     private readonly providers: ProviderRegistry,
     private readonly executor: ToolExecutor,
@@ -31,12 +32,13 @@ export class AgenticLoop {
     private readonly tools: ToolRegistry,
   ) {}
 
-  async *run(span: MessageSpan, signal?: AbortSignal): AsyncGenerator<LoopEvent> {
+  async *run(agent: Agent, span: MessageSpan, signal?: AbortSignal): AsyncGenerator<LoopEvent> {
+    const session = agent.session;
     for (let i = 0; i < AgenticLoop.MAX_ITERATIONS; i++) {
-      const request = this.prompt.build(this.session);
+      const request = this.prompt.build(agent);
       const turn = new ModelTurn();
 
-      yield* this.providers.main.stream(request, turn, signal);
+      yield* this.providers.for(request.model).stream(request, turn, signal);
 
       const result = turn.result;
       if (!result) {
@@ -54,8 +56,17 @@ export class AgenticLoop {
 
       if (result.kind === 'executeTools') {
         for (const call of result.toolCalls) {
+          if (!session.canUseKind(this.tools.kindOf(call.name) ?? 'other')) {
+            // 이 에이전트에게 주지 않은 Tool입니다(노이의 edit 등). 정의를 보내지 않았으니 보통은 오지 않지만, 코드로도 막습니다.
+            result.span.toolExecutions.push({
+              toolUseId: call.id, name: call.name, isError: true,
+              output: `ERROR: Tool '${call.name}' is not available to ${agent.profile.name}.`,
+            });
+            continue;
+          }
+
           // ── Permission 확인 (교재 10.1절) ──
-          if (this.permissions.check(call.name, this.session.permissionMode) === 'ask') {
+          if (this.permissions.check(session, call.name) === 'ask') {
             // 지금 Mode로 판정합니다. 응답 도중 Mode를 바꾸면 다음 Tool부터 바로 적용됩니다(코드로 막는 부분).
             let resolve!: (d: PermissionDecision) => void;
             const promise = new Promise<PermissionDecision>((r) => (resolve = r));
@@ -81,10 +92,10 @@ export class AgenticLoop {
               yield { kind: 'toolDenied', toolUseId: call.id, name: call.name };
               continue;
             }
-            if (decision === 'alwaysAllow') this.permissions.allow(call.name);
+            if (decision === 'alwaysAllow') this.permissions.allow(session, call.name);
           }
 
-          yield* this.executor.execute(call, result.span, this.session, signal);
+          yield* this.executor.execute(call, result.span, session, signal);
         }
       }
       // continue(pause_turn)는 아무것도 실행하지 않고 다시 부릅니다.

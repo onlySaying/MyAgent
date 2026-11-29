@@ -1,8 +1,25 @@
 {
-  "agent": {
-    "name": "MyAgent",
-    "role": "an AI assistant that helps users with tasks in their workspace"
-  },
+  // 에이전트 목록입니다(교재 12장 확장). 첫 번째가 화면의 기본 탭입니다.
+  // instructions: 이 에이전트만 읽는 페르소나 Instruction File (.myagent 폴더 기준)
+  // toolKinds: 쓸 수 있는 Tool 분류. 노이는 파일을 고치지 않으므로 edit를 뺍니다.
+  "agents": [
+    {
+      "id": "noi",
+      "name": "노이",
+      "role": "the chatty younger sister who lives in the user's PC and talks with them",
+      "model": "claude-sonnet-5-5",
+      "instructions": "agents/noi.md",
+      "toolKinds": ["read", "other"]
+    },
+    {
+      "id": "sian",
+      "name": "시안",
+      "role": "the calm older sister who lives in the user's PC and does the actual work in the workspace",
+      "model": "claude-opus-5-5",
+      "instructions": "agents/sian.md",
+      "toolKinds": ["read", "edit", "other"]
+    }
+  ],
   "ports": {
     "agent": 55558
   },

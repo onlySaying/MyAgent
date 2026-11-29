@@ -1,16 +1,17 @@
-import { useApp } from '../../store'
+import { useAgentState, useApp } from '../../store'
 
 // 생각(Thinking) 토글입니다. (교재 6.8절 ThinkingToggle)
 // 생각을 끌 수 없는 Model(Opus 5.5, Fable 5.2)이면 켜진 채로 잠깁니다.
 
 export function ThinkingToggle() {
-  const settings = useApp((s) => s.settings)
+  const models = useApp((s) => s.settings?.models)
+  const agent = useAgentState()
   const setThinking = useApp((s) => s.setThinking)
-  if (!settings) return null
+  if (!models || !agent) return null
 
-  const model = settings.models.find((m) => m.id === settings.modelId)
+  const model = models.find((m) => m.id === agent.modelId)
   const locked = model?.thinking === 'alwaysOn'
-  const on = settings.thinkingEnabled
+  const on = agent.thinkingEnabled
 
   return (
     <button

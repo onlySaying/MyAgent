@@ -1,16 +1,13 @@
 import { Controller, Get, Module } from '@nestjs/common';
-import { AgentSession } from './agent/agent-session.service.js';
+import { AgentHub } from './agent/agent-hub.service.js';
 import { AgenticLoop } from './agent/agentic-loop.service.js';
 import { AuthConfig } from './auth/auth-config.service.js';
 import { AgentSettings } from './core/agent-settings.js';
 import { ModelRegistry } from './model/model-registry.service.js';
-import { ModelSettings } from './model/model-settings.service.js';
 import { PromptBuilder } from './prompt/prompt-builder.service.js';
 import { ClaudeProvider } from './provider/claude/claude-provider.service.js';
 import { MODEL_PROVIDERS } from './provider/model-provider.js';
 import { ProviderRegistry } from './provider/provider-registry.service.js';
-import { AgentRunner } from './agent/agent-runner.service.js';
-import { ChatStore } from './chat/chat-store.service.js';
 import { ConnectionHub } from './realtime/connection-hub.service.js';
 import { MessageRouter } from './realtime/message-router.service.js';
 import { RealtimeServer } from './realtime/realtime.server.js';
@@ -44,13 +41,14 @@ class HealthController {
     { provide: AgentSettings, useFactory: () => AgentSettings.load() },
     // 작업 폴더 설정. main.ts가 작업 폴더를 정한 뒤에 만들어지므로 그 폴더의 settings.json을 읽는다
 
-    AgentSession, //                                       ── Agent Module ──
+    AgentHub, //                                           ── Agent Module ──
+    // 노이·시안처럼 에이전트마다 따로 가지는 상태(AgentSession, ModelSettings, ChatStore, AgentRunner)는
+    // DI에 등록하지 않고 AgentHub가 settings.json의 agents 수만큼 만든다(교재 12장 확장).
     AgenticLoop,
 
     PromptBuilder, //                                      ── Prompt Module ──
 
     ModelRegistry, //                                      ── Model Module ──
-    ModelSettings,
 
     ClaudeProvider, //                                     ── Provider Module ──
     { provide: MODEL_PROVIDERS, useFactory: (claude: ClaudeProvider) => [claude], inject: [ClaudeProvider] },
@@ -77,8 +75,6 @@ class HealthController {
     PermissionSystem, //                                   ── Security Module ── (교재 10장)
 
     ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──
-    ChatStore,
-    AgentRunner,
     MessageRouter,
     RealtimeServer,
   ],

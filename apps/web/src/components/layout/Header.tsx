@@ -7,8 +7,8 @@ const STATE_COLOR = { open: 'bg-emerald-400', connecting: 'bg-amber-400', closed
 
 export function Header({ onOpenSettings }: { onOpenSettings: () => void }) {
   const connection = useApp((s) => s.connection)
-  const name = useApp((s) => s.settings?.profile.name ?? 'MyAgent')
-  // 이름은 작업 폴더 settings.json의 프로필에서 온다(교재 8.3절). 작업 폴더를 바꾸면 화면 이름도 바뀐다.
+  const name = 'MyAgent'
+  // 12장부터 에이전트 이름(노이, 시안)은 아래 탭에 나온다. 맨 위에는 하네스 이름만 둔다.
 
   return (
     <header className="flex items-center justify-between border-b border-white/10 px-4 py-2">

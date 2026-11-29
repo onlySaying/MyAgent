@@ -46,8 +46,8 @@ async function bootstrap() {
 
   app.enableShutdownHooks();
   await app.listen(port, HOST);
-  console.log(`${settings.agent.name} 서버: http://${HOST}:${port}  (WebSocket: /ws)`);
-  console.log(`작업 폴더: ${AgentPaths.rootPath}`);
+  console.log(`MyAgent 서버 (${settings.agents.map((a) => a.name).join(", ")}): http://${HOST}:${port}  (WebSocket: /ws)`);
+  console.log(`작업 폴더: ${AgentPaths.rootPath}`); // settings.json은 여기서 한 번만 읽는다. 고치면 서버를 다시 켠다
 }
 
 await bootstrap();

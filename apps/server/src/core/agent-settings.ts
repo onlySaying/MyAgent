@@ -22,14 +22,27 @@ const McpServerSchema = z
 
 export type McpServerSettings = z.infer<typeof McpServerSchema>;
 
+const AgentProfileSchema = z.object({
+  // 에이전트 한 명의 프로필입니다. (교재 8.3절 프로필을 12장에서 여러 명으로 늘림)
+  id: z.string().regex(/^[a-z][a-z0-9-]*$/, '영어 소문자로 시작하는 id여야 합니다'), // 프로토콜의 agentId. "noi", "sian"
+  name: z.string(), //                   화면 탭 이름과 System Prompt 첫 문장에 쓰인다
+  role: z.string().default('an AI assistant that helps users with tasks in their workspace'),
+  // "You are {name}, {role}." 문장의 뒷부분. System Prompt가 영어라 영어로 적는다
+  model: z.string().optional(), //       처음 고를 Model ID. 화면에서 바꾸면 ~/.myagent/ModelSettings.{id}.json에 저장된 것을 쓴다
+  instructions: z.string().optional(), // 이 에이전트만 읽는 Instruction File(페르소나). .myagent 폴더 기준 경로 (교재 12장 확장)
+  toolKinds: z.array(z.enum(['read', 'edit', 'other'])).default(['read', 'edit', 'other']),
+  // 이 에이전트가 쓸 수 있는 Tool 분류. 노이는 파일을 고치지 않으므로 edit를 뺀다(고치는 일은 시안 담당)
+});
+
+export type AgentProfile = z.infer<typeof AgentProfileSchema>;
+
 const SettingsSchema = z.object({
-  agent: z
-    .object({
-      name: z.string().default('MyAgent'), //  화면 제목과 System Prompt에 쓰인다
-      role: z.string().default('an AI assistant that helps users with tasks in their workspace'),
-      // "You are {name}, {role}." 문장의 뒷부분. System Prompt가 영어라 영어로 적는다
-    })
-    .prefault({}),
+  agents: z
+    .array(AgentProfileSchema)
+    .min(1)
+    .default([{ id: 'main', name: 'MyAgent' }].map((a) => AgentProfileSchema.parse(a)))
+    .refine((list) => new Set(list.map((a) => a.id)).size === list.length, { message: 'agents의 id가 겹칩니다' }),
+  // 에이전트 목록. 첫 번째가 화면의 기본 탭이다
   ports: z.object({ agent: z.number().int().default(55558) }).prefault({}),
   helperModel: z.string().optional(),
   // 보조 호출(웹 검색, 페이지 요약)에 쓸 Model ID. 적지 않으면 대화를 맡은 회사의 작은 Model

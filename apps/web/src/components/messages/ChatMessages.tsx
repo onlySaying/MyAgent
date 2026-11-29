@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { useApp } from '../../store'
+import { useApp, useChat } from '../../store'
 import { EmptyState } from './EmptyState'
 import { MessageBubble } from './MessageBubble'
 
@@ -7,9 +7,8 @@ import { MessageBubble } from './MessageBubble'
 // 새 조각이 오면 맨 아래로 따라가되, 사용자가 위로 올려 읽는 중이면 끌어내리지 않습니다.
 
 export function ChatMessages() {
-  const messages = useApp((s) => s.messages)
-  const busy = useApp((s) => s.busy)
-  const queued = useApp((s) => s.queued)
+  const { messages, busy, queued } = useChat()
+  const agentId = useApp((s) => s.activeAgentId)
   const scroller = useRef<HTMLElement>(null)
   const stick = useRef(true)
 
@@ -17,6 +16,13 @@ export function ChatMessages() {
     const el = scroller.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [messages])
+
+  useEffect(() => {
+    // 탭을 바꾸면 그 에이전트 대화의 맨 아래로 간다.
+    stick.current = true
+    const el = scroller.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [agentId])
 
   return (
     <main

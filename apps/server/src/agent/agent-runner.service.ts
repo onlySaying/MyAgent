@@ -1,7 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { Injectable, Logger } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import {
   MessageType,
+  type AgentRef,
   type ChatDeltaData,
   type ChatHistoryData,
   type ChatStatusData,
@@ -15,15 +16,14 @@ import {
   type PermissionResolvedData,
   type SystemLevel,
 } from '@myagent/protocol';
-import { ChatStore } from '../chat/chat-store.service.js';
 import { modeNote } from '../prompt/mode-notes.js';
-import { ToolRegistry } from '../tool/tool-registry.service.js';
+import type { ToolRegistry } from '../tool/tool-registry.service.js';
 import { estimateCostUsd } from '../model/model.js';
-import { ModelRegistry } from '../model/model-registry.service.js';
-import { ProviderRegistry } from '../provider/provider-registry.service.js';
-import { ConnectionHub } from '../realtime/connection-hub.service.js';
-import { AgentSession } from './agent-session.service.js';
-import { AgenticLoop } from './agentic-loop.service.js';
+import type { ModelRegistry } from '../model/model-registry.service.js';
+import type { ProviderRegistry } from '../provider/provider-registry.service.js';
+import type { ConnectionHub } from '../realtime/connection-hub.service.js';
+import type { Agent } from './agent.js';
+import type { AgenticLoop } from './agentic-loop.service.js';
 import { randomUUID } from 'node:crypto';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
@@ -37,13 +37,24 @@ import { randomUUID } from 'node:crypto';
 //
 // C#은 ConcurrentQueue + SemaphoreSlim으로 여러 스레드를 줄 세우지만,
 // Node.js는 스레드가 하나라 평범한 배열과 "지금 돌고 있는가" 표시 하나로 충분합니다.
+//
+// 12장부터 에이전트마다 Runner가 하나씩 있습니다(주방이 둘). 노이가 답하는 동안 시안도 따로 일할 수 있고,
+// 방송하는 메시지마다 agentId를 붙여 화면이 어느 탭의 일인지 알게 합니다.
+
+export interface RunnerDeps {
+  // Runner가 함께 쓰는 Singleton들입니다. AgentHub가 Nest DI에서 받아 넘겨줍니다.
+  loop: AgenticLoop;
+  hub: ConnectionHub;
+  models: ModelRegistry;
+  providers: ProviderRegistry;
+  tools: ToolRegistry;
+}
 
 interface QueuedMessage {
   id: string;
   text: string;
 }
 
-@Injectable()
 export class AgentRunner {
   private readonly log = new Logger(AgentRunner.name);
   private readonly queue: QueuedMessage[] = [];
@@ -53,14 +64,18 @@ export class AgentRunner {
   // 답을 기다리는 Permission 질문입니다. 화면이 아니라 서버에 두므로 페이지를 새로 고쳐도 사라지지 않습니다.
 
   constructor(
-    private readonly session: AgentSession,
-    private readonly loop: AgenticLoop,
-    private readonly store: ChatStore,
-    private readonly hub: ConnectionHub,
-    private readonly models: ModelRegistry,
-    private readonly providers: ProviderRegistry,
-    private readonly tools: ToolRegistry,
+    private readonly agent: Agent,
+    private readonly deps: RunnerDeps,
   ) {}
+
+  private get store() {
+    return this.agent.store;
+  }
+
+  private send<T extends AgentRef>(type: string, data: Omit<T, 'agentId'>): void {
+    // 모든 기기에 방송합니다. 어느 에이전트의 일인지 agentId를 붙입니다.
+    this.deps.hub.broadcast(type, { agentId: this.agent.id, ...data });
+  }
 
   announce(level: SystemLevel, text: string): void {
     // 서버 쪽에서 화면에 안내를 남깁니다(예: Permission Mode가 바뀌었다).
@@ -87,6 +102,7 @@ export class AgentRunner {
 
   history(): ChatHistoryData {
     return {
+      agentId: this.agent.id,
       messages: this.store.snapshot(),
       busy: this.running,
       queued: this.queue.length,
@@ -104,7 +120,7 @@ export class AgentRunner {
     if (!p || p.data.toolUseId !== toolUseId) return;
     this.pending = undefined;
     p.decide(decision);
-    this.hub.broadcast<PermissionResolvedData>(MessageType.PermissionResolved, { toolUseId, decision });
+    this.send<PermissionResolvedData>(MessageType.PermissionResolved, { toolUseId, decision });
   }
 
   private async drain(): Promise<void> {
@@ -127,71 +143,73 @@ export class AgentRunner {
     // 차례가 온 메시지를 처리합니다. 사용자 메시지는 이때 화면에 올립니다(교재 7.5절).
     // 대기 중일 때 올리면 아직 처리 안 된 질문이 답 사이에 끼어 보이기 때문입니다.
 
-    const problem = this.providers.main.checkReady();
+    const problem = this.deps.providers.for(this.agent.settings.current).checkReady();
     if (problem) {
       // 대화 기록에 넣기 전에 검사합니다(교재 7.7절). 답 없는 질문이 기록에 남지 않게.
       this.system('error', `${problem} 터미널에서 ant auth login을 실행하거나 설정을 확인해 주세요.`);
       return;
     }
 
-    const conversation = this.session.conversation;
+    const session = this.agent.session;
+    const conversation = session.conversation;
     const previousMode = conversation.lastMode;
     const span = conversation.addMessageSpan({ text: msg.text });
-    span.mode = this.session.permissionMode;
-    if (span.mode !== previousMode) span.systemNote = modeNote(span.mode, this.tools.namesOfKind('edit'));
+    span.mode = session.permissionMode;
+    if (span.mode !== previousMode)
+      span.systemNote = modeNote(span.mode, session.canUseKind('edit') ? this.deps.tools.namesOfKind('edit') : []);
     // Mode가 바뀐 뒤 첫 메시지 바로 뒤에 Mode 안내를 한 번 끼워 넣습니다(대화 중간 system 메시지, mode-notes.ts 참고).
     const messageId = span.id;
     this.store.addUser(messageId, msg.text);
-    this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: messageId, text: msg.text });
+    this.send<ChatUserMessageData>(MessageType.ChatUserMessage, { id: messageId, text: msg.text });
 
     this.abort = new AbortController();
     let ended = false;
 
     try {
-      for await (const evt of this.loop.run(span, this.abort.signal)) {
+      for await (const evt of this.deps.loop.run(this.agent, span, this.abort.signal)) {
         switch (evt.kind) {
           case 'assistant':
           case 'thinking': {
             const kind = evt.kind === 'assistant' ? 'text' : 'thinking';
             this.store.appendDelta(messageId, kind, evt.text);
-            this.hub.broadcast<ChatDeltaData>(MessageType.ChatDelta, { messageId, kind, text: evt.text });
+            this.send<ChatDeltaData>(MessageType.ChatDelta, { messageId, kind, text: evt.text });
             break;
           }
           case 'toolStart':
             this.store.toolStart(messageId, evt.toolUseId, evt.name, evt.input);
-            this.hub.broadcast<ChatToolData>(MessageType.ChatTool, { messageId, phase: 'start', toolUseId: evt.toolUseId, name: evt.name, input: evt.input });
+            this.send<ChatToolData>(MessageType.ChatTool, { messageId, phase: 'start', toolUseId: evt.toolUseId, name: evt.name, input: evt.input });
             break;
           case 'permissionRequest': {
             // 답이 올 때까지 질문을 보관하고 모든 기기에 묻습니다. 가장 먼저 답한 기기의 결정을 따릅니다.
-            const data: PermissionRequestData = { messageId, toolUseId: evt.toolUseId, name: evt.name, input: evt.input, kind: evt.toolKind };
+            const data: PermissionRequestData = { agentId: this.agent.id, messageId, toolUseId: evt.toolUseId, name: evt.name, input: evt.input, kind: evt.toolKind };
             this.pending = { data, decide: evt.decide };
             this.store.toolAwaitingApproval(messageId, evt.toolUseId, evt.name, evt.input);
-            this.hub.broadcast<PermissionRequestData>(MessageType.PermissionRequest, data);
+            this.deps.hub.broadcast(MessageType.PermissionRequest, data);
             break;
           }
           case 'toolDenied':
             this.store.toolDenied(messageId, evt.toolUseId);
-            this.hub.broadcast<ChatToolData>(MessageType.ChatTool, { messageId, phase: 'denied', toolUseId: evt.toolUseId, name: evt.name });
+            this.send<ChatToolData>(MessageType.ChatTool, { messageId, phase: 'denied', toolUseId: evt.toolUseId, name: evt.name });
             break;
           case 'toolEnd': {
             const preview = this.store.toolEnd(messageId, evt.toolUseId, evt.result, evt.isError);
-            this.hub.broadcast<ChatToolData>(MessageType.ChatTool, { messageId, phase: 'end', toolUseId: evt.toolUseId, name: evt.name, result: preview, isError: evt.isError });
+            this.send<ChatToolData>(MessageType.ChatTool, { messageId, phase: 'end', toolUseId: evt.toolUseId, name: evt.name, result: preview, isError: evt.isError });
             break;
           }
           case 'usage': {
-            const price = this.models.findById(evt.model)?.price;
+            const price = this.deps.models.findById(evt.model)?.price;
             const line = {
               model: evt.model, inputTokens: evt.inputTokens, cacheReadTokens: evt.cacheReadTokens,
               cacheWriteTokens: evt.cacheWriteTokens, outputTokens: evt.outputTokens, costUsd: price ? estimateCostUsd(price, evt) : 0,
             };
             this.store.usage(messageId, line);
-            this.hub.broadcast<ChatUsageData>(MessageType.ChatUsage, { messageId, ...line });
+            this.send<ChatUsageData>(MessageType.ChatUsage, { messageId, ...line });
             break;
           }
           case 'turnEnd':
             ended = true;
             this.store.end(messageId, evt.stopReason);
-            this.hub.broadcast<ChatTurnEndData>(MessageType.ChatTurnEnd, { messageId, stopReason: evt.stopReason });
+            this.send<ChatTurnEndData>(MessageType.ChatTurnEnd, { messageId, stopReason: evt.stopReason });
             if (evt.stopReason === 'refusal') this.system('info', '안전 정책에 따라 답변이 중단되었습니다.');
             else if (evt.stopReason === 'max_tokens') this.system('info', '답이 길이 한도에 닿아 끊겼습니다.');
             else if (evt.stopReason === 'max_iterations') this.system('info', 'Tool 호출이 너무 많이 반복되어 멈췄습니다.');
@@ -205,27 +223,27 @@ export class AgentRunner {
     } finally {
       if (!ended) {
         // 끝 표시 없이 빠져나왔다(오류, 중지). 기록을 고치고 화면의 진행 표시를 닫는다.
-        this.session.conversation.repairAfterFailure(span);
+        conversation.repairAfterFailure(span);
         this.store.end(messageId, this.abort.signal.aborted ? 'cancelled' : 'error');
-        this.hub.broadcast<ChatTurnEndData>(MessageType.ChatTurnEnd, { messageId, stopReason: this.abort.signal.aborted ? 'cancelled' : 'error' });
+        this.send<ChatTurnEndData>(MessageType.ChatTurnEnd, { messageId, stopReason: this.abort.signal.aborted ? 'cancelled' : 'error' });
       }
       this.abort = undefined;
       if (this.pending) {
         // 중지나 오류로 끝났는데 질문이 남아 있으면 치우고, 기기들의 대화상자를 닫게 합니다.
         const toolUseId = this.pending.data.toolUseId;
         this.pending = undefined;
-        this.hub.broadcast<PermissionResolvedData>(MessageType.PermissionResolved, { toolUseId, decision: 'deny' });
+        this.send<PermissionResolvedData>(MessageType.PermissionResolved, { toolUseId, decision: 'deny' });
       }
     }
   }
 
   private system(level: SystemLevel, text: string): void {
     const m = this.store.addSystem(level, text);
-    this.hub.broadcast<ChatSystemData>(MessageType.ChatSystem, { id: m.id, level, text });
+    this.send<ChatSystemData>(MessageType.ChatSystem, { id: m.id, level, text });
   }
 
   private broadcastStatus(): void {
-    this.hub.broadcast<ChatStatusData>(MessageType.ChatStatus, { busy: this.running, queued: this.queue.length });
+    this.send<ChatStatusData>(MessageType.ChatStatus, { busy: this.running, queued: this.queue.length });
   }
 }
 

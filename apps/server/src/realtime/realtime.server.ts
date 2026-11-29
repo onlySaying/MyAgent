@@ -4,8 +4,7 @@ import type { Server } from 'node:http';
 import { WebSocketServer } from 'ws';
 import { MessageType } from '@myagent/protocol';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
-import { AgentSession } from '../agent/agent-session.service.js';
-import { ModelSettings } from '../model/model-settings.service.js';
+import { AgentHub } from '../agent/agent-hub.service.js';
 import { ClientConnection } from './client-connection.js';
 import { ConnectionHub } from './connection-hub.service.js';
 import { MessageRouter } from './message-router.service.js';
@@ -25,9 +24,8 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
     private readonly http: HttpAdapterHost,
     private readonly hub: ConnectionHub,
     private readonly router: MessageRouter,
-    private readonly settings: ModelSettings,
     private readonly mcp: McpConnector,
-    private readonly session: AgentSession,
+    private readonly agents: AgentHub,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -49,9 +47,12 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
     });
 
     const broadcastSettings = () => this.hub.broadcast(MessageType.SettingsState, this.router.settingsState());
-    this.settings.onChanged(broadcastSettings);
     this.mcp.onChanged(broadcastSettings);
-    this.session.onModeChanged(broadcastSettings);
+    for (const a of this.agents.all()) {
+      // 에이전트마다 Model 설정과 Permission Mode가 따로 있으니 모두 구독한다.
+      a.settings.onChanged(broadcastSettings);
+      a.session.onModeChanged(broadcastSettings);
+    }
     // 서버 권위 상태 복제: 어느 기기에서 설정을 바꾸든, MCP Server가 붙거나 끊기든 모든 기기에 새 상태를 방송한다.
 
     this.sweeper = setInterval(() => {

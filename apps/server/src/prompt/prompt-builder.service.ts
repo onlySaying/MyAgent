@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import type { AgentSession } from '../agent/agent-session.service.js';
+import type { Agent } from '../agent/agent.js';
 import { AgentPaths } from '../core/agent-paths.js';
-import { AgentSettings } from '../core/agent-settings.js';
-import { ModelSettings } from '../model/model-settings.service.js';
+import type { AgentProfile } from '../core/agent-settings.js';
 import type { ModelRequest } from '../provider/model-provider.js';
 import { ToolRegistry } from '../tool/tool-registry.service.js';
+import { readInstructionFiles, wrapInstructions } from './instruction-files.js';
 
 // System Prompt를 짓고 Model 호출 하나의 재료(ModelRequest)를 만듭니다. (교재 4장 PromptBuilder)
 
@@ -24,33 +24,38 @@ const has = (flags: Section, s: Section) => (flags & s) !== 0;
 
 @Injectable()
 export class PromptBuilder {
-  constructor(
-    private readonly tools: ToolRegistry,
-    private readonly settings: ModelSettings,
-    private readonly agent: AgentSettings,
-  ) {}
+  // 12장부터 에이전트마다 이름·Model·Tool·페르소나가 달라서, 무엇을 만들지 에이전트를 받아 정합니다.
 
-  build(session: AgentSession): ModelRequest {
-    const model = this.settings.current;
-    const systemPrompt = this.buildSystemPrompt();
-    const tools = this.tools.getDefinitions();
+  constructor(private readonly tools: ToolRegistry) {}
+
+  build(agent: Agent): ModelRequest {
+    const settings = agent.settings;
+    const model = settings.current;
+    const systemPrompt = this.buildSystemPrompt(agent.profile);
+    const tools = this.tools.getDefinitions((kind) => agent.session.canUseKind(kind));
+    // 이 에이전트에게 준 분류의 Tool만 보냅니다. 노이에게는 edit Tool이 없습니다.
+    const instructions = wrapInstructions(readInstructionFiles(agent.profile), agent.profile.name);
+    // [12장] 지침을 한 번만 읽어 요청과 지문에 함께 씁니다. 두 번 읽으면 그 사이에 파일이 바뀌어 둘이 어긋날 수 있습니다.
     return {
       model,
       maxTokens: 32_000,
       // Model 최대(128K)까지 열지 않고 넉넉한 한도만 둡니다. 생각 Token도 이 안에서 씁니다.
       systemPrompt,
       tools,
-      prefixKey: createHash('sha256').update(systemPrompt).update(JSON.stringify(tools)).digest('hex'),
-      // 앞부분의 지문. 한 글자라도 바뀌면 전혀 다른 값이 나온다(교재 9.3절 MakePrefixKey)
-      messages: session.conversation.spans,
-      thinking: this.settings.isThinkingEnabled,
-      effort: model.efforts.length > 0 ? this.settings.effort : undefined,
+      instructions,
+      prefixKey: createHash('sha256').update(systemPrompt).update(JSON.stringify(tools)).update(instructions ?? '').digest('hex'),
+      // 앞부분의 지문. 한 글자라도 바뀌면 전혀 다른 값이 나온다(교재 9.3절 MakePrefixKey).
+      // [12장] 지침도 대화 맨 앞에 들어가므로 앞부분입니다. 지침을 고치면 그 전의 생각 Block은 빠집니다.
+      messages: agent.session.conversation.spans,
+      thinking: settings.isThinkingEnabled,
+      effort: model.efforts.length > 0 ? settings.effort : undefined,
     };
   }
 
-  buildSystemPrompt(skip: Section = Section.None): string {
+  buildSystemPrompt(profile: Pick<AgentProfile, 'name' | 'role'>, skip: Section = Section.None): string {
+    // System Prompt는 노이·시안이 첫 문장(이름, 역할)만 다릅니다. 성격은 페르소나 Instruction File이 맡습니다.
     const parts: string[] = [];
-    const { name, role } = this.agent.data.agent;
+    const { name, role } = profile;
     if (!has(skip, Section.Identity)) parts.push(identity(name, role));
     if (!has(skip, Section.Harness)) parts.push(harness(name, AgentPaths.rootPath));
     if (!has(skip, Section.DoingTasks)) parts.push(DOING_TASKS);

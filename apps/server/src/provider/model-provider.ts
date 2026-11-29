@@ -15,10 +15,12 @@ export interface ModelRequest {
   systemPrompt?: string;
   messages: readonly MessageSpan[];
   tools: readonly ToolDefinition[];
+  instructions?: string;
+  // Instruction File(페르소나, MYAGENT.md)을 감싼 글입니다. Provider가 대화 맨 앞에 User Message로 넣습니다(교재 12장).
   thinking: boolean; //                생각을 끌 수 없는 Model은 이 값과 상관없이 켠다
   effort?: EffortName; //              비어 있으면 보내지 않아 Model 기본값을 쓴다
   prefixKey?: string;
-  // 앞부분(System Prompt + Tool 정의)의 지문(SHA-256). 교재 9.3절.
+  // 앞부분(System Prompt + Tool 정의 + Instruction File)의 지문(SHA-256). 교재 9.3절, 12장.
   // 대화 도중 MCP Server가 붙어 Tool이 늘면 앞부분이 바뀐다. Claude는 생각 Block을 그때의 앞부분에 묶어 두므로,
   // 앞부분이 바뀐 뒤 옛 생각 Block을 보내면 요청 전체를 거절한다. 그래서 지문이 다른 응답의 생각 Block은 빼고 보낸다.
 }

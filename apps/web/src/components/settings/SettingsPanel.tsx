@@ -1,4 +1,4 @@
-import { useApp } from '../../store'
+import { useAgentState, useApp } from '../../store'
 
 // 설정 패널입니다. (교재 6.5절 SettingsPanel)
 // 교재는 여기서 API Key를 입력받지만, 우리는 `ant auth login`으로 로그인한 정보를 쓰므로 인증 상태만 보여 줍니다.
@@ -7,6 +7,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const settings = useApp((s) => s.settings)
   const protocol = useApp((s) => s.protocol)
   const connection = useApp((s) => s.connection)
+  const agent = useAgentState()
 
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/60" onClick={onClose}>
@@ -29,6 +30,17 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           <dt className="text-white/50">작업 폴더</dt>
           <dd className="break-all">{settings?.workspace}</dd>
         </dl>
+
+        <h3 className="mt-5 mb-2 text-sm font-semibold">{agent?.name ?? ''} Instruction File</h3>
+        {agent && agent.instructionFiles.length === 0 && (
+          <p className="text-xs text-white/40">작업 폴더의 MYAGENT.md나 페르소나 파일이 없습니다.</p>
+        )}
+        <ul className="flex flex-col gap-1 text-xs">
+          {agent?.instructionFiles.map((p) => (
+            <li key={p} className="break-all font-mono text-white/70">{p}</li>
+          ))}
+        </ul>
+        <p className="mt-1 text-xs text-white/40">고치면 서버를 다시 켜지 않아도 다음 메시지부터 반영됩니다.</p>
 
         <h3 className="mt-5 mb-2 text-sm font-semibold">MCP Server</h3>
         {settings && settings.mcpServers.length === 0 && (
