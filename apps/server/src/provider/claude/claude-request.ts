@@ -28,7 +28,7 @@ export function buildParams(request: ModelRequest) {
     // 요청의 앞부분(System Prompt, Tool 정의, 앞선 대화)을 서버에 5분 저장해 다시 쓴다(4.3절)
     system: request.systemPrompt ? [{ type: 'text' as const, text: request.systemPrompt }] : undefined,
     tools: request.tools.length > 0 ? request.tools.map(toTool) : undefined,
-    messages: toMessages(request.messages),
+    messages: toMessages(request.messages, request.prefixKey),
     thinking: toThinking(request.model, request.thinking),
     output_config: request.effort ? { effort: toEffort(request.effort) } : undefined,
     ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {}),
@@ -56,7 +56,7 @@ function toTool(d: ToolDefinition): BetaToolUnion {
   };
 }
 
-export function toMessages(spans: readonly MessageSpan[]): BetaMessageParam[] {
+export function toMessages(spans: readonly MessageSpan[], prefixKey?: string): BetaMessageParam[] {
   // 대화 기록을 Claude의 메시지 목록으로 펼칩니다.
   // [user] → [assistant: 생각+글+tool_use] → [user: tool_result] → [assistant: 글] …
   const messages: BetaMessageParam[] = [];
@@ -65,7 +65,9 @@ export function toMessages(spans: readonly MessageSpan[]): BetaMessageParam[] {
     messages.push({ role: 'user', content: [{ type: 'text', text: span.userInput.text }] });
 
     for (const a of span.assistantSpans) {
-      messages.push({ role: 'assistant', content: a.assistantBlocks.flatMap(toContent) });
+      const keepThinking = a.prefixKey === prefixKey;
+      // 앞부분 지문이 이번 요청과 다른 응답의 생각 Block은 뺍니다(교재 9.3절). 글·Tool Call·Tool 결과는 그대로라 대화 내용은 남는다.
+      messages.push({ role: 'assistant', content: a.assistantBlocks.flatMap((b) => toContent(b, keepThinking)) });
       if (a.toolExecutions.length > 0) messages.push({ role: 'user', content: a.toolExecutions.map(toToolResult) });
     }
   }
@@ -73,13 +75,13 @@ export function toMessages(spans: readonly MessageSpan[]): BetaMessageParam[] {
   return messages;
 }
 
-function toContent(block: Block): BetaContentBlockParam[] {
+function toContent(block: Block, keepThinking: boolean): BetaContentBlockParam[] {
   switch (block.type) {
     case 'text':
       return block.content ? [{ type: 'text', text: block.content }] : [];
     case 'thinking':
       // Claude가 만든 생각만 서명과 함께 그대로 되돌려 보냅니다. 서명이 없거나 바뀌면 API가 거부합니다.
-      return block.payload?.provider === 'claude'
+      return keepThinking && block.payload?.provider === 'claude'
         ? [{ type: 'thinking', thinking: block.content, signature: block.payload.data }]
         : [];
     case 'toolUse':

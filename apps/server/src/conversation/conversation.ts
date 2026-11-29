@@ -26,6 +26,9 @@ export class AssistantSpan {
   readonly toolExecutions: ToolExecution[] = [];
   // Tool 실행 결과입니다. Tool Call(Tool Use)이 없으면 비어 있습니다.
 
+  prefixKey?: string;
+  // 이 응답을 만든 요청의 앞부분 지문(교재 9.3절). AgenticLoop가 적는다.
+
   constructor(readonly assistantBlocks: readonly Block[]) {}
 }
 

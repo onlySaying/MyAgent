@@ -3,6 +3,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import type { Server } from 'node:http';
 import { WebSocketServer } from 'ws';
 import { MessageType } from '@myagent/protocol';
+import { McpConnector } from '../mcp/mcp-connector.service.js';
 import { ModelSettings } from '../model/model-settings.service.js';
 import { ClientConnection } from './client-connection.js';
 import { ConnectionHub } from './connection-hub.service.js';
@@ -24,6 +25,7 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
     private readonly hub: ConnectionHub,
     private readonly router: MessageRouter,
     private readonly settings: ModelSettings,
+    private readonly mcp: McpConnector,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -44,8 +46,10 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
       socket.on('error', (e) => this.log.warn(`소켓 오류 ${client.remote}: ${e.message}`));
     });
 
-    this.settings.onChanged(() => this.hub.broadcast(MessageType.SettingsState, this.router.settingsState()));
-    // 서버 권위 상태 복제: 어느 기기에서 설정을 바꾸든 모든 기기에 새 상태를 방송한다.
+    const broadcastSettings = () => this.hub.broadcast(MessageType.SettingsState, this.router.settingsState());
+    this.settings.onChanged(broadcastSettings);
+    this.mcp.onChanged(broadcastSettings);
+    // 서버 권위 상태 복제: 어느 기기에서 설정을 바꾸든, MCP Server가 붙거나 끊기든 모든 기기에 새 상태를 방송한다.
 
     this.sweeper = setInterval(() => {
       const now = Date.now();

@@ -16,6 +16,7 @@ import { ProviderRegistry } from '../provider/provider-registry.service.js';
 import { AgentRunner } from '../agent/agent-runner.service.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { AgentSettings } from '../core/agent-settings.js';
+import { McpConnector } from '../mcp/mcp-connector.service.js';
 import type { ClientConnection } from './client-connection.js';
 
 @Injectable()
@@ -29,6 +30,7 @@ export class MessageRouter {
     private readonly providers: ProviderRegistry,
     private readonly runner: AgentRunner,
     private readonly agent: AgentSettings,
+    private readonly mcp: McpConnector,
   ) {}
 
   settingsState(): SettingsState {
@@ -44,6 +46,7 @@ export class MessageRouter {
       authMode: this.providers.main.usesApiKey ? 'apiKey' : 'antLogin',
       profile: this.agent.data.agent,
       workspace: AgentPaths.rootPath,
+      mcpServers: this.mcp.statuses(),
     };
   }
 

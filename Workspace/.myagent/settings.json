@@ -5,5 +5,11 @@
   },
   "ports": {
     "agent": 55558
+  },
+  "mcpServers": {
+    "notes": {
+      "url": "http://localhost:55560/mcp",
+      "toolKinds": { "note_list": "read", "note_add": "edit" }
+    }
   }
 }

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type { AgentSession } from '../agent/agent-session.service.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { AgentSettings } from '../core/agent-settings.js';
@@ -31,12 +32,16 @@ export class PromptBuilder {
 
   build(session: AgentSession): ModelRequest {
     const model = this.settings.current;
+    const systemPrompt = this.buildSystemPrompt();
+    const tools = this.tools.getDefinitions();
     return {
       model,
       maxTokens: 32_000,
       // Model 최대(128K)까지 열지 않고 넉넉한 한도만 둡니다. 생각 Token도 이 안에서 씁니다.
-      systemPrompt: this.buildSystemPrompt(),
-      tools: this.tools.getDefinitions(),
+      systemPrompt,
+      tools,
+      prefixKey: createHash('sha256').update(systemPrompt).update(JSON.stringify(tools)).digest('hex'),
+      // 앞부분의 지문. 한 글자라도 바뀌면 전혀 다른 값이 나온다(교재 9.3절 MakePrefixKey)
       messages: session.conversation.spans,
       thinking: this.settings.isThinkingEnabled,
       effort: model.efforts.length > 0 ? this.settings.effort : undefined,

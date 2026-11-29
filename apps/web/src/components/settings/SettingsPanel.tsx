@@ -25,7 +25,27 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
 
           <dt className="text-white/50">프로토콜</dt>
           <dd>v{protocol ?? '?'}</dd>
+
+          <dt className="text-white/50">작업 폴더</dt>
+          <dd className="break-all">{settings?.workspace}</dd>
         </dl>
+
+        <h3 className="mt-5 mb-2 text-sm font-semibold">MCP Server</h3>
+        {settings && settings.mcpServers.length === 0 && (
+          <p className="text-xs text-white/40">작업 폴더 .myagent/settings.json의 mcpServers에 적으면 여기 나타납니다.</p>
+        )}
+        <ul className="flex flex-col gap-1.5 text-sm">
+          {settings?.mcpServers.map((m) => (
+            <li key={m.name} className="flex items-center justify-between gap-2" title={m.detail}>
+              <span className="flex items-center gap-2">
+                <span className={`h-2 w-2 rounded-full ${m.state === 'connected' ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                <span className="font-mono">{m.name}</span>
+                <span className="text-xs text-white/40">{m.transport}</span>
+              </span>
+              <span className="text-xs text-white/50">{m.state === 'connected' ? `Tool ${m.tools}개` : '연결 대기 중'}</span>
+            </li>
+          ))}
+        </ul>
 
         <p className="mt-4 text-xs text-white/40">
           로그인이 만료되면 터미널에서 <code>ant auth login</code>을 다시 실행하세요. Model과 생각, Effort는 입력창 아래에서 바꿉니다.

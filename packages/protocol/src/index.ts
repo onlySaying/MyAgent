@@ -88,6 +88,15 @@ export interface SettingsState {
   authMode: AuthMode;
   profile: { name: string; role: string }; // 작업 폴더 settings.json의 프로필 (교재 8.3절). 화면 제목에 쓴다
   workspace: string; //                      작업 폴더 경로
+  mcpServers: McpServerStatus[]; //          MCP Server 연결 상태 (교재 9장)
+}
+
+export interface McpServerStatus {
+  name: string;
+  state: 'connecting' | 'connected';
+  tools: number;
+  transport: 'http' | 'stdio';
+  detail?: string; // 연결 대기 중일 때의 마지막 오류
 }
 
 export interface SelectModelData { modelId: string }

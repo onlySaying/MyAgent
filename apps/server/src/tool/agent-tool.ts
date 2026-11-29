@@ -34,7 +34,16 @@ export type ToolKind = 'read' | 'edit' | 'other';
 //   edit : 작업 폴더를 바꾼다(파일 쓰기, 고치기). Accept Edits Mode에서는 묻지 않음
 //   other: 그 밖(웹 접속, 프로세스 실행). 따로 허락하지 않았으면 늘 묻는다. 기본값
 
-export abstract class AgentTool<TSchema extends z.ZodObject = z.ZodObject> {
+export interface RegisteredTool {
+  // ToolRegistry가 다루는 Tool의 공통 모양입니다. (교재의 IAgentTool)
+  // 우리가 만든 Tool(AgentTool)과 MCP Server에서 빌려 온 Tool(McpProxyTool) 모두 이 모양을 지킵니다.
+  readonly name: string;
+  readonly kind: ToolKind;
+  definition(): ToolDefinition;
+  execute(inputJson: string, session: AgentSession, signal?: AbortSignal): Promise<ToolResult>;
+}
+
+export abstract class AgentTool<TSchema extends z.ZodObject = z.ZodObject> implements RegisteredTool {
   abstract readonly name: string;
   abstract readonly description: string;
   abstract readonly inputSchema: TSchema;

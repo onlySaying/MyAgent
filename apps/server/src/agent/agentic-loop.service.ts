@@ -39,6 +39,7 @@ export class AgenticLoop {
         return;
       }
 
+      result.span.prefixKey = request.prefixKey; // "이 응답은 이런 앞부분에서 나왔다"는 기록
       span.assistantSpans.push(result.span);
 
       if (result.kind === 'end') {

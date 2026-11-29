@@ -14,6 +14,7 @@ import { AgentSettings } from './core/agent-settings.js';
 // 실행 인자:
 //   --workspace <폴더>   작업 폴더. 없으면 저장소의 Workspace 폴더(개발용 기본값)
 //   --port <번호>        포트. 없으면 작업 폴더 settings.json의 ports.agent (기본 55558)
+// settings.json은 시작할 때 한 번 읽습니다. 고친 뒤에는 서버를 다시 시작하세요.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { values: args } = parseArgs({

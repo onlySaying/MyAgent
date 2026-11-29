@@ -11,6 +11,7 @@
     "dev:server": "npm run build:protocol && npm run start:dev -w server",
     "dev:web": "npm run build:protocol && npm run dev -w web",
     "build": "npm run build:protocol && npm run build -w server && npm run build -w web",
-    "start": "npm run start:prod -w server"
+    "start": "npm run start:prod -w server",
+    "mcp:notes": "node SampleMcp/notes-server.mjs"
   }
 }
