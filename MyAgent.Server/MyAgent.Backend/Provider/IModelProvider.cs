@@ -17,9 +17,18 @@ public interface IModelProvider
 	string KeyLabel { get; }
 		// 화면에 보일 키의 이름입니다(예: "Claude API Key").
 
+	string SmallModel { get; }
+		// 보조 호출(웹 검색, 요약)에 쓰는 이 회사의 작은 Model입니다(예: "claude-haiku-5-5").
+
 	string? CheckReady();
 		// 부를 준비가 되었는지 봅니다. 키가 없으면 사용자에게 보일 안내를, 준비되었으면 null을 돌려줍니다.
 
 	IAsyncEnumerable<ChatEvent> StreamAsync(ModelRequest Request, ModelTurn Turn, CancellationToken Ct = default);
 		// Model을 한 번 부릅니다. 글 조각은 ChatEvent로 바로 흘려보내고, 끝나면 결과를 Turn에 채웁니다.
+
+	Task<string> CompleteAsync(ModelRequest Request, CancellationToken Ct = default);
+		// Model을 한 번 부르고, 다 끝난 답의 글만 돌려줍니다(Streaming 없이).
+
+	Task<IReadOnlyList<WebSearchResult>> SearchWebAsync(WebSearchRequest Request, CancellationToken Ct = default);
+		// 이 회사의 웹 검색 Tool로 검색하고, 찾은 페이지 목록을 돌려줍니다.
 }

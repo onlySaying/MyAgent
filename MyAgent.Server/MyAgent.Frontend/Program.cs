@@ -6,20 +6,40 @@ using MyAgent.Backend.Conversation;
 using MyAgent.Backend.Prompt;
 using MyAgent.Backend.Provider;
 using MyAgent.Backend.Provider.Claude;
+using MyAgent.Backend.Tool;
+using MyAgent.Backend.Tool.Tools;
+using Block = MyAgent.Backend.Core.Block;
 
 ServiceCollection Services = new ServiceCollection();
+
 Services.AddSingleton<AuthConfig>();
+	// ── Auth Module ──
+
 Services.AddSingleton<AgentSession>();
+	// ── Agent Module (Session) ──
+
 Services.AddSingleton<PromptBuilder>();
+	// ── Prompt Module ──
+
 Services.AddSingleton<IModelProvider, ClaudeProvider>();
-	// IModelProvider라는 약속은 ClaudeProvider가 지킨다고 등록한다
+	// ── Provider Module ──
+Services.AddSingleton<ProviderRegistry>();
+
+Services.AddSingleton<ToolRegistry>();
+	// ── Tool Module ──
+Services.AddSingleton<ToolExecutor>();
+Services.AddHttpClient("WebFetch");
 
 ServiceProvider Provider = Services.BuildServiceProvider();
 AuthConfig Auth = Provider.GetRequiredService<AuthConfig>();
 AgentSession AgentSession = Provider.GetRequiredService<AgentSession>();
 PromptBuilder PromptBuilder = Provider.GetRequiredService<PromptBuilder>();
-IModelProvider ModelApi = Provider.GetRequiredService<IModelProvider>();
-	// Model을 부르는 쪽입니다. 지금은 Claude 하나뿐입니다.
+ToolExecutor ToolExecutor = Provider.GetRequiredService<ToolExecutor>();
+IModelProvider ModelApi = Provider.GetRequiredService<ProviderRegistry>().Main;
+	// 대화를 맡는 Provider입니다. 지금은 Claude 하나뿐입니다.
+
+Provider.GetRequiredService<ToolRegistry>().DiscoverTools(typeof(WebSearch).Assembly);
+	// Backend 어셈블리에서 [AgentTool] 클래스를 찾아 등록
 
 Auth.Load();
 
@@ -53,38 +73,80 @@ while (true)
 	MessageSpan CurrentMessageSpan = AgentSession.Conversation.AddMessageSpan(Input);
 		// 대화 히스토리에 사용자 입력 추가
 
-	ModelRequest Request = PromptBuilder.Build(AgentSession);
-		// 요청 재료를 PromptBuilder가 만든다(System Prompt와 대화 전체)
-
-	ModelTurn Turn = new();
-		// Model을 부르고 글 조각을 출력합니다. 끝나면 결과가 Turn에 담깁니다.
-
-	bool InThinking = false;
-	await foreach (ChatEvent Evt in ModelApi.StreamAsync(Request, Turn))
+	bool bContinue = true;
+		// Agentic Loop: Tool 실행이 필요하면 Model을 반복 호출
+	while (bContinue)
 	{
-		switch (Evt)
-		{
-			case ChatEvent.Thinking Think:
-				if (!InThinking) { Console.ForegroundColor = ConsoleColor.DarkGray; Console.Write("[생각] "); InThinking = true; }
-				Console.Write(Think.Content);
-				break;
+		ModelRequest Request = PromptBuilder.Build(AgentSession);
+			// Model 호출 하나의 재료(System Prompt, Tool 정의, 대화 전체)
 
-			case ChatEvent.Assistant Reply:
-				if (InThinking) { Console.ResetColor(); Console.WriteLine("\n"); InThinking = false; }
-				Console.Write(Reply.Content);
-				break;
+		ModelTurn Turn = new();
+			// Model을 부르고 글 조각을 출력합니다. 끝나면 결과가 Turn에 담깁니다.
+
+		bool InThinking = false;
+		await foreach (ChatEvent Evt in ModelApi.StreamAsync(Request, Turn))
+		{
+			switch (Evt)
+			{
+				case ChatEvent.Thinking Think:
+					if (!InThinking) { Console.ForegroundColor = ConsoleColor.DarkGray; Console.Write("[생각] "); InThinking = true; }
+					Console.Write(Think.Content);
+					break;
+
+				case ChatEvent.Assistant Reply:
+					if (InThinking) { Console.ResetColor(); Console.WriteLine("\n"); InThinking = false; }
+					Console.Write(Reply.Content);
+					break;
+			}
 		}
-	}
-	Console.ResetColor();
+		Console.ResetColor();
 
-	switch (Turn.Result)
-	{
-		// 완료된 응답을 대화 히스토리에 저장
-
-		case ModelTurnResult.EndSpan { CompletedSpan: { } AssistantSpan }:
+		switch (Turn.Result)
 		{
-			CurrentMessageSpan.AssistantSpans.Add(AssistantSpan);
-			break;
+			// 완료된 응답을 대화 히스토리에 저장
+
+			case ModelTurnResult.EndSpan { CompletedSpan: { } AssistantSpan }:
+			{
+				CurrentMessageSpan.AssistantSpans.Add(AssistantSpan);
+				bContinue = false;
+				break;
+			}
+
+			case ModelTurnResult.ExecuteTools { CompletedSpan: { } AssistantSpan, ToolCalls: { } ToolCalls }:
+			{
+				CurrentMessageSpan.AssistantSpans.Add(AssistantSpan);
+
+				foreach (Block.ToolUse ToolCall in ToolCalls)
+				{
+					// Tool 실행
+
+					await foreach (ChatEvent Evt in ToolExecutor.ExecuteAsync(ToolCall, AssistantSpan, AgentSession))
+					{
+						Console.ForegroundColor = ConsoleColor.Cyan;
+						if (Evt is ChatEvent.ToolStart Start)
+							Console.WriteLine($"\n-- {Start.Name} : {Start.Input} Tool Call(Tool Use) --");
+						else if (Evt is ChatEvent.ToolEnd End)
+							Console.WriteLine($"-- {End.Name} 결과: {End.Result.Length}자 --");
+						Console.ResetColor();
+					}
+				}
+
+				break;
+					// Tool Result를 포함하여 다음 Model 호출로 이어감
+			}
+
+			case ModelTurnResult.Continue { CompletedSpan: { } AssistantSpan }:
+			{
+				CurrentMessageSpan.AssistantSpans.Add(AssistantSpan);
+
+				break;
+					// 일시 중지된 응답을 이어서 생성
+			}
+
+			default:
+				bContinue = false;
+				break;
+				// 결과가 없으면(스트림이 끊긴 경우 등) 무한 반복하지 않도록 멈춘다
 		}
 	}
 

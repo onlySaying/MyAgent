@@ -1,4 +1,5 @@
 using MyAgent.Backend.Conversation;
+using MyAgent.Backend.Tool;
 
 namespace MyAgent.Backend.Provider;
 
@@ -18,4 +19,7 @@ public sealed record ModelRequest
 
 	public required IReadOnlyList<MessageSpan> Messages { get; init; }
 		// 지금까지의 대화 기록입니다.
+
+	public IReadOnlyList<ToolDefinition> Tools { get; init; } = [];
+		// Model이 쓸 수 있는 Tool의 정의입니다. 비어 있으면 Tool 없이 부릅니다.
 }

@@ -20,6 +20,9 @@ public sealed class ClaudeStreamReader
 
 		public sealed record Thinking : ActiveBlock;
 			// 생각(Thinking) 블록입니다.
+
+		public sealed record ToolUse(string Id, string Name) : ActiveBlock;
+			// Tool Call(Tool Use) 블록입니다.
 	}
 
 	private ActiveBlock? CurrentBlock;
@@ -36,13 +39,16 @@ public sealed class ClaudeStreamReader
 	private string? ThinkingSignature;
 		// Thinking Block의 서명입니다. 생각 Delta 이후 별도 Delta로 도착합니다.
 
+	private readonly StringBuilder ToolJsonBuffer = new();
+		// Tool 입력 JSON Delta를 누적하는 버퍼입니다.
+
 	public StopReason? FinalStopReason;
 		// ── Turn 완료 후 결과 ──
 
 		// 메시지 레벨 종료 사유입니다 (EndTurn, MaxTokens, ToolUse, PauseTurn 등).
 
 	public IReadOnlyList<Block> Blocks => AssistantBlocks;
-		// 완성된 Content Block 목록입니다 (텍스트, 생각).
+		// 완성된 Content Block 목록입니다 (텍스트, 생각, Tool Call(Tool Use)).
 	private readonly List<Block> AssistantBlocks = [];
 
 	public ChatEvent? Process(RawMessageStreamEvent Event)
@@ -53,11 +59,11 @@ public sealed class ClaudeStreamReader
 		// 클라이언트에 전달할 ChatEvent가 있으면 반환하고, 없으면 null을 반환합니다.
 
 		if (Event.TryPickContentBlockStart(out RawContentBlockStartEvent? StartEvt))
-			// 1) Content Block 시작 — text / thinking 블록이 새로 열림
+			// 1) Content Block 시작 — text / thinking / tool_use 블록이 새로 열림
 			return ProcessBlockStart(StartEvt);
 
 		if (Event.TryPickContentBlockDelta(out RawContentBlockDeltaEvent? DeltaEvt))
-			// 2) Content Block Delta — 텍스트 조각이 Streaming으로 도착
+			// 2) Content Block Delta — 텍스트·생각·Tool 입력 조각이 Streaming으로 도착
 			return ProcessDelta(DeltaEvt);
 
 		if (Event.TryPickContentBlockStop(out RawContentBlockStopEvent? BlockStopEvt))
@@ -105,6 +111,9 @@ public sealed class ClaudeStreamReader
 		else if (StartEvt.ContentBlock.TryPickThinking(out _))
 			CurrentBlock = new ActiveBlock.Thinking();
 
+		else if (StartEvt.ContentBlock.TryPickToolUse(out ToolUseBlock? ToolUse))
+			CurrentBlock = new ActiveBlock.ToolUse(ToolUse.ID, ToolUse.Name);
+
 		return null;
 	}
 
@@ -126,6 +135,10 @@ public sealed class ClaudeStreamReader
 			case ActiveBlock.Thinking when DeltaEvt.Delta.TryPickSignature(out SignatureDelta? SigDelta):
 				// Signature Delta는 Thinking Block 내에서 생각 Delta 이후에 도착합니다.
 				ThinkingSignature = SigDelta.Signature;
+				return null;
+
+			case ActiveBlock.ToolUse when DeltaEvt.Delta.TryPickInputJson(out InputJsonDelta? JsonDelta):
+				ToolJsonBuffer.Append(JsonDelta.PartialJson);
 				return null;
 
 			default:
@@ -162,6 +175,16 @@ public sealed class ClaudeStreamReader
 				}
 				break;
 			}
+
+			case ActiveBlock.ToolUse { Id: { } Id, Name: { } Name }:
+			{
+
+				string InputJson = ToolJsonBuffer.Length > 0 ? ToolJsonBuffer.ToString() : "{}";
+					// 인자가 없는 Tool은 입력 조각이 빈 글로 온다. 빈 JSON 객체로 바꿔 둔다.
+				AssistantBlocks.Add(new Block.ToolUse(Id, Name, InputJson));
+				ToolJsonBuffer.Clear();
+				break;
+			}
 		}
 
 		CurrentBlock = null;
@@ -171,13 +194,25 @@ public sealed class ClaudeStreamReader
 	public ModelTurnResult Complete()
 	{
 		// Streaming을 완료하고 AssistantSpan을 생성합니다.
-		// 반환값으로 다음 행동(이어서 호출, 종료)을 결정합니다.
+		// 반환값으로 다음 행동(Tool 실행, 이어서 호출, 종료)을 결정합니다.
 
 		AssistantSpan CompleteSpan = new()
 		{
 			AssistantBlocks = AssistantBlocks.ToList(),
 		};
 
+		List<Block.ToolUse> ToolCalls = AssistantBlocks.OfType<Block.ToolUse>().ToList();
+			// Tool 실행 요청이 있는지 체크
+
+		if (ToolCalls.Count > 0 && FinalStopReason is StopReason.ToolUse)
+			// Tool Call(Tool Use)
+			return new ModelTurnResult.ExecuteTools(CompleteSpan, ToolCalls);
+
+		if (FinalStopReason is StopReason.PauseTurn)
+			// 서버가 Turn을 일시 중지했으므로 이어서 실행
+			return new ModelTurnResult.Continue(CompleteSpan);
+
 		return new ModelTurnResult.EndSpan(CompleteSpan);
+			// 정상 종료
 	}
 }

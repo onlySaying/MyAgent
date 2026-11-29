@@ -13,4 +13,7 @@ public abstract record Block
 	public sealed record Thinking(string Content, ProviderPayload? Payload) : Block;
 		// 생각(Thinking) 블록입니다.
 		// Content는 화면에 보일 생각이고, Payload는 그 생각을 만든 회사의 Model만 다시 읽는 데이터입니다.
+
+	public sealed record ToolUse(string Id, string Name, string InputJson) : Block;
+		// Tool Call(Tool Use) 블록입니다.
 }

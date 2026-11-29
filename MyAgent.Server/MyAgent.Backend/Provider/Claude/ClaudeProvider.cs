@@ -23,6 +23,9 @@ public sealed class ClaudeProvider(AuthConfig Auth) : IModelProvider
 
 	public string KeyLabel => "Claude API Key";
 
+	public string SmallModel => "claude-haiku-5-5";
+		// 보조 호출(웹 검색, 페이지 요약)에 쓰는 작은 Model입니다.
+
 	public bool UsesApiKey => Auth.GetKey(KeyName) is { } Key && Key.StartsWith("sk-ant-api");
 		// 교재와 다른 부분: AuthConfig.json에 진짜 API Key가 있을 때만 키를 쓰고,
 		// 없으면 `ant auth login`으로 저장된 로그인 정보를 씁니다.
@@ -45,6 +48,53 @@ public sealed class ClaudeProvider(AuthConfig Auth) : IModelProvider
 		}
 
 		Turn.Result = Reader.Complete();
+	}
+
+	public async Task<string> CompleteAsync(ModelRequest Request, CancellationToken Ct = default)
+	{
+		// 요청을 Claude의 모양으로 바꿔 한 번에 보내고, 답의 Text Block만 이어 붙여 돌려줍니다.
+
+		Message Response = await GetClient().Messages.Create(ClaudeRequest.Build(Request), Ct);
+		return string.Concat(Response.Content.Select(B => B.TryPickText(out TextBlock? Text) ? Text.Text : ""));
+	}
+
+	public async Task<IReadOnlyList<WebSearchResult>> SearchWebAsync(WebSearchRequest Request, CancellationToken Ct = default)
+	{
+		// Claude의 웹 검색 서버 Tool(web_search)을 붙여 Model을 한 번 부르고, 응답에서 검색 결과만 꺼냅니다.
+
+		WebSearchTool20250305 SearchTool = new()
+		{
+			AllowedDomains = Request.AllowedDomains?.ToList(),
+			BlockedDomains = Request.BlockedDomains?.ToList(),
+			MaxUses = Request.MaxUses
+		};
+
+		Message Response = await GetClient().Messages.Create(new MessageCreateParams
+		{
+			Model = Request.Model,
+			MaxTokens = 2048,
+			System = new List<TextBlockParam> { new() { Text = Request.SystemPrompt } },
+			Messages = [new UserMessageParam { Content = Request.Prompt }],
+				// SDK 13.x: Role 대신 역할별 타입을 쓴다
+			Tools = new List<ToolUnion> { SearchTool }
+		}, Ct);
+
+		List<WebSearchResult> Results = [];
+
+		foreach (ContentBlock Block in Response.Content)
+		{
+			// 검색 결과 블록(web_search_tool_result)만 골라 한 겹씩 벗깁니다.
+
+			if (!Block.TryPickWebSearchToolResult(out WebSearchToolResultBlock? SearchResult))
+				continue;
+
+			if (SearchResult.Content.TryPickWebSearchResultBlocks(out IReadOnlyList<WebSearchResultBlock>? Found))
+				Results.AddRange(Found.Select(R => new WebSearchResult(R.Title, R.Url, R.PageAge)));
+			else if (SearchResult.Content.TryPickError(out WebSearchToolResultError? Error))
+				Results.Add(new WebSearchResult($"Search error: {Error.ErrorCode.Raw()}", "", null));
+		}
+
+		return Results;
 	}
 
 	private AnthropicClient GetClient()

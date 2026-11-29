@@ -11,6 +11,12 @@ public abstract record ChatEvent
 	public sealed record Thinking(string Content) : ChatEvent;
 		// Model의 생각 조각입니다.
 
+	public sealed record ToolStart(string ToolUseId, string Name, string Input) : ChatEvent;
+		// Tool 실행 시작입니다.
+
+	public sealed record ToolEnd(string ToolUseId, string Name, string Result) : ChatEvent;
+		// Tool 실행 결과입니다.
+
 	public sealed record Done : ChatEvent;
 		// Stream 종료입니다.
 }

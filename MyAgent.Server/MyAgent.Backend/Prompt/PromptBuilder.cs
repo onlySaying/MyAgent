@@ -1,10 +1,11 @@
 using System.Text;
 using MyAgent.Backend.Agent;
 using MyAgent.Backend.Provider;
+using MyAgent.Backend.Tool;
 
 namespace MyAgent.Backend.Prompt;
 
-public sealed class PromptBuilder
+public sealed class PromptBuilder(ToolRegistry ToolRegistry)
 {
 	// System Prompt를 짓고, Model 호출 하나의 재료(ModelRequest)를 만듭니다.
 	// 어느 회사의 요청 모양으로 바꿀지는 Provider가 정합니다.
@@ -27,12 +28,13 @@ public sealed class PromptBuilder
 	{
 		// ── 요청 재료 만들기 ──
 
-		// Model 호출 하나의 재료를 만듭니다. System Prompt와 대화 전체를 담습니다.
+		// Model 호출 하나의 재료를 만듭니다. System Prompt, Tool 정의, 대화 전체를 담습니다.
 
 		Model = "claude-opus-5-5",
 		MaxTokens = 16000,
 			// 교재는 1024. 생각(Thinking)도 이 한도 안에서 쓰므로 넉넉히 잡았다
 		SystemPrompt = BuildSystemPrompt(Session),
+		Tools = ToolRegistry.GetDefinitions(),
 		Messages = Session.Conversation.Spans
 	};
 
