@@ -31,6 +31,7 @@ import { CommandRegistry } from '../command/command-registry.service.js';
 import { SkillRegistry } from '../skill/skill-registry.service.js';
 import { AgentPipeline, CommandMiddleware, type RoomInput } from './middleware.js';
 import { MentionMiddleware } from '../mention/mention-middleware.js';
+import { TokenTracker } from '../token/token-tracker.service.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -75,6 +76,7 @@ export class AgentRunner {
     private readonly director: TurnDirector,
     commands: CommandRegistry,
     skills: SkillRegistry,
+    private readonly tracker: TokenTracker,
   ) {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
@@ -98,7 +100,11 @@ export class AgentRunner {
     // 화면 기록과 방의 대화를 비우고, 모든 기기에 빈 화면(새 스냅샷)을 보냅니다.
     this.store.clear();
     this.room.length = 0;
-    for (const a of this.agents.all()) a.seen = 0;
+    for (const a of this.agents.all()) {
+      a.seen = 0;
+      a.lastInputTokens = 0; // 대화(Messages)가 0이 된다. 다음 차례에 실제 값으로 바뀐다
+    }
+    this.agents.notifyContext();
     this.hub.broadcast<ChatHistoryData>(MessageType.ChatHistory, this.history());
   }
 
@@ -208,6 +214,9 @@ export class AgentRunner {
         const agent = this.agents.get(next);
         if (!agent) break;
 
+        await this.tracker.measure(agent, signal);
+        // 고정 부분(System, 지침, Skill, Tool)의 Token을 잽니다. 지난번과 같으면 아무 요청도 보내지 않습니다(교재 16.1절).
+
         const span = agent.beginSpan(this.digest(agent, attachment), this.tools.namesOfKind('edit'));
         attachment = undefined;
         current = { agent, span, messageId: this.store.open(agent.id), ended: false };
@@ -221,6 +230,7 @@ export class AgentRunner {
           this.emit(evt, agent.id, current.messageId);
         }
 
+        this.agents.notifyContext(); // 이번 차례의 입력 합계로 미터를 고친다
         const said = spokenText(span);
         if (said) this.room.push({ speaker: agent.id, text: said });
         if (stopReason !== 'end_turn') agent.session.conversation.repairAfterFailure(span);
@@ -291,6 +301,9 @@ export class AgentRunner {
         break;
       }
       case 'usage': {
+        const speaker = this.agents.get(agentId);
+        if (speaker) speaker.lastInputTokens = evt.inputTokens + evt.cacheReadTokens + evt.cacheWriteTokens;
+        // 입력은 캐시 읽기·캐시 쓰기·나머지 세 칸으로 나뉘어 온다. 셋을 더해야 전체 입력이다(교재 16.0절).
         const price = this.models.findById(evt.model)?.price;
         const line = {
           model: evt.model, inputTokens: evt.inputTokens, cacheReadTokens: evt.cacheReadTokens,

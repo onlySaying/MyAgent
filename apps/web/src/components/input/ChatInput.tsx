@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useApp } from '../../store'
 import { agentStyle } from '../agent-style'
 import { CommandPopup, matchCommands } from './CommandPopup'
+import { ContextMeter } from './ContextMeter'
 import { MentionPopup, mentionQuery } from './MentionPopup'
 import { ModeSwitcher } from './ModeSwitcher'
 import { ModelSelector } from './ModelSelector'
@@ -171,6 +172,7 @@ export function ChatInput() {
               <span key={a.id} className="flex items-center gap-1">
                 <span className={`text-xs ${agentStyle(a.id).text}`}>{a.name}</span>
                 <ModelSelector agentId={a.id} />
+                <ContextMeter agentId={a.id} />
               </span>
             ))}
           </div>

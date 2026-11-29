@@ -21,6 +21,7 @@ export class Agent {
   readonly session: AgentSession;
   readonly settings: ModelSettings;
   seen = 0;
+  lastInputTokens = 0; // 이 에이전트의 마지막 요청 입력 합계 = 지금 Context Window를 얼마나 쓰는지(교재 16장)
 
   constructor(profile: AgentProfile, models: ModelRegistry) {
     this.session = new AgentSession(profile);

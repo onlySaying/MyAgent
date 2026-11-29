@@ -117,6 +117,18 @@ export interface SettingsState {
   commands: CommandInfo[]; //            /로 시작하는 Command 목록 (교재 13장). 입력창의 팝업이 그린다
 }
 
+export interface ContextUsage {
+  // Context Window를 무엇이 얼마나 쓰는지 (교재 16장 TokenUsage). 단위는 Token
+  window: number; //       Model의 Context Window 크기
+  total: number; //        마지막 요청의 입력 합계 (input + cache_read + cache_creation)
+  systemPrompt: number; // System Prompt (Skill 목록 제외)
+  instructions: number; // Instruction File (페르소나, MYAGENT.md)
+  skills: number; //       Skill 목록
+  tools: number; //        Tool 정의
+  messages: number; //     대화 = 합계 − 고정 부분
+  measured: boolean; //    고정 부분을 재 봤는지 (첫 메시지 전에는 false)
+}
+
 export interface CommandInfo {
   name: string; //        "/clear", "/add-item"
   description: string;
@@ -131,7 +143,8 @@ export interface AgentState {
   thinkingEnabled: boolean;
   effort: EffortName;
   usableEfforts: EffortName[]; //        지금 Model과 생각 설정에서 고를 수 있는 단계. 화면은 이것만 켜 둔다
-  instructionFiles: string[]; //         지금 읽고 있는 Instruction File 경로 (교재 12장)
+  instructionFiles: string[];
+  context: ContextUsage; //              Context Window 사용량 (교재 16장). 입력창의 미터가 그린다 //         지금 읽고 있는 Instruction File 경로 (교재 12장)
 }
 
 export type PermissionModeName = 'manual' | 'acceptEdits' | 'plan';

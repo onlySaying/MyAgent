@@ -23,6 +23,7 @@ import { AgentRunner } from '../agent/agent-runner.service.js';
 import { CommandRegistry } from '../command/command-registry.service.js';
 import { SkillRegistry } from '../skill/skill-registry.service.js';
 import { MentionProvider } from '../mention/mention-provider.service.js';
+import { TokenTracker } from '../token/token-tracker.service.js';
 import type { Agent } from '../agent/agent.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
@@ -49,6 +50,7 @@ export class MessageRouter {
     private readonly commands: CommandRegistry,
     private readonly skills: SkillRegistry,
     private readonly mentions: MentionProvider,
+    private readonly tracker: TokenTracker,
   ) {}
 
   settingsState(): SettingsState {
@@ -79,6 +81,7 @@ export class MessageRouter {
       effort: a.settings.effort,
       usableEfforts: a.settings.usableEfforts,
       instructionFiles: instructionPaths(a.profile).map((f) => f.path).filter((p) => fs.existsSync(p)),
+      context: this.tracker.usage(a),
     };
   }
 

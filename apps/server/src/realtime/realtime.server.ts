@@ -49,6 +49,7 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
     const broadcastSettings = () => this.hub.broadcast(MessageType.SettingsState, this.router.settingsState());
     this.mcp.onChanged(broadcastSettings);
     this.agents.onModeChanged(broadcastSettings);
+    this.agents.onContextChanged(broadcastSettings); // 교재 16장: 차례가 끝날 때마다 미터 값
     for (const a of this.agents.all()) a.settings.onChanged(broadcastSettings); // Model 설정은 에이전트마다 따로
     // 서버 권위 상태 복제: 어느 기기에서 설정을 바꾸든, MCP Server가 붙거나 끊기든 모든 기기에 새 상태를 방송한다.
 

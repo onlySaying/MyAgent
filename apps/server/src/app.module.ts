@@ -30,6 +30,7 @@ import { WebSearchTool } from './tool/tools/web-search.tool.js';
 import { SkillTool } from './tool/tools/skill.tool.js';
 import { SkillRegistry } from './skill/skill-registry.service.js';
 import { MentionProvider } from './mention/mention-provider.service.js';
+import { TokenTracker } from './token/token-tracker.service.js';
 
 @Controller()
 class HealthController {
@@ -89,6 +90,8 @@ class HealthController {
     { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand] },
     // "모든 Command" 목록입니다. 새 Command는 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다(Tool과 같은 방식).
     CommandRegistry,
+
+    TokenTracker, //                                       ── Token Module ── (교재 16장: Context 사용량)
 
     MentionProvider, //                                    ── Mention Module ── (교재 15장: @ 팝업의 파일 목록)
 

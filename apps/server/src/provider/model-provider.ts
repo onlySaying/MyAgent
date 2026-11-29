@@ -67,6 +67,9 @@ export interface ModelProvider {
   // Model을 한 번 부릅니다. 글 조각은 ChatEvent로 바로 흘려보내고, 끝나면 결과를 turn에 채웁니다.
 
   complete(request: ModelRequest, signal?: AbortSignal): Promise<string>;
+
+  countInputTokens(request: ModelRequest, signal?: AbortSignal): Promise<number>;
+  // 요청 하나의 입력 Token 수를 셉니다. 답은 만들지 않습니다(교재 16장). Claude는 count_tokens API(무료).
   // Model을 한 번 부르고 답의 글만 돌려줍니다(Streaming 없이).
 
   searchWeb(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult[]>;

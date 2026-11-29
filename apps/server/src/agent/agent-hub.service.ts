@@ -46,4 +46,15 @@ export class AgentHub {
   onModeChanged(listener: () => void): void {
     this.modeListeners.add(listener);
   }
+
+  private readonly contextListeners = new Set<() => void>();
+
+  onContextChanged(listener: () => void): void {
+    // Context 사용량이 바뀌면(차례가 끝나거나 /clear) 모든 기기에 새 미터 값을 방송하려고 RealtimeServer가 구독합니다.
+    this.contextListeners.add(listener);
+  }
+
+  notifyContext(): void {
+    for (const l of this.contextListeners) l();
+  }
 }

@@ -54,6 +54,17 @@ export class ClaudeProvider implements ModelProvider {
     return message.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
   }
 
+  async countInputTokens(request: ModelRequest, signal?: AbortSignal): Promise<number> {
+    // 같은 요청의 입력 Token을 셉니다. 메시지를 만드는 요청과 같은 칸(Model, system, tools, messages)을 씁니다.
+    // 답을 만들지 않으므로 max_tokens, 생각, Effort, 캐시 칸은 보내지 않습니다.
+    const p = buildParams(request);
+    const result = await this.getClient().beta.messages.countTokens(
+      { model: p.model, system: p.system, tools: p.tools, messages: p.messages },
+      { signal },
+    );
+    return result.input_tokens;
+  }
+
   async searchWeb(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult[]> {
     // Claude의 웹 검색 서버 Tool을 붙여 보조 Model을 한 번 부르고, 응답에서 검색 결과만 꺼냅니다.
     const response = await this.getClient().messages.create(
