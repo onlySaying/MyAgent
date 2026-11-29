@@ -23,6 +23,7 @@ export interface RoomInput {
   attachment?: string; //  @파일·폴더의 내용. 처음 말하는 에이전트에게만 붙인다(MentionMiddleware)
   taskId?: string; //       교재 19장: 외부 에이전트가 MCP로 맡긴 작업이면 그 id
   caller?: string; //       교재 19장: 맡긴 쪽 이름(ClaudeCode 등). 화면 말풍선에 [이름]으로
+  device?: string; //       실시간 동기화 B단계: PC가 아닌 기기(iPhone 등)에서 보냈으면 그 이름
   from?: string; //         교재 18장: Teammate의 보고면 그 Teammate 이름. 사용자 메시지가 아니다
   images?: { mediaType: string; data: string }[]; // 교재 17장: 첨부 이미지. 이것도 처음 말하는 에이전트에게만
 }

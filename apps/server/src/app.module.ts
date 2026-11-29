@@ -46,6 +46,9 @@ import { TokenTracker } from './token/token-tracker.service.js';
 import { ImageController, ImageStore } from './image/image-store.service.js';
 import { EVENT_BUS } from './realtime/event-bus.js';
 import { createEventBus } from './realtime/redis-event-bus.js';
+import { REDIS, createRedis, type RedisClient } from './realtime/redis-client.js';
+import { MemoryPresenceStore, PRESENCE_STORE, RedisPresenceStore } from './presence/presence-store.js';
+import { PresenceService } from './presence/presence.service.js';
 import { Runtime } from './core/runtime.js';
 
 @Controller()
@@ -137,9 +140,21 @@ class HealthController {
     {
       // 방 이벤트 기록(실시간 동기화 A단계). Redis에 붙어 보고 안 되면 메모리. 비동기 Provider라 Nest가 붙을 때까지 기다린다
       provide: EVENT_BUS,
-      useFactory: (settings: AgentSettings) => createEventBus(settings.data.redis?.url, Runtime.isTeammate),
+      useFactory: (redis: RedisClient | null) => createEventBus(redis),
+      inject: [REDIS],
+    },
+    {
+      // Redis 연결 하나를 방 이벤트·접속 상태가 함께 쓴다. 없거나 붙지 못하면 null → 각자 메모리로
+      provide: REDIS,
+      useFactory: (settings: AgentSettings) => createRedis(settings.data.redis?.url, Runtime.isTeammate),
       inject: [AgentSettings],
     },
+    {
+      provide: PRESENCE_STORE, // 접속 상태(실시간 동기화 B단계)
+      useFactory: (redis: RedisClient | null) => (redis ? new RedisPresenceStore(redis) : new MemoryPresenceStore()),
+      inject: [REDIS],
+    },
+    PresenceService,
     ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──
     ChatStore, //    대화방은 하나 (노이와 시안의 말풍선이 함께 쌓인다)
     AgentRunner,

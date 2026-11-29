@@ -1,4 +1,5 @@
 import { MessageType, type ClientEnvelope, type ServerEnvelope } from '@myagent/protocol'
+import { deviceIdentity } from './device'
 
 // 서버와의 WebSocket 연결을 맡습니다. 프로토콜 규칙(protocol 패키지 주석)을 클라이언트 쪽에서 지킵니다.
 //
@@ -55,7 +56,8 @@ export class RealtimeClient {
   }
 
   private hello() {
-    return { client: 'web', ...(this.lastEventId ? { lastEventId: this.lastEventId } : {}) }
+    return { client: 'web', ...deviceIdentity(), ...(this.lastEventId ? { lastEventId: this.lastEventId } : {}) }
+    // 기기 정보(id, 이름, 종류)를 같이 보내 기기 목록에 오른다(실시간 동기화 B단계)
   }
 
   private connect(): void {

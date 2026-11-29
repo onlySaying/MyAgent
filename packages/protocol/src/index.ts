@@ -69,6 +69,9 @@ export const MessageType = {
   TeamShutdown: 'team.shutdown', // S→C  Team Lead → Teammate: 하던 일을 멈추고 꺼져라
   TeamReport: 'team.report', //     C→S  Teammate → Team Lead: { text } 한 차례 일을 마치고 보고
 
+  // 접속 상태 (실시간 동기화 B단계)
+  PresenceState: 'presence.state', // S→C  { devices } 지금 붙어 있는 기기. 바뀌면 모두에게 방송, hello에 대한 답에도
+
   // 측정
   UsageHelper: 'usage.helper', //    S→C  보조 Model 호출(감독 등)의 Token 사용량. 화면 말풍선에는 안 붙는다. 측정 스크립트가 모은다
 
@@ -144,10 +147,27 @@ export interface HelloData {
   team?: string; //  Teammate일 때: 팀 이름
   name?: string; //  Teammate일 때: 이름
   token?: string; // Teammate일 때: Team Lead가 띄울 때 준 토큰
+  deviceId?: string; //   화면일 때: 기기 id(브라우저 localStorage에 한 번 만들어 둔다). 기기 목록(presence)에 쓴다
+  deviceName?: string; // 화면일 때: "PC", "iPhone" … 화면이 User-Agent로 짐작한다
+  deviceKind?: DeviceKind;
   lastEventId?: string; // 재접속일 때: 마지막으로 받은 eventId. 서버가 그 뒤를 아직 갖고 있으면 놓친 것만 보낸다
 }
 
 export interface TeamTextData { text: string }
+
+// ── 접속 상태 (실시간 동기화 B단계) ──
+
+export type DeviceKind = 'pc' | 'tablet' | 'phone' | 'other';
+export const DEVICE_KINDS: readonly DeviceKind[] = ['pc', 'tablet', 'phone', 'other'];
+
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  kind: DeviceKind;
+  since: string; // 처음 붙은 시각(ISO)
+}
+
+export interface PresenceStateData { devices: DeviceInfo[] }
 
 export interface ContextUsage {
   // Context Window를 무엇이 얼마나 쓰는지 (교재 16장 TokenUsage). 단위는 Token
@@ -240,7 +260,7 @@ export interface UsageLine {
 export type SystemLevel = 'info' | 'error';
 
 export type HistoryMessage =
-  | { role: 'user'; id: string; text: string; images?: ImageRef[]; caller?: string } // caller: 외부 에이전트가 맡긴 일이면 그 이름(교재 19.6절)
+  | { role: 'user'; id: string; text: string; images?: ImageRef[]; caller?: string; device?: string } // device: PC가 아닌 기기에서 보냈으면 그 이름. caller: 외부 에이전트가 맡긴 일이면 그 이름(교재 19.6절)
   | { role: 'assistant'; id: string; agentId: string; blocks: HistoryBlock[]; usage: UsageLine[]; stopReason?: string } // agentId: 화자
   | { role: 'system'; id: string; level: SystemLevel; text: string };
 
@@ -278,7 +298,7 @@ export interface PermissionRequestData extends AgentRef { // agentId: 허락을 
 export interface PermissionDecideData { toolUseId: string; decision: PermissionDecision }
 export interface PermissionResolvedData { toolUseId: string; decision: PermissionDecision }
 
-export interface ChatUserMessageData { id: string; text: string; images?: ImageRef[]; caller?: string }
+export interface ChatUserMessageData { id: string; text: string; images?: ImageRef[]; caller?: string; device?: string } // device: PC가 아닌 기기에서 보냈으면 그 이름
 
 export interface ChatDeltaData extends AgentRef { // agentId: 화자
   messageId: string; // 이 조각이 속한 assistant 메시지

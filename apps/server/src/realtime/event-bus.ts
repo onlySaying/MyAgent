@@ -72,7 +72,7 @@ export function isEventId(v: unknown): v is string {
 
 export function forReplay(events: RoomEvent[]): RoomEvent[] {
   // 다시 보낼 목록을 줄입니다.
-  //  1. settings.state는 뺀다. 이어받기 때 지금 설정을 따로 한 번 보내기 때문이다
+  //  1. settings.state·presence.state는 뺀다. 이어받기 때 지금 것을 따로 보내기 때문이다
   //  2. 중간에 chat.history(/clear·/compact 뒤 전체 스냅숏)가 있으면 마지막 것부터만 보낸다. 그 앞은 덮어써진다
   //  3. 이어진 답 조각(같은 화자·말풍선·종류의 chat.delta)은 하나로 합친다. 조각마다 봉투가 붙어서 그대로 보내면
   //     상태 전체보다 커질 수 있다(측정: 조각 하나에 글자 몇 개, 봉투는 120B 안팎)
@@ -84,7 +84,7 @@ export function forReplay(events: RoomEvent[]): RoomEvent[] {
     }
   const out: RoomEvent[] = [];
   for (const e of events.slice(start)) {
-    if (e.type === 'settings.state') continue;
+    if (e.type === 'settings.state' || e.type === 'presence.state') continue;
     const prev = out[out.length - 1];
     if (e.type === 'chat.delta' && prev?.type === 'chat.delta') {
       const a = prev.data as { agentId: string; messageId: string; kind: string; text: string };

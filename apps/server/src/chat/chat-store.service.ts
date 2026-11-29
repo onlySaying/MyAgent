@@ -52,8 +52,8 @@ export class ChatStore {
     return structuredClone(this.messages);
   }
 
-  addUser(id: string, text: string, images?: ImageRef[], caller?: string): void {
-    this.messages.push({ role: 'user', id, text, ...(images?.length ? { images } : {}), ...(caller ? { caller } : {}) });
+  addUser(id: string, text: string, images?: ImageRef[], caller?: string, device?: string): void {
+    this.messages.push({ role: 'user', id, text, ...(images?.length ? { images } : {}), ...(caller ? { caller } : {}), ...(device ? { device } : {}) });
   }
 
   addSystem(level: SystemLevel, text: string): { id: string; level: SystemLevel; text: string } {

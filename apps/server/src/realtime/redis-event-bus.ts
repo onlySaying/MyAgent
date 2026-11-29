@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { createClient } from 'redis';
+import { connectRedis, type RedisClient } from './redis-client.js';
 import { EventIdGenerator, KEEP_EVENTS, MemoryEventBus, compareIds, type EventBus, type RoomEvent } from './event-bus.js';
 
 // Redis Streams로 방 이벤트를 기록합니다. (실시간 동기화 A단계)
@@ -15,8 +15,6 @@ import { EventIdGenerator, KEEP_EVENTS, MemoryEventBus, compareIds, type EventBu
 //     화면이 가진 것과 서버의 대화방이 다를 수 있다. 다시 켜졌으면 무조건 상태 전체
 //   - 그 번호 뒤로 Redis에 쓰지 못한 이벤트가 있다: 기록에 구멍이 있다
 
-type Client = ReturnType<typeof createClient>;
-
 export class RedisEventBus implements EventBus {
   readonly kind = 'redis' as const;
   private readonly log = new Logger(RedisEventBus.name);
@@ -26,19 +24,19 @@ export class RedisEventBus implements EventBus {
   private warned = false;
 
   private constructor(
-    private readonly client: Client,
+    private readonly client: RedisClient,
     private readonly key: string,
+    private readonly owns: boolean, // 연결을 직접 만들었으면 닫을 때 같이 닫는다(측정 스크립트용)
   ) {}
 
   static async connect(url: string, key = 'room:events'): Promise<RedisEventBus> {
-    const client = createClient({
-      url,
-      disableOfflineQueue: true, // 끊겨 있는 동안의 명령은 쌓아 두지 않고 바로 실패시킨다(기록에 구멍이 났다고 적기 위해)
-      socket: { connectTimeout: 1500, reconnectStrategy: (n) => Math.min(n * 500, 5000) },
-    });
-    const bus = new RedisEventBus(client, key);
+    // 측정 스크립트처럼 따로 연결을 만들어 쓸 때
+    return RedisEventBus.create(await connectRedis(url), key, true);
+  }
+
+  static async create(client: RedisClient, key = 'room:events', owns = false): Promise<RedisEventBus> {
+    const bus = new RedisEventBus(client, key, owns);
     client.on('error', (e: Error) => bus.broken(e));
-    await client.connect();
     const last = await client.xRevRange(key, '+', '-', { COUNT: 1 });
     // 남아 있는 마지막 번호 뒤에서 시작한다. 시계가 그보다 늦어도 번호는 커진다
     if (last.length > 0) bus.ids.seed(last[0].id);
@@ -87,23 +85,19 @@ export class RedisEventBus implements EventBus {
   }
 
   async close(): Promise<void> {
-    await this.client.close().catch(() => undefined);
+    if (this.owns) await this.client.close().catch(() => undefined);
   }
 }
 
-export async function createEventBus(settingsUrl: string | undefined, isTeammate: boolean): Promise<EventBus> {
-  // Redis가 있으면 RedisEventBus, 없거나 붙지 못하면 MemoryEventBus. 어느 쪽이든 노이·시안은 그대로 돈다.
-  // Teammate 프로세스는 일회용이라 Redis를 쓰지 않는다(방도 따로라 같은 Stream에 쓰면 안 된다).
-  const log = new Logger('EventBus');
-  const env = process.env.REDIS_URL;
-  const url = env === 'off' ? undefined : (env ?? settingsUrl);
-  if (!url || isTeammate) return new MemoryEventBus();
+export async function createEventBus(client: RedisClient | null): Promise<EventBus> {
+  // Redis가 있으면 RedisEventBus, 없으면 MemoryEventBus. 어느 쪽이든 노이·시안은 그대로 돈다.
+  if (!client) return new MemoryEventBus();
   try {
-    const bus = await RedisEventBus.connect(url);
-    log.log(`방 이벤트: Redis Streams (${url}, room:events)`);
+    const bus = await RedisEventBus.create(client);
+    new Logger('EventBus').log('방 이벤트: Redis Streams (room:events)');
     return bus;
   } catch (e) {
-    log.warn(`Redis(${url})에 붙지 못했습니다: ${(e as Error).message}. 서버 메모리로 대신합니다(docker compose up -d로 켤 수 있습니다).`);
+    new Logger('EventBus').warn(`Redis Stream을 쓰지 못합니다: ${(e as Error).message}. 서버 메모리로 대신합니다.`);
     return new MemoryEventBus();
   }
 }

@@ -9,6 +9,7 @@ import { AgentTeam } from '../team/agent-team.service.js';
 import { ClientConnection } from './client-connection.js';
 import { ConnectionHub } from './connection-hub.service.js';
 import { MessageRouter } from './message-router.service.js';
+import { PresenceService } from '../presence/presence.service.js';
 
 @Injectable()
 export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -28,6 +29,7 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
     private readonly mcp: McpConnector,
     private readonly agents: AgentHub,
     private readonly team: AgentTeam,
+    private readonly presence: PresenceService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -48,6 +50,7 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
       socket.on('close', () => {
         this.hub.remove(client);
         this.team.detach(client);
+        void this.presence.leave(client); // 같은 기기의 다른 탭이 없으면 기기 목록에서 뺀다
       });
       socket.on('error', (e) => this.log.warn(`소켓 오류 ${client.remote}: ${e.message}`));
     });

@@ -23,6 +23,8 @@ import {
   type ServerEnvelope,
   type SettingsState,
   type WelcomeData,
+  type PresenceStateData,
+  type DeviceInfo,
 } from '@myagent/protocol'
 import { create } from 'zustand'
 import { RealtimeClient, defaultSocketUrl, type ConnectionState } from './net/realtime-client'
@@ -43,6 +45,7 @@ interface AppState {
   connection: ConnectionState
   protocol?: number
   settings?: SettingsState
+  devices: DeviceInfo[] // 지금 붙어 있는 기기(실시간 동기화 B단계). 서버가 presence.state로 알려 준다
   messages: UiMessage[]
   busy: boolean
   queued: number
@@ -108,6 +111,10 @@ export const useApp = create<AppState>((set, get) => {
         set({ settings: msg.data as SettingsState })
         break
 
+      case MessageType.PresenceState:
+        set({ devices: (msg.data as PresenceStateData).devices })
+        break
+
       case MessageType.ChatHistory: {
         const d = msg.data as ChatHistoryData
         set({ messages: d.messages, busy: d.busy, queued: d.queued, pendingPermission: d.pendingPermission })
@@ -148,7 +155,7 @@ export const useApp = create<AppState>((set, get) => {
       case MessageType.ChatUserMessage: {
         const d = msg.data as ChatUserMessageData
         if (!get().messages.some((m) => m.role === 'user' && m.id === d.id))
-          set({ messages: [...get().messages, { role: 'user', id: d.id, text: d.text, images: d.images, caller: d.caller }] })
+          set({ messages: [...get().messages, { role: 'user', id: d.id, text: d.text, images: d.images, caller: d.caller, device: d.device }] })
         break
       }
 
@@ -226,6 +233,7 @@ export const useApp = create<AppState>((set, get) => {
     view: 'room',
     setView: (view) => set({ view }),
     messages: [],
+    devices: [],
     busy: false,
     queued: 0,
     sendChat: (text, images) => client?.send(MessageType.ChatSend, images?.length ? { text, images } : { text }),

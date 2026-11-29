@@ -180,7 +180,7 @@ export class AgentRunner implements OnApplicationBootstrap {
     this.system(level, text);
   }
 
-  enqueue(text: string, images: { mediaType: string; data: string }[] = [], meta: { taskId?: string; caller?: string } = {}): string | null {
+  enqueue(text: string, images: { mediaType: string; data: string }[] = [], meta: { taskId?: string; caller?: string; device?: string } = {}): string | null {
     // 대기열에 넣습니다. 거절하면 이유를, 받으면 null을 돌려줍니다.
     // meta: 외부 에이전트가 MCP로 맡긴 작업이면 작업 id와 맡긴 쪽 이름(교재 19장)
     if (!text.trim() && images.length === 0) return '빈 메시지입니다.';
@@ -301,16 +301,19 @@ export class AgentRunner implements OnApplicationBootstrap {
     // 이미지 원본은 서버 메모리에, 화면 기록에는 id만(교재 17장 확장). 기기들은 /images/{id}로 받아 그린다.
     const imageNote = msg.images?.length ? ` [이미지 ${msg.images.length}장]` : '';
     const callerNote = msg.caller ? `[${msg.caller}(외부 에이전트)가 맡긴 일] ` : '';
-    this.room.push({ speaker: USER, text: callerNote + (msg.modelText ?? msg.text) + imageNote });
+    const deviceNote = msg.device ? `[${msg.device}에서] ` : '';
+    this.room.push({ speaker: USER, text: callerNote + deviceNote + (msg.modelText ?? msg.text) + imageNote });
+    // 폰·태블릿에서 보냈으면 "[iPhone에서]"를 붙인다(PC는 기본이라 붙이지 않는다). 대화 기록 끝에 덧붙는 글이라 앞부분 캐시는 그대로다.
+    // System Prompt나 지침에 "지금 기기"를 적으면 기기를 바꿀 때마다 그 뒤 대화 전체가 캐시를 못 쓴다(Mode 안내를 대화 중간에 넣은 것과 같은 이유)
     // 외부 에이전트가 맡긴 일이면 주인님이 아니라는 표시를 붙인다. 노이·시안이 그 사람을 주인님으로 착각하지 않게.
     // 방의 대화(감독과 두 번째 화자가 보는 글)에는 "이미지가 있었다"는 표시만. 이미지 자체는 처음 말하는 에이전트에게만 간다.
-    this.store.addUser(userMessageId, msg.text, imageRefs, msg.caller);
+    this.store.addUser(userMessageId, msg.text, imageRefs, msg.caller, msg.device);
     this.repo.transaction(() => {
       const e = this.store.entry(userMessageId);
       if (e) this.repo.saveRoomMessage(e.message, e.position);
       this.repo.saveLine(this.room.at(-1)!);
     });
-    this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text, images: imageRefs, caller: msg.caller });
+    this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text, images: imageRefs, caller: msg.caller, device: msg.device });
 
     await this.speak(msg, msg.addressed ?? []);
   }

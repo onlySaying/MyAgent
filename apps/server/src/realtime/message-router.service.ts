@@ -35,6 +35,7 @@ import { instructionPaths } from '../prompt/instruction-files.js';
 import type { ClientConnection } from './client-connection.js';
 import { ConnectionHub } from './connection-hub.service.js';
 import { compareIds, forReplay, isEventId } from './event-bus.js';
+import { PresenceService } from '../presence/presence.service.js';
 
 const MODE_LABEL: Record<PermissionModeName, string> = { manual: '수동(매번 묻기)', acceptEdits: '편집 자동 허용', plan: '계획' };
 
@@ -60,6 +61,7 @@ export class MessageRouter {
     private readonly images: ImageStore,
     private readonly team: AgentTeam,
     private readonly hub: ConnectionHub,
+    private readonly presence: PresenceService,
   ) {
     this.team.onUnexpectedExit((name, code) =>
       // Teammate가 보고 없이 죽으면 그 사실을 보고처럼 방에 넣는다. 시안이 계속 기다리지 않고 판단할 수 있게.
@@ -121,10 +123,11 @@ export class MessageRouter {
           }
           return;
         }
-        void this.greet(client, msg.id, (data as Partial<HelloData>).lastEventId);
+        void this.greet(client, msg.id, data as Partial<HelloData>);
         return;
 
       case MessageType.Ping:
+        this.presence.touch(client); // 접속 상태 TTL 연장
         client.send(MessageType.Pong, { utc: new Date().toISOString() }, msg.id);
         return;
 
@@ -152,7 +155,9 @@ export class MessageRouter {
         const images = this.images.validate((data as Partial<ChatSendData>).images);
         if (typeof images === 'string') return fail(images);
         // 대기열에 넣고 바로 돌아온다. 진행 상황은 chat.* 방송으로 간다.
-        const reason = this.runner.enqueue(text, images);
+        const d = client.device;
+        const reason = this.runner.enqueue(text, images, d && d.kind !== 'pc' ? { device: d.name } : {});
+        // PC가 아닌 기기에서 보냈으면 기기 이름을 붙인다. 노이·시안이 "폰이니 짧게"를 판단하고, 말풍선에도 보인다
         if (reason) fail(reason);
         return;
       }
@@ -188,10 +193,13 @@ export class MessageRouter {
     }
   }
 
-  private async greet(client: ClientConnection, replyTo: number | undefined, lastEventId: unknown): Promise<void> {
+  private async greet(client: ClientConnection, replyTo: number | undefined, hello: Partial<HelloData>): Promise<void> {
     // 처음 연결했거나 다시 연결했다(실시간 동기화 A단계).
     //   lastEventId가 있고 서버가 그 뒤의 기록을 갖고 있으면 → 이어받기: 지금 설정 + 놓친 이벤트만
     //   아니면 → 상태 전체(설정 + 대화방 스냅숏). 스냅숏에 지금 번호를 붙여서 다음 재접속 때 이어받을 수 있게 한다
+    await this.presence.join(client, hello.deviceId, hello.deviceName, hello.deviceKind);
+    // 기기 목록에 먼저 넣는다(다른 기기에는 방송으로). 이 기기에는 아래에서 지금 목록을 보낸다
+    const lastEventId = hello.lastEventId;
     const events = this.hub.events;
     if (isEventId(lastEventId)) {
       client.pending = []; // Redis에서 읽는 동안 새로 생기는 방송은 모아 둔다
@@ -203,6 +211,7 @@ export class MessageRouter {
         client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent', resumed: true, replayed: replay.length }, replyTo);
         if (missed.some((e) => e.type === MessageType.SettingsState)) client.send(MessageType.SettingsState, this.settingsState(), replyTo);
         // 놓친 사이 설정이 바뀌었을 때만 지금 설정을 보낸다(하나에 3KB라 놓친 대화보다 클 때가 많다)
+        client.send(MessageType.PresenceState, this.presence.state(), replyTo); // 기기 목록은 작아서 늘 지금 것
         let last = missed.length > 0 ? missed[missed.length - 1].id : lastEventId;
         for (const e of replay) client.send(e.type, e.data, undefined, e.id);
         for (const e of buffered) if (compareIds(e.id, last) > 0) client.send(e.type, e.data, undefined, (last = e.id));
@@ -213,6 +222,7 @@ export class MessageRouter {
     }
     client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent', resumed: false }, replyTo);
     client.send(MessageType.SettingsState, this.settingsState(), replyTo);
+    client.send(MessageType.PresenceState, this.presence.state(), replyTo);
     client.send(MessageType.ChatHistory, this.runner.history(), replyTo, events.lastId);
     client.live = true; // 스냅숏과 같은 순간부터 방송을 받는다(동기 코드라 그사이 빠지는 방송이 없다)
   }

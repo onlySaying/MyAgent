@@ -4,7 +4,7 @@ import type { ImageRef } from '@myagent/protocol'
 // 서버가 차례가 온 메시지만 방송하므로, 대기 중인 메시지는 아직 여기 나타나지 않습니다.
 // 이미지는 서버가 보관한 것을 /images/{id}로 받아 그립니다. 누르면 새 탭에서 크게 봅니다.
 
-export function UserMessage({ text, images, caller }: { text: string; images?: ImageRef[]; caller?: string }) {
+export function UserMessage({ text, images, caller, device }: { text: string; images?: ImageRef[]; caller?: string; device?: string }) {
   return (
     <div className="flex max-w-[85%] flex-col items-end gap-1.5 self-end">
       {caller && (
@@ -21,6 +21,8 @@ export function UserMessage({ text, images, caller }: { text: string; images?: I
         </div>
       )}
       {text && <div className="whitespace-pre-wrap rounded-2xl rounded-br-sm bg-sky-700/40 px-4 py-2">{text}</div>}
+      {device && <span className="text-[10px] text-white/40">{device}에서 보냄</span>}
+      {/* 실시간 동기화 B단계: PC가 아닌 기기에서 보냈으면 어디서 보냈는지 */}
     </div>
   )
 }

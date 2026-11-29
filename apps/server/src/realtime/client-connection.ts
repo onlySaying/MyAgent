@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { WebSocket, RawData } from 'ws';
-import type { ClientEnvelope, ServerEnvelope } from '@myagent/protocol';
+import type { ClientEnvelope, DeviceInfo, ServerEnvelope } from '@myagent/protocol';
 
 export class ClientConnection {
   // WebSocket 연결 하나입니다. 기기 하나(브라우저 탭, iPad, Unity, Unreal)가 연결 하나입니다.
@@ -13,6 +13,9 @@ export class ClientConnection {
   // Teammate 프로세스의 연결이면 그 이름(교재 18장). 토큰을 확인한 뒤에만 채운다. 화면용 방송(chat.* 등)은 받지 않는다.
 
   lastSeen = Date.now();
+
+  device?: DeviceInfo; // 화면이 hello에서 알려 준 기기(실시간 동기화 B단계). 측정 스크립트·Teammate는 없다
+  touchedAt?: number; //  접속 상태 TTL을 마지막으로 늘린 시각
 
   live = false;
   // 방송을 받을지. hello에 답해 상태를 맞춘 뒤에 켠다. 그 전의 방송은 곧 올 상태 전체(또는 이어받기)에 들어 있다
