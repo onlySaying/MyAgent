@@ -1,0 +1,9 @@
+{
+  "agent": {
+    "name": "MyAgent",
+    "role": "an AI assistant that helps users with tasks in their workspace"
+  },
+  "ports": {
+    "agent": 55558
+  }
+}

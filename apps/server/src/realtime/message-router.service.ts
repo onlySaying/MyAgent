@@ -14,6 +14,8 @@ import { ModelRegistry } from '../model/model-registry.service.js';
 import { ModelSettings } from '../model/model-settings.service.js';
 import { ProviderRegistry } from '../provider/provider-registry.service.js';
 import { AgentRunner } from '../agent/agent-runner.service.js';
+import { AgentPaths } from '../core/agent-paths.js';
+import { AgentSettings } from '../core/agent-settings.js';
 import type { ClientConnection } from './client-connection.js';
 
 @Injectable()
@@ -26,6 +28,7 @@ export class MessageRouter {
     private readonly settings: ModelSettings,
     private readonly providers: ProviderRegistry,
     private readonly runner: AgentRunner,
+    private readonly agent: AgentSettings,
   ) {}
 
   settingsState(): SettingsState {
@@ -39,6 +42,8 @@ export class MessageRouter {
       effort: this.settings.effort,
       usableEfforts: this.settings.usableEfforts,
       authMode: this.providers.main.usesApiKey ? 'apiKey' : 'antLogin',
+      profile: this.agent.data.agent,
+      workspace: AgentPaths.rootPath,
     };
   }
 

@@ -86,6 +86,8 @@ export interface SettingsState {
   effort: EffortName;
   usableEfforts: EffortName[]; // 지금 Model과 생각 설정에서 고를 수 있는 단계. 화면은 이것만 켜 둔다
   authMode: AuthMode;
+  profile: { name: string; role: string }; // 작업 폴더 settings.json의 프로필 (교재 8.3절). 화면 제목에 쓴다
+  workspace: string; //                      작업 폴더 경로
 }
 
 export interface SelectModelData { modelId: string }

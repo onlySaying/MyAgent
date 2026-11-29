@@ -28,10 +28,17 @@ export interface ToolDefinition {
   inputSchema: Record<string, unknown>; // JSON Schema (type: object)
 }
 
+export type ToolKind = 'read' | 'edit' | 'other';
+// Tool의 분류입니다. (교재 8.4절 ToolKind) 10·11장의 Permission이 이 분류를 보고 물을지 정합니다.
+//   read : 읽기만 한다(파일 읽기, 목록 보기). 묻지 않고 실행
+//   edit : 작업 폴더를 바꾼다(파일 쓰기, 고치기). Accept Edits Mode에서는 묻지 않음
+//   other: 그 밖(웹 접속, 프로세스 실행). 따로 허락하지 않았으면 늘 묻는다. 기본값
+
 export abstract class AgentTool<TSchema extends z.ZodObject = z.ZodObject> {
   abstract readonly name: string;
   abstract readonly description: string;
   abstract readonly inputSchema: TSchema;
+  readonly kind: ToolKind = 'other';
 
   protected abstract run(input: z.infer<TSchema>, session: AgentSession, signal?: AbortSignal): Promise<ToolResult>;
 

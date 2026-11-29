@@ -2,6 +2,7 @@ import { Controller, Get, Module } from '@nestjs/common';
 import { AgentSession } from './agent/agent-session.service.js';
 import { AgenticLoop } from './agent/agentic-loop.service.js';
 import { AuthConfig } from './auth/auth-config.service.js';
+import { AgentSettings } from './core/agent-settings.js';
 import { ModelRegistry } from './model/model-registry.service.js';
 import { ModelSettings } from './model/model-settings.service.js';
 import { PromptBuilder } from './prompt/prompt-builder.service.js';
@@ -16,6 +17,7 @@ import { RealtimeServer } from './realtime/realtime.server.js';
 import { AGENT_TOOLS } from './tool/agent-tool.js';
 import { ToolExecutor } from './tool/tool-executor.service.js';
 import { ToolRegistry } from './tool/tool-registry.service.js';
+import { EditFileTool, ListFilesTool, ReadFileTool, WriteFileTool } from './tool/tools/file-tools.js';
 import { WebFetchTool } from './tool/tools/web-fetch.tool.js';
 import { WebSearchTool } from './tool/tools/web-search.tool.js';
 
@@ -37,6 +39,8 @@ class HealthController {
     // Nest는 @Injectable() 클래스를 기본으로 하나만 만들어 함께 씁니다(Singleton).
 
     AuthConfig, //                                         ── Auth Module ──
+    { provide: AgentSettings, useFactory: () => AgentSettings.load() },
+    // 작업 폴더 설정. main.ts가 작업 폴더를 정한 뒤에 만들어지므로 그 폴더의 settings.json을 읽는다
 
     AgentSession, //                                       ── Agent Module ──
     AgenticLoop,
@@ -51,9 +55,17 @@ class HealthController {
     // "모든 Provider" 목록입니다. 20장에서 OpenAIProvider를 여기 더합니다.
     ProviderRegistry,
 
-    WebSearchTool, //                                      ── Tool Module ──
+    ReadFileTool, //                                       ── Tool Module ──
+    ListFilesTool,
+    WriteFileTool,
+    EditFileTool,
+    WebSearchTool,
     WebFetchTool,
-    { provide: AGENT_TOOLS, useFactory: (...tools) => tools, inject: [WebSearchTool, WebFetchTool] },
+    {
+      provide: AGENT_TOOLS,
+      useFactory: (...tools) => tools,
+      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool],
+    },
     // "모든 Tool" 목록입니다. 새 Tool은 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다.
     ToolRegistry,
     ToolExecutor,

@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { AgentSession } from '../agent/agent-session.service.js';
+import { AgentPaths } from '../core/agent-paths.js';
+import { AgentSettings } from '../core/agent-settings.js';
 import { ModelSettings } from '../model/model-settings.service.js';
 import type { ModelRequest } from '../provider/model-provider.js';
 import { ToolRegistry } from '../tool/tool-registry.service.js';
@@ -24,6 +26,7 @@ export class PromptBuilder {
   constructor(
     private readonly tools: ToolRegistry,
     private readonly settings: ModelSettings,
+    private readonly agent: AgentSettings,
   ) {}
 
   build(session: AgentSession): ModelRequest {
@@ -42,8 +45,9 @@ export class PromptBuilder {
 
   buildSystemPrompt(skip: Section = Section.None): string {
     const parts: string[] = [];
-    if (!has(skip, Section.Identity)) parts.push(IDENTITY);
-    if (!has(skip, Section.Harness)) parts.push(HARNESS);
+    const { name, role } = this.agent.data.agent;
+    if (!has(skip, Section.Identity)) parts.push(identity(name, role));
+    if (!has(skip, Section.Harness)) parts.push(harness(name, AgentPaths.rootPath));
     if (!has(skip, Section.DoingTasks)) parts.push(DOING_TASKS);
     if (!has(skip, Section.ActionsWithCare)) parts.push(ACTIONS_WITH_CARE);
     if (!has(skip, Section.Communication)) parts.push(COMMUNICATION);
@@ -55,7 +59,9 @@ export class PromptBuilder {
 // ── System Prompt 섹션 (교재 4.2절, Claude Code의 구조를 본뜬 것) ──
 // 형식은 정해진 규격이 아니라 관례입니다. 모델이 마크다운 구조를 잘 알아들어서 이렇게 나눠 씁니다.
 
-const IDENTITY = `You are MyAgent, an AI assistant that helps users with tasks in their workspace.
+// 첫 문장은 작업 폴더 settings.json의 프로필(agent.name, agent.role)로 만듭니다(교재 8.3절).
+// 작업 폴더만 바꾸면 같은 서버가 다른 이름·역할의 비서가 됩니다.
+const identity = (name: string, role: string) => `You are ${name}, ${role}.
 
 You are an interactive agent that helps users with tasks in their workspace.
 Use the instructions below and the tools available to you to assist the user.
@@ -64,13 +70,14 @@ IMPORTANT: You must NEVER guess file names, paths, or values.
 Always check the current state first.
 `;
 
-const HARNESS = `# Harness
+const harness = (name: string, workspace: string) => `# Harness
 - Text you output outside of tool use is displayed to the user as GitHub-flavored
   markdown in the chat panel.
+- Your workspace is ${workspace}. File tools take paths relative to it.
 - Tools run behind a user-selected permission mode; a denied call means the user
   declined it — adjust, don't retry verbatim.
 - Tool results and user messages may include <system-reminder> tags. They contain
-  information from MyAgent itself and bear no direct relation to the specific
+  information from ${name} itself and bear no direct relation to the specific
   tool results or user messages in which they appear.
 - Tool results may be truncated. If output is cut off, use more specific
   queries or pagination.

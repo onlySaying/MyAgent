@@ -7,11 +7,13 @@ const STATE_COLOR = { open: 'bg-emerald-400', connecting: 'bg-amber-400', closed
 
 export function Header({ onOpenSettings }: { onOpenSettings: () => void }) {
   const connection = useApp((s) => s.connection)
+  const name = useApp((s) => s.settings?.profile.name ?? 'MyAgent')
+  // 이름은 작업 폴더 settings.json의 프로필에서 온다(교재 8.3절). 작업 폴더를 바꾸면 화면 이름도 바뀐다.
 
   return (
     <header className="flex items-center justify-between border-b border-white/10 px-4 py-2">
       <div className="flex items-center gap-3">
-        <span className="text-lg font-bold tracking-tight">MyAgent</span>
+        <span className="text-lg font-bold tracking-tight">{name}</span>
         <span className="flex items-center gap-1.5 text-xs text-white/60">
           <span className={`h-2 w-2 rounded-full ${STATE_COLOR[connection]}`} />
           {STATE_LABEL[connection]}

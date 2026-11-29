@@ -4,25 +4,39 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { AppModule } from './app.module.js';
+import { AgentPaths } from './core/agent-paths.js';
+import { AgentSettings } from './core/agent-settings.js';
 
-// 서버 시작점입니다. (교재 6장 Program.cs: 콘솔 프로그램을 웹 서버로)
+// 서버 시작점입니다. (교재 6장 Program.cs → 8.2절: 작업 폴더와 포트)
+//
+// 실행 인자:
+//   --workspace <폴더>   작업 폴더. 없으면 저장소의 Workspace 폴더(개발용 기본값)
+//   --port <번호>        포트. 없으면 작업 폴더 settings.json의 ports.agent (기본 55558)
 
-const PORT = Number(process.env.PORT ?? 55558);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const { values: args } = parseArgs({
+  options: { workspace: { type: 'string' }, port: { type: 'string' } },
+  strict: false,
+});
+
+AgentPaths.initialize((args.workspace as string | undefined) ?? process.env.MYAGENT_WORKSPACE ?? path.resolve(here, '../../../Workspace'));
+
 const HOST = process.env.HOST ?? '127.0.0.1';
 // 지금은 이 PC에서만 접속한다. iPad·iPhone을 붙일 때 Tailscale 주소로 넓힌다.
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const settings = app.get(AgentSettings).data;
+  const port = Number(args.port ?? process.env.PORT ?? settings.ports.agent);
 
   // React 빌드 결과(apps/web/dist)가 있으면 같은 주소에서 내보낸다.
   // 화면과 WebSocket이 같은 출처라 CORS가 필요 없다. 개발 중에는 Vite 개발 서버가 /ws를 이 서버로 넘긴다.
-  const here = path.dirname(fileURLToPath(import.meta.url));
   const webDist = path.resolve(here, '../../web/dist');
   if (fs.existsSync(webDist)) {
     app.useStaticAssets(webDist);
     app.use((req: { method: string; path: string }, res: { sendFile: (p: string) => void }, next: () => void) => {
-      // 화면 주소(React 라우팅)는 모두 index.html로
       if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !path.extname(req.path))
         return res.sendFile(path.join(webDist, 'index.html'));
       next();
@@ -30,8 +44,9 @@ async function bootstrap() {
   }
 
   app.enableShutdownHooks();
-  await app.listen(PORT, HOST);
-  console.log(`MyAgent 서버: http://${HOST}:${PORT}  (WebSocket: /ws)`);
+  await app.listen(port, HOST);
+  console.log(`${settings.agent.name} 서버: http://${HOST}:${port}  (WebSocket: /ws)`);
+  console.log(`작업 폴더: ${AgentPaths.rootPath}`);
 }
 
 await bootstrap();
