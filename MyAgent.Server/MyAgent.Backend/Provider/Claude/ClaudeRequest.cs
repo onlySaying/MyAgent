@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Anthropic.Models.Messages;
 using MyAgent.Backend.Conversation;
+using MyAgent.Backend.Model;
 using MyAgent.Backend.Tool;
 using Block = MyAgent.Backend.Core.Block;
 using ClaudeTool = Anthropic.Models.Messages.Tool;
@@ -14,7 +15,7 @@ public static class ClaudeRequest
 
 	public static MessageCreateParams Build(ModelRequest Request) => new()
 	{
-		Model = Request.Model,
+		Model = Request.Model.Id,
 		MaxTokens = Request.MaxTokens,
 		CacheControl = new CacheControlEphemeral(),
 			// 요청의 앞부분(System Prompt, 앞선 대화)을 Claude 서버에 잠시 저장해 두고 다음 요청에서 다시 씁니다(4.3절).
@@ -22,10 +23,30 @@ public static class ClaudeRequest
 		Tools = Request.Tools.Count > 0 ? Request.Tools.Select(ToTool).ToList() : null,
 			// 우리 Tool 정의를 Claude의 Tool 정의로 옮깁니다. Tool이 없으면 칸을 비웁니다.
 		Messages = ToMessages(Request.Messages),
-		Thinking = new ThinkingConfigAdaptive { Display = Display.Summarized },
-			// 생각을 켜고 요약을 받습니다. 6장에서 Model과 설정에 따라 정합니다.
-		OutputConfig = new OutputConfig { Effort = Effort.High }
-			// 생각과 답에 들이는 노력입니다. 6장에서 설정으로 바꿉니다.
+		Thinking = ToThinking(Request.Model.Thinking, Request.bThinking),
+		OutputConfig = Request.Effort is { } Level ? new OutputConfig { Effort = ToEffort(Level) } : null
+			// Effort Level이 비어 있으면 칸을 비워 Model의 기본값을 쓰게 합니다.
+	};
+
+	private static ThinkingConfigParam ToThinking(ThinkingSupport Support, bool bThinking) => (Support, bThinking) switch
+	{
+		// 생각 설정을 Claude의 thinking 칸으로 바꿉니다. 켜면 생각의 요약을 받습니다.
+		// 끄는 값은 Model마다 다릅니다. Haiku 5.5는 disabled, Sonnet 5.5는 답하기 전의 생각만 끄는 between_tools를 받습니다.
+
+		(ThinkingSupport.Optional, false) => new ThinkingConfigDisabled(),
+		(ThinkingSupport.OptionalUpFront, false) => new ThinkingConfigBetweenTools(),
+		_ => new ThinkingConfigAdaptive { Display = Display.Summarized }
+	};
+
+	private static Effort ToEffort(EffortLevel Level) => Level switch
+	{
+		// 우리 Effort Level을 Claude의 effort 값으로 바꿉니다.
+
+		EffortLevel.Low => Effort.Low,
+		EffortLevel.Medium => Effort.Medium,
+		EffortLevel.High => Effort.High,
+		EffortLevel.ExtraHigh => Effort.Xhigh,
+		_ => Effort.Max
 	};
 
 	private static MessageCreateParamsSystem? ToSystem(string? SystemPrompt)
@@ -123,7 +144,6 @@ public static class ClaudeRequest
 
 				case Block.ToolUse { Id: { } Id, Name: { } Name, InputJson: { } InputJson }:
 				{
-
 					Dictionary<string, JsonElement> ParsedInput = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(InputJson) ?? new Dictionary<string, JsonElement>();
 					ContentBlocks.Add(new ToolUseBlockParam { ID = Id, Name = Name, Input = ParsedInput });
 					break;

@@ -1,11 +1,12 @@
 using System.Text;
 using MyAgent.Backend.Agent;
+using MyAgent.Backend.Model;
 using MyAgent.Backend.Provider;
 using MyAgent.Backend.Tool;
 
 namespace MyAgent.Backend.Prompt;
 
-public sealed class PromptBuilder(ToolRegistry ToolRegistry)
+public sealed class PromptBuilder(ToolRegistry ToolRegistry, ModelSettings ModelSettings)
 {
 	// System Prompt를 짓고, Model 호출 하나의 재료(ModelRequest)를 만듭니다.
 	// 어느 회사의 요청 모양으로 바꿀지는 Provider가 정합니다.
@@ -28,14 +29,16 @@ public sealed class PromptBuilder(ToolRegistry ToolRegistry)
 	{
 		// ── 요청 재료 만들기 ──
 
-		// Model 호출 하나의 재료를 만듭니다. System Prompt, Tool 정의, 대화 전체를 담습니다.
+		// Model 호출 하나의 재료를 만듭니다. 화면에서 고른 Model과 설정, System Prompt, Tool 정의, 대화 전체를 담습니다.
 
-		Model = "claude-opus-5-5",
-		MaxTokens = 16000,
-			// 교재는 1024. 생각(Thinking)도 이 한도 안에서 쓰므로 넉넉히 잡았다
+		Model = ModelSettings.Current,
+		MaxTokens = ModelSettings.Current.MaxOutputTokens,
 		SystemPrompt = BuildSystemPrompt(Session),
 		Tools = ToolRegistry.GetDefinitions(),
-		Messages = Session.Conversation.Spans
+		Messages = Session.Conversation.Spans,
+		bThinking = ModelSettings.bThinkingEnabled,
+		Effort = ModelSettings.Current.Efforts.Count > 0 ? ModelSettings.Effort : null
+			// Effort Level이 없는 Model이면 보내지 않습니다.
 	};
 
 	public string BuildSystemPrompt(AgentSession? Session = null)

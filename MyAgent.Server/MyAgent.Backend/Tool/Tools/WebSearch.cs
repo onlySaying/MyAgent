@@ -66,7 +66,7 @@ public class WebSearch(ProviderRegistry Providers) : AgentTool<WebSearch.Input>
 		{
 			// 보조 호출로 검색을 실행합니다.
 
-			Model = Providers.HelperModel,
+			Model = Providers.HelperModel.Id,
 			SystemPrompt = $"You are an assistant for performing a web search tool use. The current month is {CurrentMonth}.",
 			Prompt = $"Perform a web search for the query: {Args.Query}",
 			AllowedDomains = Args.AllowedDomains,
