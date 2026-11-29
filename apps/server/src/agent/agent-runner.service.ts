@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import {
   MessageType,
   type ChatDeltaData,
@@ -37,6 +37,8 @@ import { ImageStore } from '../image/image-store.service.js';
 import { Runtime } from '../core/runtime.js';
 import { RemoteTaskStore } from '../remote/remote-task-store.service.js';
 import { RiskAssessor } from '../decision/risk-assessor.service.js';
+import { MemoryRepository } from '../memory/memory-repository.service.js';
+import { fromStored } from '../conversation/conversation.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -60,7 +62,7 @@ import { RiskAssessor } from '../decision/risk-assessor.service.js';
 type QueuedMessage = RoomInput;
 
 @Injectable()
-export class AgentRunner {
+export class AgentRunner implements OnApplicationBootstrap {
   private readonly log = new Logger(AgentRunner.name);
   private readonly queue: QueuedMessage[] = [];
   private running = false;
@@ -86,6 +88,7 @@ export class AgentRunner {
     private readonly imageStore: ImageStore,
     private readonly tasks: RemoteTaskStore,
     private readonly risk: RiskAssessor,
+    private readonly repo: MemoryRepository,
   ) {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
@@ -100,13 +103,47 @@ export class AgentRunner {
     return {
       agents: this.agents,
       notify: (level: SystemLevel, text: string) => this.system(level, text),
-      resetRoom: () => this.resetRoom(),
+      resetRoom: (reason: 'clear' | 'compact') => this.resetRoom(reason),
       signal: this.abort?.signal ?? new AbortController().signal,
     };
   }
 
-  private resetRoom(): void {
+  onApplicationBootstrap(): void {
+    // 서버가 켜질 때 memory.db의 지금 구간으로 대화방과 노이·시안의 기억을 되살립니다(설계: docs/design/memory-db.md).
+    if (!this.repo.enabled) return;
+    const { messages, lines } = this.repo.loadRoom();
+    this.store.restore(messages);
+    this.room.push(...lines);
+    for (const a of this.agents.all()) {
+      const { spans, state } = this.repo.loadAgent(a.id);
+      a.session.conversation.restore(spans.map((s) => fromStored(s, (id) => this.imageStore.base64(id))));
+      a.seen = Math.min(state?.seen ?? this.room.length, this.room.length);
+      a.lastInputTokens = state?.lastInputTokens ?? 0;
+    }
+    if (messages.length > 0)
+      this.log.log(`대화 복원: 말풍선 ${messages.length}개, ${this.agents.all().map((a) => `${a.profile.name} ${a.session.conversation.spans.length}`).join(', ')}`);
+  }
+
+  private saveTurn(agent: Agent, span: MessageSpan, messageId: string, said: string): void {
+    // 에이전트 한 명의 차례가 끝났다. 말풍선(최종 모양), 방의 대화, 그 에이전트의 기록, 상태를 트랜잭션 하나로 저장한다.
+    // 답이 흘러나오는 동안에는 쓰지 않는다(글자 조각마다 쓰면 SQLite가 매번 디스크를 동기화해서 느리다).
+    this.repo.transaction(() => {
+      const e = this.store.entry(messageId);
+      if (e) this.repo.saveRoomMessage(e.message, e.position);
+      if (said) this.repo.saveLine({ speaker: agent.id, text: said });
+      const i = agent.session.conversation.spans.indexOf(span);
+      if (i >= 0) this.repo.saveSpan(agent.id, span, i); // 실패로 지워진 span(답 없는 질문)은 저장하지 않는다
+      this.repo.saveAgentState(agent.id, { seen: agent.seen, lastInputTokens: agent.lastInputTokens });
+    });
+  }
+
+  private resetRoom(reason: 'clear' | 'compact'): void {
     // 화면 기록과 방의 대화를 비우고, 모든 기기에 빈 화면(새 스냅샷)을 보냅니다.
+    // DB에서는 지우지 않고 새 구간을 시작합니다. 노이·시안의 옛 기록은 active = 0으로 밀어 둡니다(지금 기록으로 바꿈).
+    this.repo.transaction(() => {
+      this.repo.newSession(reason);
+      for (const a of this.agents.all()) this.repo.replaceAgentSpans(a.id, a.session.conversation.spans);
+    });
     this.store.clear();
     this.imageStore.clear();
     this.room.length = 0;
@@ -221,7 +258,8 @@ export class AgentRunner {
     }
   }
 
-  private async converse(msg: RoomInput): Promise<void> {
+  private async converse(input: RoomInput): Promise<void> {
+    let msg = input;
     // 대화: 사용자 메시지를 화면에 올리고(교재 7.5절), 감독이 정하는 차례대로 노이·시안이 말합니다.
     // 대기 중일 때 올리면 아직 처리 안 된 질문이 답 사이에 끼어 보이기 때문에 이때 올립니다.
     const lead = this.agents.lead;
@@ -237,6 +275,8 @@ export class AgentRunner {
 
     const userMessageId = randomUUID();
     const imageRefs = msg.images ? this.imageStore.save(msg.images) : undefined;
+    if (msg.images && imageRefs) msg = { ...msg, images: msg.images.map((img, i) => ({ ...img, id: imageRefs[i].id })) };
+    // 이미지에 서버 id를 붙여 둔다. 대화 기록을 DB에 저장할 때 Base64 대신 이 id만 남긴다.
     // 이미지 원본은 서버 메모리에, 화면 기록에는 id만(교재 17장 확장). 기기들은 /images/{id}로 받아 그린다.
     const imageNote = msg.images?.length ? ` [이미지 ${msg.images.length}장]` : '';
     const callerNote = msg.caller ? `[${msg.caller}(외부 에이전트)가 맡긴 일] ` : '';
@@ -244,6 +284,11 @@ export class AgentRunner {
     // 외부 에이전트가 맡긴 일이면 주인님이 아니라는 표시를 붙인다. 노이·시안이 그 사람을 주인님으로 착각하지 않게.
     // 방의 대화(감독과 두 번째 화자가 보는 글)에는 "이미지가 있었다"는 표시만. 이미지 자체는 처음 말하는 에이전트에게만 간다.
     this.store.addUser(userMessageId, msg.text, imageRefs, msg.caller);
+    this.repo.transaction(() => {
+      const e = this.store.entry(userMessageId);
+      if (e) this.repo.saveRoomMessage(e.message, e.position);
+      this.repo.saveLine(this.room.at(-1)!);
+    });
     this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text, images: imageRefs, caller: msg.caller });
 
     await this.speak(msg, msg.addressed ?? []);
@@ -258,6 +303,11 @@ export class AgentRunner {
     this.hub.broadcast<ChatDeltaData>(MessageType.ChatDelta, { agentId: speaker, messageId, kind: 'text', text: msg.text });
     this.hub.broadcast<ChatTurnEndData>(MessageType.ChatTurnEnd, { agentId: speaker, messageId, stopReason: 'end_turn' });
     this.room.push({ speaker, text: msg.text });
+    this.repo.transaction(() => {
+      const e = this.store.entry(messageId);
+      if (e) this.repo.saveRoomMessage(e.message, e.position);
+      this.repo.saveLine({ speaker, text: msg.text });
+    });
     const worker = this.agents.all().find((a) => a.session.canUseKind('edit')) ?? lead;
     await this.speak(msg, [worker.id]);
   }
@@ -306,6 +356,7 @@ export class AgentRunner {
           this.lastSpoken.push(`${agent.profile.name}: ${said}`);
         }
         if (stopReason !== 'end_turn') agent.session.conversation.repairAfterFailure(span);
+        this.saveTurn(agent, span, current.messageId, said);
         current = undefined;
         turns++;
         if (stopReason !== 'end_turn') break; // 끊기거나 거절되면 주인님 차례로
@@ -319,6 +370,8 @@ export class AgentRunner {
         // 끝 표시 없이 빠져나왔다(오류, 중지). 기록을 고치고 화면의 진행 표시를 닫는다.
         current.agent.session.conversation.repairAfterFailure(current.span);
         this.endMessage(current.messageId, signal.aborted ? 'cancelled' : 'error');
+        this.saveTurn(current.agent, current.span, current.messageId, spokenText(current.span));
+        // 중지·오류여도 고쳐서 남은 기록은 저장한다. 안 그러면 다시 켰을 때 메모리와 DB가 어긋난다
       }
       for (const l of this.converseListeners) l(spokenThisTime.join('\n\n'));
       if (this.pending) {
@@ -421,6 +474,8 @@ export class AgentRunner {
   private system(level: SystemLevel, text: string): void {
     this.inputNotes.push({ level, text });
     const m = this.store.addSystem(level, text);
+    const e = this.store.entry(m.id);
+    if (e) this.repo.saveRoomMessage(e.message, e.position); // 시스템 안내(오류, Mode 변경 등)도 화면 기록이라 저장한다
     this.hub.broadcast<ChatSystemData>(MessageType.ChatSystem, { id: m.id, level, text });
   }
 

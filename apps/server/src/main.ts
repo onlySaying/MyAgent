@@ -52,7 +52,7 @@ async function bootstrap() {
   await app.listen(port, HOST);
   const who = Runtime.teammate ? `Teammate ${Runtime.teammate.name} @ ${Runtime.teammate.team}` : settings.agents.map((a) => a.name).join(', ');
   console.log(`MyAgent 서버 (${who}): http://${HOST}:${port}  (WebSocket: /ws)`);
-  console.log(`작업 폴더: ${AgentPaths.rootPath}`); // settings.json과 Skill(.myagent/skills)은 시작할 때 한 번만 읽는다. 고치면 서버를 다시 켠다
+  console.log(`작업 폴더: ${AgentPaths.rootPath}`); // settings.json과 Skill(.myagent/skills)은 시작할 때 한 번만 읽는다. 고치면 서버를 다시 켠다. 대화는 memory.db에서 되살린다
 }
 
 await bootstrap();

@@ -22,3 +22,6 @@ SampleMcp/notes.json
 AuthConfig.json
 .env
 .env.*
+
+# 대화 저장(SQLite). 개인 대화라 올리지 않는다. -wal, -shm은 WAL 모드가 만드는 보조 파일
+**/.myagent/memory.db*

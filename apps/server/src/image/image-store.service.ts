@@ -1,6 +1,7 @@
 import { Controller, Get, Injectable, NotFoundException, Param, Res } from '@nestjs/common';
 import type { ImageInput, ImageRef } from '@myagent/protocol';
 import { randomUUID } from 'node:crypto';
+import { MemoryRepository } from '../memory/memory-repository.service.js';
 
 // 대화에 첨부된 이미지를 서버 메모리에 보관합니다. (교재 17장의 확장)
 //
@@ -16,6 +17,9 @@ export const MAX_IMAGES = 4; //                    메시지 하나에 붙일 �
 @Injectable()
 export class ImageStore {
   private readonly images = new Map<string, { mediaType: string; data: Buffer }>();
+  // 메모리 캐시. 원본은 memory.db의 images 표에도 저장해서 서버를 다시 켜도 말풍선의 그림이 깨지지 않는다
+
+  constructor(private readonly repo: MemoryRepository) {}
 
   validate(images: unknown): ImageInput[] | string {
     // 클라이언트가 보낸 이미지를 검사합니다. 문제가 있으면 이유를 돌려줍니다(서버 권위: 화면의 검사를 믿지 않는다).
@@ -33,17 +37,30 @@ export class ImageStore {
   save(images: ImageInput[]): ImageRef[] {
     return images.map((img) => {
       const id = randomUUID();
-      this.images.set(id, { mediaType: img.mediaType, data: Buffer.from(img.data, 'base64') });
+      const data = Buffer.from(img.data, 'base64');
+      this.images.set(id, { mediaType: img.mediaType, data });
+      this.repo.saveImage(id, img.mediaType, data);
       return { id, mediaType: img.mediaType };
     });
   }
 
   get(id: string) {
-    return this.images.get(id);
+    // 메모리에 없으면(서버를 다시 켠 뒤) DB에서 읽어 캐시한다
+    let img = this.images.get(id);
+    if (!img) {
+      img = this.repo.loadImage(id);
+      if (img) this.images.set(id, img);
+    }
+    return img;
+  }
+
+  base64(id: string): string | undefined {
+    // 대화 기록을 되살릴 때 Model에게 다시 보낼 Base64(Image Block)
+    return this.get(id)?.data.toString('base64');
   }
 
   clear(): void {
-    // /clear 때 화면 기록과 함께 비웁니다.
+    // /clear 때 메모리 캐시만 비웁니다. DB의 원본은 남긴다(지난 구간 기록이 가리키므로).
     this.images.clear();
   }
 }

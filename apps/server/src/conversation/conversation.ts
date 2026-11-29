@@ -13,7 +13,8 @@ import type { Block } from '../core/block.js';
 
 export interface UserInput {
   text: string;
-  images?: { mediaType: string; data: string }[];
+  images?: { id?: string; mediaType: string; data: string }[];
+  // id: 서버가 보관한 이미지(ImageStore). DB에는 Base64 대신 이 id만 저장하고 불러올 때 채운다
   // 교재 17장: 첨부 이미지(Base64). Provider가 회사의 Image Block으로 바꾼다
 }
 
@@ -36,7 +37,7 @@ export class AssistantSpan {
 }
 
 export class MessageSpan {
-  readonly id = randomUUID();
+  readonly id: string;
   // 화면(클라이언트)이 메시지를 구별하는 이름입니다. 교재에는 없고, 네트워크로 보내면서 생겼습니다.
 
   readonly assistantSpans: AssistantSpan[] = [];
@@ -47,7 +48,55 @@ export class MessageSpan {
   systemNote?: string;
   // 이 사용자 메시지 바로 뒤에 넣을 system 안내입니다(Mode가 바뀌었을 때 한 번). 한 번 정하면 고치지 않습니다.
 
-  constructor(readonly userInput: UserInput) {}
+  constructor(
+    readonly userInput: UserInput,
+    id: string = randomUUID(), // DB에서 되살릴 때는 저장해 둔 id를 쓴다
+  ) {
+    this.id = id;
+  }
+}
+
+// ── DB 저장용 모양 (memory.db의 agent_spans.body) ──
+// 클래스는 JSON으로 그대로 저장할 수 없어서(메서드·readonly는 사라짐) 평범한 객체로 바꿨다가 되살립니다.
+
+export interface StoredSpan {
+  id: string;
+  userInput: { text: string; images?: { id: string; mediaType: string }[] };
+  assistantSpans: { blocks: Block[]; toolExecutions: ToolExecution[]; prefixKey?: string }[];
+  mode: PermissionModeName;
+  systemNote?: string;
+}
+
+export function toStored(span: MessageSpan): StoredSpan {
+  return {
+    id: span.id,
+    userInput: {
+      text: span.userInput.text,
+      // 이미지 Base64는 images 표에 따로 있으므로 id만 남긴다(같은 그림을 두 번 저장하지 않게)
+      ...(span.userInput.images?.length
+        ? { images: span.userInput.images.filter((i) => i.id).map((i) => ({ id: i.id!, mediaType: i.mediaType })) }
+        : {}),
+    },
+    assistantSpans: span.assistantSpans.map((a) => ({ blocks: [...a.assistantBlocks], toolExecutions: a.toolExecutions, prefixKey: a.prefixKey })),
+    mode: span.mode,
+    systemNote: span.systemNote,
+  };
+}
+
+export function fromStored(s: StoredSpan, imageData: (id: string) => string | undefined): MessageSpan {
+  const images = s.userInput.images
+    ?.map((i) => ({ id: i.id, mediaType: i.mediaType, data: imageData(i.id) }))
+    .filter((i): i is { id: string; mediaType: string; data: string } => i.data !== undefined);
+  const span = new MessageSpan({ text: s.userInput.text, ...(images?.length ? { images } : {}) }, s.id);
+  for (const a of s.assistantSpans) {
+    const as = new AssistantSpan(a.blocks);
+    as.toolExecutions.push(...a.toolExecutions);
+    as.prefixKey = a.prefixKey;
+    span.assistantSpans.push(as);
+  }
+  span.mode = s.mode;
+  span.systemNote = s.systemNote;
+  return span;
 }
 
 const COMPACT_PREFACE =
@@ -60,6 +109,12 @@ export class Conversation {
 
   get isEmpty(): boolean {
     return this.messageSpans.length === 0;
+  }
+
+  restore(spans: MessageSpan[]): void {
+    // 서버가 켜질 때 DB에 저장해 둔 기록으로 되살립니다.
+    this.messageSpans.length = 0;
+    this.messageSpans.push(...spans);
   }
 
   clear(): void {

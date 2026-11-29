@@ -14,7 +14,7 @@ import type { AgentHub } from '../agent/agent-hub.service.js';
 export interface CommandContext {
   agents: AgentHub; //                                   노이·시안 (대화 기록, Model 설정)
   notify: (level: SystemLevel, text: string) => void; // 대화방에 안내를 남긴다(info는 알림, error는 오류)
-  resetRoom: () => void; //                              화면 기록과 방의 대화를 비우고 모든 기기에 새 화면을 보낸다
+  resetRoom: (reason: 'clear' | 'compact') => void; //                              화면 기록과 방의 대화를 비우고 모든 기기에 새 화면을 보낸다
   signal: AbortSignal; //                                중지 버튼
 }
 

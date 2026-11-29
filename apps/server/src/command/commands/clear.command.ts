@@ -13,7 +13,7 @@ export class ClearCommand implements AgentCommand {
 
   async run(_args: string[], ctx: CommandContext): Promise<void> {
     for (const a of ctx.agents.all()) a.session.conversation.clear();
-    ctx.resetRoom();
+    ctx.resetRoom('clear');
     ctx.notify('info', '대화를 비웠습니다. 노이와 시안은 이전 대화를 기억하지 못합니다.');
   }
 }

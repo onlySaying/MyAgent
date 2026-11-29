@@ -50,7 +50,7 @@ export class CompactCommand implements AgentCommand {
       results.push(`${agent.profile.name} ${summary.length.toLocaleString()}자`);
     }
 
-    ctx.resetRoom(); // 화면을 비우고, 요약으로 이어 간다고 알린다
+    ctx.resetRoom('compact'); // 화면을 비우고, 요약으로 이어 간다고 알린다
     ctx.notify('info', `이전 대화를 요약했습니다(${results.join(', ')}). 요약을 바탕으로 이어서 대화합니다.`);
   }
 

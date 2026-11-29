@@ -21,6 +21,18 @@ export class ChatStore {
   private readonly speakers = new Map<string, string>();
   // 말풍선 id → 화자. open으로 먼저 정해 두고, 첫 내용이 올 때 그 화자로 말풍선을 만든다.
 
+  restore(messages: HistoryMessage[]): void {
+    // 서버가 켜질 때 DB(memory.db)의 지금 구간 말풍선으로 되살립니다. 새로 연결한 기기는 이걸 chat.history로 받습니다.
+    this.messages.length = 0;
+    this.messages.push(...messages);
+  }
+
+  entry(id: string): { message: HistoryMessage; position: number } | undefined {
+    // 저장할 때 씁니다. position은 화면 기록 안의 순서(DB의 seq)
+    const position = this.messages.findIndex((m) => m.id === id);
+    return position < 0 ? undefined : { message: this.messages[position], position };
+  }
+
   clear(): void {
     // 화면 기록을 비웁니다(/clear, /compact).
     this.messages.length = 0;

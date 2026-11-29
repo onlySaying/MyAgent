@@ -33,6 +33,8 @@ import { AgentTeam } from './team/agent-team.service.js';
 import { TeamLink } from './team/team-link.service.js';
 import { RemoteTaskStore } from './remote/remote-task-store.service.js';
 import { RiskAssessor } from './decision/risk-assessor.service.js';
+import { MemoryDb } from './memory/memory-db.service.js';
+import { MemoryRepository } from './memory/memory-repository.service.js';
 import { AgentMcpController } from './remote/agent-mcp.controller.js';
 import { SkillRegistry } from './skill/skill-registry.service.js';
 import { MentionProvider } from './mention/mention-provider.service.js';
@@ -98,6 +100,9 @@ class HealthController {
     { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand] },
     // "모든 Command" 목록입니다. 새 Command는 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다(Tool과 같은 방식).
     CommandRegistry,
+
+    MemoryDb, //                                           ── Memory Module ── (대화 저장: memory.db, 설계 docs/design/memory-db.md)
+    MemoryRepository, //  SQL은 이 계층에만
 
     RemoteTaskStore, //                                    ── Remote Module ── (교재 19장: MyAgent를 MCP Server로. /mcp는 AgentMcpController)
 
