@@ -1,50 +1,96 @@
-﻿using Anthropic;
-using Anthropic.Models.Messages;
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
+using MyAgent.Backend.Agent;
 using MyAgent.Backend.Auth;
+using MyAgent.Backend.Chat;
+using MyAgent.Backend.Conversation;
+using MyAgent.Backend.Provider;
+using MyAgent.Backend.Provider.Claude;
 
 ServiceCollection Services = new ServiceCollection();
 Services.AddSingleton<AuthConfig>();
+Services.AddSingleton<AgentSession>();
+Services.AddSingleton<IModelProvider, ClaudeProvider>();
+	// IModelProvider라는 약속은 ClaudeProvider가 지킨다고 등록한다
 
 ServiceProvider Provider = Services.BuildServiceProvider();
 AuthConfig Auth = Provider.GetRequiredService<AuthConfig>();
+AgentSession AgentSession = Provider.GetRequiredService<AgentSession>();
+IModelProvider ModelApi = Provider.GetRequiredService<IModelProvider>();
+	// Model을 부르는 쪽입니다. 지금은 Claude 하나뿐입니다.
 
 Auth.Load();
 
-const string ClaudeKeyName = "claude_api_key";
-	// 키 파일에서 Claude의 키가 든 칸의 이름입니다.
-
-// 교재와 다른 부분: API Key를 입력받지 않는다.
-// 나만 쓰는 프로그램이라 `ant auth login`으로 로그인한 정보를 쓰고,
-// AuthConfig.json에 API Key가 있을 때만 그 키를 쓴다.
-bool UseApiKey = Auth.HasKey(ClaudeKeyName) && Auth.GetKey(ClaudeKeyName)!.StartsWith("sk-ant-api");
-Console.WriteLine(UseApiKey ? "[인증] AuthConfig.json의 API Key" : "[인증] ant 로그인");
-
-AnthropicClient Client = UseApiKey
-	? new AnthropicClient { ApiKey = Auth.GetKey(ClaudeKeyName)! }
-		// 저장된 API Key로 클라이언트를 만든다
-	: new AnthropicClient();
-		// 교재와 다른 부분: 키가 없으면 인자 없이 만든다.
-		// SDK가 `ant auth login`으로 저장된 로그인 정보를 찾아서 쓴다.
-	// 3장부터는 ClaudeProvider가 만들어 들고 있습니다.
-
-MessageCreateParams Parameters = new MessageCreateParams
+if (ModelApi.CheckReady() is { } NotReady)
 {
-	// 요청을 만든다: Model, 최대 출력 길이, 보낼 메시지
+	Console.WriteLine(NotReady);
+	return;
+}
 
-	Model = "claude-opus-5-5",
-	MaxTokens = 1024,
-	Messages = [new UserMessageParam { Content = "안녕하세요! 간단히 자기소개 해주세요." }]
-		// SDK 13.x: Role을 지정하는 대신 역할별 타입(UserMessageParam)을 쓴다
-};
+Console.WriteLine(ModelApi is ClaudeProvider { UsesApiKey: true } ? "[인증] API Key" : "[인증] ant 로그인");
+Console.WriteLine("대화를 시작합니다. 끝내려면 exit를 입력하세요.");
 
-Message Response = await Client.Messages.Create(Parameters);
-	// 요청을 보내고 응답을 기다린다
-
-foreach (ContentBlock Block in Response.Content)
+while (true)
 {
-	// 응답에서 Text Block만 꺼내 출력한다
+	// 대화 루프
 
-	if (Block.TryPickText(out TextBlock? Text))
-		Console.WriteLine(Text.Text);
+	Console.Write("\n> ");
+		// 사용자 입력 대기
+	string? Input = Console.ReadLine();
+
+	if (Input is null)
+		break;
+		// 입력이 끝났으면(Ctrl+Z, 파이프 종료) 루프를 끝낸다
+
+	if (string.IsNullOrWhiteSpace(Input))
+		continue;
+
+	if (Input.Equals("exit", StringComparison.OrdinalIgnoreCase))
+		break;
+
+	MessageSpan CurrentMessageSpan = AgentSession.Conversation.AddMessageSpan(Input);
+		// 대화 히스토리에 사용자 입력 추가
+
+	ModelRequest Request = new()
+	{
+		// Model 호출 하나의 재료
+
+		Model = "claude-opus-5-5",
+		MaxTokens = 16000,
+			// 교재는 1024. 생각(Thinking)도 이 한도 안에서 쓰므로 넉넉히 잡았다
+		Messages = AgentSession.Conversation.Spans
+	};
+
+	ModelTurn Turn = new();
+		// Model을 부르고 글 조각을 출력합니다. 끝나면 결과가 Turn에 담깁니다.
+
+	bool InThinking = false;
+	await foreach (ChatEvent Evt in ModelApi.StreamAsync(Request, Turn))
+	{
+		switch (Evt)
+		{
+			case ChatEvent.Thinking Think:
+				if (!InThinking) { Console.ForegroundColor = ConsoleColor.DarkGray; Console.Write("[생각] "); InThinking = true; }
+				Console.Write(Think.Content);
+				break;
+
+			case ChatEvent.Assistant Reply:
+				if (InThinking) { Console.ResetColor(); Console.WriteLine("\n"); InThinking = false; }
+				Console.Write(Reply.Content);
+				break;
+		}
+	}
+	Console.ResetColor();
+
+	switch (Turn.Result)
+	{
+		// 완료된 응답을 대화 히스토리에 저장
+
+		case ModelTurnResult.EndSpan { CompletedSpan: { } AssistantSpan }:
+		{
+			CurrentMessageSpan.AssistantSpans.Add(AssistantSpan);
+			break;
+		}
+	}
+
+	Console.WriteLine();
 }

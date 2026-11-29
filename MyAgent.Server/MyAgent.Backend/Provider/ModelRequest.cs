@@ -1,0 +1,18 @@
+using MyAgent.Backend.Conversation;
+
+namespace MyAgent.Backend.Provider;
+
+public sealed record ModelRequest
+{
+	// Model 호출 하나에 필요한 재료입니다.
+	// 어느 회사의 요청 모양으로 바꿀지는 Provider가 정합니다.
+
+	public required string Model { get; init; }
+		// Model ID입니다(예: "claude-opus-5-5").
+
+	public required int MaxTokens { get; init; }
+		// 이번 답에 쓸 수 있는 최대 Token 수입니다.
+
+	public required IReadOnlyList<MessageSpan> Messages { get; init; }
+		// 지금까지의 대화 기록입니다.
+}
