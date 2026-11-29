@@ -52,6 +52,11 @@ if (ModelApi.CheckReady() is { } NotReady)
 Console.WriteLine(ModelApi is ClaudeProvider { UsesApiKey: true } ? "[인증] API Key" : "[인증] ant 로그인");
 Console.WriteLine("대화를 시작합니다. 끝내려면 exit를 입력하세요.");
 
+ChatEvent.Usage? LastUsage = null;
+	// 교재보다 앞서 넣은 측정용 변수들입니다. 보조 Model(Haiku)의 웹 검색·요약 호출은 여기 잡히지 않습니다.
+double SessionCost = 0;
+int CallCount = 0;
+
 while (true)
 {
 	// 대화 루프
@@ -97,9 +102,26 @@ while (true)
 					if (InThinking) { Console.ResetColor(); Console.WriteLine("\n"); InThinking = false; }
 					Console.Write(Reply.Content);
 					break;
+
+				case ChatEvent.Usage Use:
+					LastUsage = Use;
+					break;
 			}
 		}
 		Console.ResetColor();
+
+		if (LastUsage is { } U)
+		{
+			// 교재보다 앞서: 호출 한 번의 Token과 예상 요금을 찍는다(Opus 5.5 가격 기준, 2026년 11월).
+			// 입력 $4, 캐시 읽기 $0.20, 캐시 쓰기 $5, 출력 $20 (모두 100만 Token당)
+			double Cost = (U.InputTokens * 4.0 + U.CacheReadTokens * 0.20 + U.CacheWriteTokens * 5.0 + U.OutputTokens * 20.0) / 1_000_000;
+			SessionCost += Cost;
+			CallCount++;
+			Console.ForegroundColor = ConsoleColor.DarkYellow;
+			Console.WriteLine($"\n  [Token #{CallCount}] 입력 {U.InputTokens:N0} · 캐시읽기 {U.CacheReadTokens:N0} · 캐시쓰기 {U.CacheWriteTokens:N0} · 출력 {U.OutputTokens:N0}  ≈ ${Cost:F4}  (누적 ${SessionCost:F4})");
+			Console.ResetColor();
+			LastUsage = null;
+		}
 
 		switch (Turn.Result)
 		{

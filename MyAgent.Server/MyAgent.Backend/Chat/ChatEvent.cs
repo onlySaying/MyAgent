@@ -17,6 +17,9 @@ public abstract record ChatEvent
 	public sealed record ToolEnd(string ToolUseId, string Name, string Result) : ChatEvent;
 		// Tool 실행 결과입니다.
 
+	public sealed record Usage(long InputTokens, long CacheReadTokens, long CacheWriteTokens, long OutputTokens) : ChatEvent;
+		// Model 호출 한 번의 Token 사용량입니다. 교재보다 앞서 측정용으로 넣었습니다(교재는 16장).
+
 	public sealed record Done : ChatEvent;
 		// Stream 종료입니다.
 }

@@ -84,20 +84,35 @@ public sealed class ClaudeStreamReader
 	private ChatEvent? ProcessMessageStart(RawMessageStartEvent StartMsgEvt)
 	{
 		// 메시지 시작 이벤트를 처리합니다.
-		// 지금은 저장할 정보가 없습니다(16장에서 Input Token 수를 기록합니다).
+		// 교재보다 앞서: 입력 Token 수(캐시 포함)를 기록해 둡니다(교재는 16장).
+
+		Anthropic.Models.Messages.Usage StartUsage = StartMsgEvt.Message.Usage;
+		InputTokens = StartUsage.InputTokens;
+		CacheReadTokens = StartUsage.CacheReadInputTokens ?? 0;
+		CacheWriteTokens = StartUsage.CacheCreationInputTokens ?? 0;
 
 		return null;
 	}
 
+	private long InputTokens;
+		// 캐시를 거치지 않은 입력 Token 수입니다.
+
+	private long CacheReadTokens;
+		// 캐시에서 읽은 입력 Token 수입니다(싸다).
+
+	private long CacheWriteTokens;
+		// 이번에 캐시에 새로 저장한 입력 Token 수입니다(조금 비싸다).
+
 	private ChatEvent? ProcessMessageDelta(RawMessageDeltaEvent MsgDelta)
 	{
 		// 메시지 Delta 이벤트를 처리합니다.
-		// 종료 사유를 캡처합니다.
+		// 종료 사유를 캡처하고, 마지막 Token 사용량을 화면에 알립니다.
 
 		if (MsgDelta.Delta.StopReason is { } Reason)
 			FinalStopReason = Reason;
 
-		return null;
+		return new ChatEvent.Usage(InputTokens, CacheReadTokens, CacheWriteTokens, MsgDelta.Usage.OutputTokens);
+			// 출력 Token 수는 메시지 Delta에 최종값으로 옵니다(생각 Token 포함).
 	}
 
 	private ChatEvent? ProcessBlockStart(RawContentBlockStartEvent StartEvt)
