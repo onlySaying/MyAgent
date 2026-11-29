@@ -6,6 +6,8 @@ import {
   type ClientEnvelope,
   type EffortName,
   type ErrorData,
+  type PermissionDecideData,
+  type PermissionDecision,
   type SettingsState,
   type WelcomeData,
 } from '@myagent/protocol';
@@ -99,6 +101,14 @@ export class MessageRouter {
       case MessageType.ChatCancel:
         this.runner.cancel();
         return;
+
+      case MessageType.PermissionDecide: {
+        const { toolUseId, decision } = data as Partial<PermissionDecideData>;
+        if (typeof toolUseId !== 'string' || !['allow', 'alwaysAllow', 'deny'].includes(decision as string))
+          return fail('Expected { toolUseId, decision: allow | alwaysAllow | deny }.');
+        this.runner.decide(toolUseId, decision as PermissionDecision);
+        return;
+      }
 
       default:
         return fail(`Unknown message type: ${msg.type}`);

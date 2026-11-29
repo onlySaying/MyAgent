@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import type { PermissionDecision } from '@myagent/protocol';
 import type { ChatEvent } from '../chat/chat-event.js';
+import { PermissionSystem } from '../security/permission-system.service.js';
+import { ToolRegistry } from '../tool/tool-registry.service.js';
 import type { MessageSpan } from '../conversation/conversation.js';
 import { PromptBuilder } from '../prompt/prompt-builder.service.js';
 import { ModelTurn } from '../provider/model-provider.js';
@@ -24,6 +27,8 @@ export class AgenticLoop {
     private readonly prompt: PromptBuilder,
     private readonly providers: ProviderRegistry,
     private readonly executor: ToolExecutor,
+    private readonly permissions: PermissionSystem,
+    private readonly tools: ToolRegistry,
   ) {}
 
   async *run(span: MessageSpan, signal?: AbortSignal): AsyncGenerator<LoopEvent> {
@@ -48,11 +53,56 @@ export class AgenticLoop {
       }
 
       if (result.kind === 'executeTools') {
-        for (const call of result.toolCalls) yield* this.executor.execute(call, result.span, this.session, signal);
+        for (const call of result.toolCalls) {
+          // ── Permission 확인 (교재 10.1절) ──
+          if (this.permissions.check(call.name) === 'ask') {
+            let resolve!: (d: PermissionDecision) => void;
+            const promise = new Promise<PermissionDecision>((r) => (resolve = r));
+            // 나중에 채우는 약속: resolve를 바깥(AgentRunner)에 건네고, 누가 resolve(답)를 부르면 promise가 풀린다.
+            // C#의 TaskCompletionSource, 최신 JS의 Promise.withResolvers()와 같다.
+            yield {
+              kind: 'permissionRequest', toolUseId: call.id, name: call.name, input: call.inputJson,
+              toolKind: this.tools.kindOf(call.name) ?? 'other', decide: resolve,
+            };
+
+            const decision = await waitOrAbort(promise, signal);
+            // 화면에서 답할 때까지 여기서 멈춥니다. 중지 버튼(signal)을 누르면 기다림을 끝내고 빠져나갑니다.
+
+            if (decision === 'deny') {
+              // 거부: 실행하지 않고, 거부했다는 결과를 Model에 돌려줍니다.
+              // "다른 방법으로 같은 일을 하지 말고 물어보라"고 적어서, Model이 우회하지 않게 합니다.
+              result.span.toolExecutions.push({
+                toolUseId: call.id, name: call.name, isError: true,
+                output:
+                  `The user denied execution of tool '${call.name}'. ` +
+                  'Do not retry it or try to reach the same result another way. Stop and ask the user how they want to proceed.',
+              });
+              yield { kind: 'toolDenied', toolUseId: call.id, name: call.name };
+              continue;
+            }
+            if (decision === 'alwaysAllow') this.permissions.allow(call.name);
+          }
+
+          yield* this.executor.execute(call, result.span, this.session, signal);
+        }
       }
       // continue(pause_turn)는 아무것도 실행하지 않고 다시 부릅니다.
     }
 
     yield { kind: 'turnEnd', stopReason: 'max_iterations' };
   }
+}
+
+function waitOrAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  // 약속(promise)과 중지 신호 중 먼저 오는 쪽을 따릅니다. (교재의 Tcs.Task.WaitAsync(Ct))
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new Error('aborted'));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error('aborted'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (v) => (signal.removeEventListener('abort', onAbort), resolve(v)),
+      (e) => (signal.removeEventListener('abort', onAbort), reject(e)),
+    );
+  });
 }

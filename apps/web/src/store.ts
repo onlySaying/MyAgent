@@ -12,6 +12,9 @@ import {
   type ErrorData,
   type HistoryBlock,
   type HistoryMessage,
+  type PermissionDecision,
+  type PermissionRequestData,
+  type PermissionResolvedData,
   type ServerEnvelope,
   type SettingsState,
   type WelcomeData,
@@ -37,9 +40,11 @@ interface AppState {
   busy: boolean
   queued: number
   lastError?: string
+  pendingPermission?: PermissionRequestData // 답을 기다리는 Permission 질문 (교재 10장)
 
   sendChat: (text: string) => void
   cancel: () => void
+  decide: (decision: PermissionDecision) => void
   selectModel: (modelId: string) => void
   setThinking: (enabled: boolean) => void
   setEffort: (effort: EffortName) => void
@@ -86,7 +91,24 @@ export const useApp = create<AppState>((set, get) => {
 
       case MessageType.ChatHistory: {
         const d = msg.data as ChatHistoryData
-        set({ messages: d.messages, busy: d.busy, queued: d.queued })
+        set({ messages: d.messages, busy: d.busy, queued: d.queued, pendingPermission: d.pendingPermission })
+        break
+      }
+
+      case MessageType.PermissionRequest: {
+        const d = msg.data as PermissionRequestData
+        set({ pendingPermission: d })
+        updateAssistant(d.messageId, (a) => ({
+          ...a,
+          blocks: [...closeThinking(a.blocks), { type: 'tool', id: d.toolUseId, name: d.name, input: d.input, approval: 'waiting' }],
+        }))
+        break
+      }
+
+      case MessageType.PermissionResolved: {
+        // 이 기기든 다른 기기든 누군가 답했다. 대화상자를 닫는다.
+        const d = msg.data as PermissionResolvedData
+        if (get().pendingPermission?.toolUseId === d.toolUseId) set({ pendingPermission: undefined })
         break
       }
 
@@ -130,14 +152,19 @@ export const useApp = create<AppState>((set, get) => {
 
       case MessageType.ChatTool: {
         const d = msg.data as ChatToolData
-        updateAssistant(d.messageId, (a) =>
-          d.phase === 'start'
-            ? { ...a, blocks: [...closeThinking(a.blocks), { type: 'tool', id: d.toolUseId, name: d.name, input: d.input ?? '' }] }
-            : {
-                ...a,
-                blocks: a.blocks.map((b) => (b.type === 'tool' && b.id === d.toolUseId ? { ...b, result: d.result, isError: d.isError } : b)),
-              },
-        )
+        updateAssistant(d.messageId, (a) => {
+          const exists = a.blocks.some((b) => b.type === 'tool' && b.id === d.toolUseId)
+          const patch = (change: Partial<Extract<HistoryBlock, { type: 'tool' }>>) => ({
+            ...a,
+            blocks: a.blocks.map((b) => (b.type === 'tool' && b.id === d.toolUseId ? { ...b, ...change } : b)),
+          })
+          if (d.phase === 'start')
+            return exists
+              ? patch({ approval: undefined }) // Approval 대기였던 블록이 허락을 받아 실행을 시작함
+              : { ...a, blocks: [...closeThinking(a.blocks), { type: 'tool', id: d.toolUseId, name: d.name, input: d.input ?? '' }] }
+          if (d.phase === 'denied') return patch({ approval: 'denied' })
+          return patch({ result: d.result, isError: d.isError })
+        })
         break
       }
 
@@ -169,6 +196,10 @@ export const useApp = create<AppState>((set, get) => {
     queued: 0,
     sendChat: (text) => client?.send(MessageType.ChatSend, { text }),
     cancel: () => client?.send(MessageType.ChatCancel),
+    decide: (decision) => {
+      const p = get().pendingPermission
+      if (p) client?.send(MessageType.PermissionDecide, { toolUseId: p.toolUseId, decision })
+    },
     selectModel: (modelId) => client?.send(MessageType.SettingsSelectModel, { modelId }),
     setThinking: (enabled) => client?.send(MessageType.SettingsSetThinking, { enabled }),
     setEffort: (effort) => client?.send(MessageType.SettingsSetEffort, { effort }),

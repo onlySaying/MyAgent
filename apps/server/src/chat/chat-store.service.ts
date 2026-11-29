@@ -55,7 +55,24 @@ export class ChatStore {
 
   toolStart(messageId: string, id: string, name: string, input: string): void {
     this.closeThinking();
-    this.assistant(messageId).blocks.push({ type: 'tool', id, name, input });
+    const existing = this.tool(messageId, id);
+    if (existing) delete existing.approval; // Approval 대기였던 블록이면 대기 표시만 지우고 그대로 쓴다
+    else this.assistant(messageId).blocks.push({ type: 'tool', id, name, input });
+  }
+
+  toolAwaitingApproval(messageId: string, id: string, name: string, input: string): void {
+    // 교재 10.1절: 허락을 기다리는 동안 Tool 블록을 'Approval 대기'로 그린다.
+    this.closeThinking();
+    this.assistant(messageId).blocks.push({ type: 'tool', id, name, input, approval: 'waiting' });
+  }
+
+  toolDenied(messageId: string, id: string): void {
+    const block = this.tool(messageId, id);
+    if (block) block.approval = 'denied';
+  }
+
+  private tool(messageId: string, id: string): Extract<HistoryBlock, { type: 'tool' }> | undefined {
+    return this.assistant(messageId).blocks.find((b): b is Extract<HistoryBlock, { type: 'tool' }> => b.type === 'tool' && b.id === id);
   }
 
   toolEnd(messageId: string, id: string, result: string, isError: boolean): string {

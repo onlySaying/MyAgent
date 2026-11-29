@@ -44,6 +44,11 @@ export const MessageType = {
   ChatUsage: 'chat.usage', //           S→C  Model 호출 한 번의 Token 사용량
   ChatTurnEnd: 'chat.turnEnd', //       S→C  사용자 메시지 하나에 대한 응답이 끝남
   ChatStatus: 'chat.status', //         S→C  { busy } 응답 생성 중인지
+
+  // Permission (교재 10장)
+  PermissionRequest: 'permission.request', //   S→C  이 Tool을 실행해도 되는지 물음 (모든 기기에)
+  PermissionDecide: 'permission.decide', //     C→S  { toolUseId, decision }
+  PermissionResolved: 'permission.resolved', // S→C  누군가 답했음. 다른 기기는 대화상자를 닫는다
 } as const;
 
 export type MessageTypeName = (typeof MessageType)[keyof typeof MessageType];
@@ -110,7 +115,15 @@ export interface ChatSendData { text: string }
 export type HistoryBlock =
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string; durationMs?: number } // durationMs가 없으면 아직 생각 중
-  | { type: 'tool'; id: string; name: string; input: string; result?: string; isError?: boolean };
+  | {
+      type: 'tool';
+      id: string;
+      name: string;
+      input: string;
+      result?: string;
+      isError?: boolean;
+      approval?: 'waiting' | 'denied'; // 교재 10장: Approval 대기 중이거나 사용자가 거부함
+    };
 
 export interface UsageLine {
   model: string;
@@ -128,7 +141,28 @@ export type HistoryMessage =
   | { role: 'assistant'; id: string; blocks: HistoryBlock[]; usage: UsageLine[]; stopReason?: string }
   | { role: 'system'; id: string; level: SystemLevel; text: string };
 
-export interface ChatHistoryData { messages: HistoryMessage[]; busy: boolean; queued: number }
+export interface ChatHistoryData {
+  messages: HistoryMessage[];
+  busy: boolean;
+  queued: number;
+  pendingPermission?: PermissionRequestData; // 답을 기다리는 질문. 새로 고치거나 새로 연결한 기기도 대화상자를 띄운다
+}
+
+// ── Permission (교재 10장) ──
+
+export type ToolKindName = 'read' | 'edit' | 'other';
+export type PermissionDecision = 'allow' | 'alwaysAllow' | 'deny';
+
+export interface PermissionRequestData {
+  messageId: string;
+  toolUseId: string;
+  name: string;
+  input: string;
+  kind: ToolKindName;
+}
+
+export interface PermissionDecideData { toolUseId: string; decision: PermissionDecision }
+export interface PermissionResolvedData { toolUseId: string; decision: PermissionDecision }
 
 export interface ChatUserMessageData { id: string; text: string }
 
@@ -142,7 +176,7 @@ export interface ChatDeltaData {
 
 export interface ChatToolData {
   messageId: string;
-  phase: 'start' | 'end';
+  phase: 'start' | 'end' | 'denied'; // denied: 사용자가 실행을 거부함 (교재 10장)
   toolUseId: string;
   name: string;
   input?: string; // start

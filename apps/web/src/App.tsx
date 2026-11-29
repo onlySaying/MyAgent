@@ -3,6 +3,7 @@ import { ChatInput } from './components/input/ChatInput'
 import { AgentTabBar } from './components/layout/AgentTabBar'
 import { Header } from './components/layout/Header'
 import { ChatMessages } from './components/messages/ChatMessages'
+import { PermissionPrompt } from './components/permission/PermissionPrompt'
 import { SettingsPanel } from './components/settings/SettingsPanel'
 import { useApp } from './store'
 
@@ -30,6 +31,7 @@ export default function App() {
       )}
 
       <ChatMessages />
+      <PermissionPrompt />
       <ChatInput />
 
       {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}

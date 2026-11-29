@@ -10,6 +10,9 @@ import {
   type ChatTurnEndData,
   type ChatUsageData,
   type ChatUserMessageData,
+  type PermissionDecision,
+  type PermissionRequestData,
+  type PermissionResolvedData,
   type SystemLevel,
 } from '@myagent/protocol';
 import { ChatStore } from '../chat/chat-store.service.js';
@@ -44,6 +47,8 @@ export class AgentRunner {
   private readonly queue: QueuedMessage[] = [];
   private running = false;
   private abort?: AbortController;
+  private pending?: { data: PermissionRequestData; decide: (d: PermissionDecision) => void };
+  // 답을 기다리는 Permission 질문입니다. 화면이 아니라 서버에 두므로 페이지를 새로 고쳐도 사라지지 않습니다.
 
   constructor(
     private readonly session: AgentSession,
@@ -73,7 +78,25 @@ export class AgentRunner {
   }
 
   history(): ChatHistoryData {
-    return { messages: this.store.snapshot(), busy: this.running, queued: this.queue.length };
+    return {
+      messages: this.store.snapshot(),
+      busy: this.running,
+      queued: this.queue.length,
+      pendingPermission: this.pending?.data,
+    };
+  }
+
+  decide(toolUseId: string, decision: PermissionDecision): void {
+    // 사용자의 답을 기다리는 Agentic Loop에 전달합니다. (교재 10.1절 AgentRunner.Decide)
+    // 어느 질문에 대한 답인지 toolUseId로 확인합니다. 다른 기기에서 이미 답했거나 다음 질문으로 넘어갔으면,
+    // 보지 못한 요청을 승인하지 않도록 무시합니다.
+    // C#은 두 탭이 동시에 누를 때를 대비해 Interlocked.CompareExchange가 필요하지만,
+    // Node.js는 한 번에 한 메시지만 처리하므로 "먼저 비운 쪽만 받는다"가 이 if 하나로 됩니다.
+    const p = this.pending;
+    if (!p || p.data.toolUseId !== toolUseId) return;
+    this.pending = undefined;
+    p.decide(decision);
+    this.hub.broadcast<PermissionResolvedData>(MessageType.PermissionResolved, { toolUseId, decision });
   }
 
   private async drain(): Promise<void> {
@@ -125,6 +148,18 @@ export class AgentRunner {
             this.store.toolStart(messageId, evt.toolUseId, evt.name, evt.input);
             this.hub.broadcast<ChatToolData>(MessageType.ChatTool, { messageId, phase: 'start', toolUseId: evt.toolUseId, name: evt.name, input: evt.input });
             break;
+          case 'permissionRequest': {
+            // 답이 올 때까지 질문을 보관하고 모든 기기에 묻습니다. 가장 먼저 답한 기기의 결정을 따릅니다.
+            const data: PermissionRequestData = { messageId, toolUseId: evt.toolUseId, name: evt.name, input: evt.input, kind: evt.toolKind };
+            this.pending = { data, decide: evt.decide };
+            this.store.toolAwaitingApproval(messageId, evt.toolUseId, evt.name, evt.input);
+            this.hub.broadcast<PermissionRequestData>(MessageType.PermissionRequest, data);
+            break;
+          }
+          case 'toolDenied':
+            this.store.toolDenied(messageId, evt.toolUseId);
+            this.hub.broadcast<ChatToolData>(MessageType.ChatTool, { messageId, phase: 'denied', toolUseId: evt.toolUseId, name: evt.name });
+            break;
           case 'toolEnd': {
             const preview = this.store.toolEnd(messageId, evt.toolUseId, evt.result, evt.isError);
             this.hub.broadcast<ChatToolData>(MessageType.ChatTool, { messageId, phase: 'end', toolUseId: evt.toolUseId, name: evt.name, result: preview, isError: evt.isError });
@@ -162,6 +197,12 @@ export class AgentRunner {
         this.hub.broadcast<ChatTurnEndData>(MessageType.ChatTurnEnd, { messageId, stopReason: this.abort.signal.aborted ? 'cancelled' : 'error' });
       }
       this.abort = undefined;
+      if (this.pending) {
+        // 중지나 오류로 끝났는데 질문이 남아 있으면 치우고, 기기들의 대화상자를 닫게 합니다.
+        const toolUseId = this.pending.data.toolUseId;
+        this.pending = undefined;
+        this.hub.broadcast<PermissionResolvedData>(MessageType.PermissionResolved, { toolUseId, decision: 'deny' });
+      }
     }
   }
 

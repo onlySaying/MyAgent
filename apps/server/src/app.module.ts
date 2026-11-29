@@ -18,6 +18,7 @@ import { AGENT_TOOLS } from './tool/agent-tool.js';
 import { ToolExecutor } from './tool/tool-executor.service.js';
 import { ToolRegistry } from './tool/tool-registry.service.js';
 import { McpConnector } from './mcp/mcp-connector.service.js';
+import { PermissionSystem } from './security/permission-system.service.js';
 import { EditFileTool, ListFilesTool, ReadFileTool, WriteFileTool } from './tool/tools/file-tools.js';
 import { WebFetchTool } from './tool/tools/web-fetch.tool.js';
 import { WebSearchTool } from './tool/tools/web-search.tool.js';
@@ -72,6 +73,8 @@ class HealthController {
     ToolExecutor,
 
     McpConnector, //                                       ── MCP Module ── (설정 파일의 MCP Server에 백그라운드로 연결)
+
+    PermissionSystem, //                                   ── Security Module ── (교재 10장)
 
     ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──
     ChatStore,

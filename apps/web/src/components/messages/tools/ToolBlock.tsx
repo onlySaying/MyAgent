@@ -27,8 +27,12 @@ const RENDERERS: Record<string, ToolView> = {
 
 export function ToolBlock({ block }: { block: ToolBlockData }) {
   const view = RENDERERS[block.name] ?? DefaultToolView
-  const status = block.result === undefined ? '실행 중…' : block.isError ? '실패' : '완료'
-  const statusColor = block.result === undefined ? 'text-amber-300' : block.isError ? 'text-red-300' : 'text-white/40'
+  const status =
+    block.approval === 'waiting' ? 'Approval 대기' : block.approval === 'denied' ? '거부됨'
+    : block.result === undefined ? '실행 중…' : block.isError ? '실패' : '완료'
+  const statusColor =
+    block.approval === 'waiting' ? 'text-amber-300' : block.approval === 'denied' ? 'text-red-300'
+    : block.result === undefined ? 'text-amber-300' : block.isError ? 'text-red-300' : 'text-white/40'
 
   return (
     <details className="rounded-md border border-white/10 bg-white/5 px-3 py-1.5 text-sm">
