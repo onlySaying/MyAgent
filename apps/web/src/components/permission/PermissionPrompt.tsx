@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { PermissionRisk } from '@myagent/protocol'
 import { useAgent, useApp } from '../../store'
 import { agentStyle } from '../agent-style'
 import { CodeBlock } from '../messages/tools/CodeBlock'
@@ -49,6 +50,8 @@ export function PermissionPrompt() {
           <span className="ml-2 text-white/80">{permissionSummary(pending.name, pending.input)}</span>
         </div>
 
+        <RiskLine risk={pending.risk} />
+
         {pending.name === 'write_file' && typeof input.content === 'string' && <CodeBlock code={input.content} filePath={path} tone="add" />}
         {pending.name === 'edit_file' && (
           <>
@@ -72,6 +75,24 @@ export function PermissionPrompt() {
           </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+const RISK = [
+  { label: '낮음', style: 'border-emerald-500/40 text-emerald-300' },
+  { label: '보통', style: 'border-amber-500/40 text-amber-300' },
+  { label: '높음', style: 'border-red-500/50 text-red-300' },
+] as const
+
+function RiskLine({ risk }: { risk?: PermissionRisk }) {
+  // 위험도 판정(교재 20.4절). 참고용이다. 판정이 "낮음"이어도 자동으로 허용하지 않고, 판정이 없어도 대화상자는 그대로 쓴다.
+  if (!risk) return <div className="text-xs text-white/30">위험도 판정 중…</div>
+  const r = RISK[risk.level]
+  return (
+    <div className={`self-start rounded-md border px-2 py-1 text-xs ${r.style}`}>
+      위험도 {r.label} · 요청과 맞음 {Math.round(risk.matchesRequest * 100)}% · {risk.reason}
+      <span className="ml-1 text-white/30">({risk.assessor} 판정, 참고용)</span>
     </div>
   )
 }

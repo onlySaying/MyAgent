@@ -235,7 +235,13 @@ When status is approval_required, 'approval' shows the tool call waiting for a h
 
   private approval() {
     const p = this.runner.history().pendingPermission;
-    return p ? { tool_use_id: p.toolUseId, agent: p.agentId, tool: p.name, input: p.input } : undefined;
+    return p
+      ? {
+          tool_use_id: p.toolUseId, agent: p.agentId, tool: p.name, input: p.input,
+          ...(p.risk ? { risk: { level: ['low', 'medium', 'high'][p.risk.level], matches_request: p.risk.matchesRequest, reason: p.risk.reason } } : {}),
+          // 위험도 판정(교재 20.4절). 바깥 에이전트가 사람에게 물을 때 함께 보여 주라는 참고. 이것만 보고 승인하면 안 된다
+        }
+      : undefined;
   }
 
   private decide(toolUseId: string, decision: 'allow' | 'alwaysAllow' | 'deny') {

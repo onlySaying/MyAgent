@@ -61,6 +61,7 @@ export const MessageType = {
   PermissionRequest: 'permission.request', //   S→C  이 Tool을 실행해도 되는지 물음 (모든 기기에)
   PermissionDecide: 'permission.decide', //     C→S  { toolUseId, decision }
   PermissionResolved: 'permission.resolved', // S→C  누군가 답했음. 다른 기기는 대화상자를 닫는다
+  PermissionRisk: 'permission.risk', //         S→C  { toolUseId, risk } 위험도 판정(교재 20.4절). 질문보다 1~2초 늦게 온다
 
   // Agent Team (교재 18장). Teammate 프로세스는 Team Lead 서버에 클라이언트로 접속한다
   //   교재는 파일 Mailbox(3초마다 폴더 확인)로 주고받지만, 우리는 이 WebSocket 연결로 바로 주고받는다
@@ -253,7 +254,18 @@ export interface ChatHistoryData {
 export type ToolKindName = 'read' | 'edit' | 'other';
 export type PermissionDecision = 'allow' | 'alwaysAllow' | 'deny';
 
+export interface PermissionRisk {
+  // 위험도 판정(교재 20.4절). 참고로 보일 뿐이고, 허용·거부는 언제나 사람이 정한다
+  level: 0 | 1 | 2; //       0 낮음, 1 보통, 2 높음
+  matchesRequest: number; // 이 Tool 호출이 사용자의 요청에 맞을 확률(0~1)
+  reason: string; //         한 줄 이유(한국어)
+  assessor: string; //       판정한 Model
+}
+
+export interface PermissionRiskData { toolUseId: string; risk: PermissionRisk }
+
 export interface PermissionRequestData extends AgentRef { // agentId: 허락을 구하는 에이전트(보통 시안)
+  risk?: PermissionRisk; // 판정이 끝났으면 들어 있다(새로 연결한 기기용)
   messageId: string;
   toolUseId: string;
   name: string;
@@ -289,7 +301,7 @@ export interface ChatUsageData extends UsageLine, AgentRef {
 }
 
 export interface HelperUsageData extends UsageLine {
-  purpose: 'director'; // 무엇에 쓴 호출인지 (지금은 대화방 차례 감독)
+  purpose: 'director' | 'risk'; // 무엇에 쓴 호출인지 (대화방 차례 감독, 위험도 판정)
 }
 
 export interface ChatSystemData { id: string; level: SystemLevel; text: string }

@@ -48,6 +48,8 @@ const SettingsSchema = z.object({
   helperModel: z.string().optional(),
   // 보조 호출(웹 검색, 페이지 요약)에 쓸 Model ID. 적지 않으면 대화를 맡은 회사의 작은 Model
   mcpServers: z.record(z.string(), McpServerSchema).default({}),
+  riskCheck: z.boolean().default(true),
+  // Permission Prompt에 위험도 판정을 함께 보일지(교재 20.4절). 보조 Model(Haiku)을 한 번 더 부른다
   director: z
     .object({ style: z.enum(['lively', 'economy']).default('lively') }) // 대화방 스타일의 처음 값. /style 명령으로 바꿀 수 있다
     .prefault({}),

@@ -32,7 +32,14 @@ export function buildParams(request: ModelRequest) {
     // Tool을 부르지 못하게 할 때는 tool_choice: none. Tool 정의는 있어야 대화 기록의 tool_use·tool_result가 유효하다(13.5절)
     messages: toMessages(request.messages, request.prefixKey, request.instructions),
     thinking: toThinking(request.model, request.thinking),
-    output_config: request.effort ? { effort: toEffort(request.effort) } : undefined,
+    output_config:
+      request.effort || request.responseSchema
+        ? {
+            ...(request.effort ? { effort: toEffort(request.effort) } : {}),
+            ...(request.responseSchema ? { format: { type: 'json_schema' as const, schema: request.responseSchema } } : {}),
+          }
+        : undefined,
+    // Effort Level(6장)과 답의 JSON Schema(20장 판정)를 output_config 한 칸에 담는다
     ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {}),
   };
 }

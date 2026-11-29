@@ -17,6 +17,8 @@ export interface ModelRequest {
   tools: readonly ToolDefinition[];
   onUsage?: (u: { inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number }) => void;
   // complete()가 끝나면 Token 사용량을 알려 줍니다(보조 호출 측정용). stream()은 usage 이벤트로 따로 흘려보냅니다.
+  responseSchema?: Record<string, unknown>;
+  // 답을 이 JSON Schema 모양으로만 쓰게 합니다(Structured Outputs, 교재 20.4절의 판정). 비어 있으면 보통의 글
   noToolCalls?: boolean;
   // true면 Tool 정의는 그대로 보내되 이번 답에서는 Tool을 부르지 못하게 합니다(교재 13.5절 /compact).
   instructions?: string;

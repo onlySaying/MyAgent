@@ -13,6 +13,7 @@ import {
   type PermissionDecision,
   type PermissionRequestData,
   type PermissionResolvedData,
+  type PermissionRiskData,
   type SystemLevel,
 } from '@myagent/protocol';
 import { randomUUID } from 'node:crypto';
@@ -35,6 +36,7 @@ import { TokenTracker } from '../token/token-tracker.service.js';
 import { ImageStore } from '../image/image-store.service.js';
 import { Runtime } from '../core/runtime.js';
 import { RemoteTaskStore } from '../remote/remote-task-store.service.js';
+import { RiskAssessor } from '../decision/risk-assessor.service.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -83,6 +85,7 @@ export class AgentRunner {
     private readonly tracker: TokenTracker,
     private readonly imageStore: ImageStore,
     private readonly tasks: RemoteTaskStore,
+    private readonly risk: RiskAssessor,
   ) {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
@@ -362,6 +365,7 @@ export class AgentRunner {
         for (const m of [this.currentTaskId].filter(Boolean)) this.tasks.poke(m!); // 외부 작업을 기다리는 쪽에 "허락 필요"를 바로 알린다
         this.store.toolAwaitingApproval(messageId, evt.toolUseId, evt.name, evt.input);
         this.hub.broadcast<PermissionRequestData>(MessageType.PermissionRequest, data);
+        void this.assessRisk(data); // 대화상자는 바로 띄우고, 위험도는 판정이 끝나는 대로 덧붙인다(기다리지 않는다)
         break;
       }
       case 'toolDenied':
@@ -395,6 +399,17 @@ export class AgentRunner {
         break;
       }
     }
+  }
+
+  private async assessRisk(data: PermissionRequestData): Promise<void> {
+    // 사용자의 마지막 요청과 Tool 호출을 보조 Model에 보여 주고 위험도를 묻습니다(교재 20.4절).
+    // 판정 중에 사람이 이미 답했으면 버립니다. 판정은 자동 승인에 쓰지 않습니다.
+    const request = [...this.room].reverse().find((l) => l.speaker === USER)?.text ?? '';
+    const risk = await this.risk.assess(request, data.name, data.input);
+    if (!risk || this.pending?.data.toolUseId !== data.toolUseId) return;
+    this.pending.data.risk = risk;
+    this.hub.broadcast<PermissionRiskData>(MessageType.PermissionRisk, { toolUseId: data.toolUseId, risk });
+    if (this.currentTaskId) this.tasks.poke(this.currentTaskId);
   }
 
   private endMessage(messageId: string, stopReason: string): void {

@@ -32,6 +32,7 @@ import { TeamTool } from './tool/tools/team.tool.js';
 import { AgentTeam } from './team/agent-team.service.js';
 import { TeamLink } from './team/team-link.service.js';
 import { RemoteTaskStore } from './remote/remote-task-store.service.js';
+import { RiskAssessor } from './decision/risk-assessor.service.js';
 import { AgentMcpController } from './remote/agent-mcp.controller.js';
 import { SkillRegistry } from './skill/skill-registry.service.js';
 import { MentionProvider } from './mention/mention-provider.service.js';
@@ -113,6 +114,7 @@ class HealthController {
 
     McpConnector, //                                       ── MCP Module ── (설정 파일의 MCP Server에 백그라운드로 연결)
 
+    RiskAssessor, //                                       ── Decision ── (교재 20.4절: Permission Prompt의 위험도 판정)
     PermissionSystem, //                                   ── Security Module ── (교재 10장)
 
     ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──

@@ -19,6 +19,7 @@ import {
   type PermissionModeName,
   type PermissionRequestData,
   type PermissionResolvedData,
+  type PermissionRiskData,
   type ServerEnvelope,
   type SettingsState,
   type WelcomeData,
@@ -117,6 +118,14 @@ export const useApp = create<AppState>((set, get) => {
           ...a,
           blocks: [...closeThinking(a.blocks), { type: 'tool', id: d.toolUseId, name: d.name, input: d.input, approval: 'waiting' }],
         }))
+        break
+      }
+
+      case MessageType.PermissionRisk: {
+        // 위험도 판정이 도착했다(교재 20.4절). 지금 떠 있는 질문이면 덧붙인다
+        const d = msg.data as PermissionRiskData
+        const p = get().pendingPermission
+        if (p?.toolUseId === d.toolUseId) set({ pendingPermission: { ...p, risk: d.risk } })
         break
       }
 
