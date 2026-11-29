@@ -1,0 +1,357 @@
+{
+  "label": "mention-before",
+  "date": "2026-11-29T19:07:13.273Z",
+  "repeat": 2,
+  "summary": [
+    {
+      "scenario": "S1-file-question",
+      "text": "@data/Items.csv 에서 가장 비싼 아이템을 알려 줘",
+      "avgCost": 0.07436377250000001,
+      "avgModelCalls": 4,
+      "avgDirectorCalls": 3,
+      "avgInputTokens": 35006,
+      "avgCacheReadTokens": 17312.5,
+      "avgOutputTokens": 590,
+      "avgToolCalls": 2
+    },
+    {
+      "scenario": "S2-doc-summary",
+      "text": "@docs/GameDesign.md 핵심만 세 줄로 요약해 줘",
+      "avgCost": 0.040264035000000004,
+      "avgModelCalls": 3,
+      "avgDirectorCalls": 2.5,
+      "avgInputTokens": 27520,
+      "avgCacheReadTokens": 18522,
+      "avgOutputTokens": 400.5,
+      "avgToolCalls": 1.5
+    },
+    {
+      "scenario": "S3-direct-sian",
+      "text": "@시안 @data/Items.csv 규칙에 어긋난 곳 있는지 봐 줘",
+      "avgCost": 0.06357209,
+      "avgModelCalls": 4,
+      "avgDirectorCalls": 3,
+      "avgInputTokens": 33589,
+      "avgCacheReadTokens": 19306.5,
+      "avgOutputTokens": 823.5,
+      "avgToolCalls": 2
+    },
+    {
+      "scenario": "S4-chat-only",
+      "text": "오늘 뭐 했어?",
+      "avgCost": 0.037178725,
+      "avgModelCalls": 2,
+      "avgDirectorCalls": 2.5,
+      "avgInputTokens": 18481,
+      "avgCacheReadTokens": 9665,
+      "avgOutputTokens": 388.5,
+      "avgToolCalls": 0.5
+    }
+  ],
+  "results": [
+    {
+      "scenario": "S1-file-question",
+      "run": 1,
+      "agents": {
+        "noi": {
+          "calls": 2,
+          "input": 6,
+          "cacheRead": 9682,
+          "cacheWrite": 9819,
+          "output": 153,
+          "cost": 0.0270577,
+          "tools": [
+            "read_file"
+          ],
+          "text": "주인님, 제일 비싼 건 \"Iron Sword\"(ITM_Sword)예요. 가격은 500이고요. 방패는 300, 포션은 50이라 상대가 안 돼요~ 칭찬은 제가 파일 열어 본 값으로 받을게요!"
+        },
+        "sian": {
+          "calls": 2,
+          "input": 6,
+          "cacheRead": 7641,
+          "cacheWrite": 7821,
+          "output": 290,
+          "cost": 0.046457200000000004,
+          "tools": [
+            "read_file"
+          ],
+          "text": "노이 말이 맞는지 Items.csv를 직접 열어서 볼게.열어 봤는데 노이 말이 맞아. 제일 비싼 건 ITM_Sword(Iron Sword)고 가격은 500이야. 이번엔 칭찬해 줘도 돼."
+        }
+      },
+      "director": {
+        "calls": 3,
+        "input": 1942,
+        "output": 11,
+        "cost": 0.00024795000000000004
+      },
+      "denied": 0,
+      "order": [
+        "noi",
+        "sian"
+      ],
+      "totalCost": 0.07376285
+    },
+    {
+      "scenario": "S1-file-question",
+      "run": 2,
+      "agents": {
+        "sian": {
+          "calls": 2,
+          "input": 6,
+          "cacheRead": 7538,
+          "cacheWrite": 7693,
+          "output": 133,
+          "cost": 0.0426566,
+          "tools": [
+            "read_file"
+          ],
+          "text": "Items.csv 먼저 열어 볼게.제일 비싼 건 ITM_Sword(Iron Sword)야. 500이야. 표에는 세 줄밖에 없어서 비교는 금방 끝났어."
+        },
+        "noi": {
+          "calls": 2,
+          "input": 6,
+          "cacheRead": 9764,
+          "cacheWrite": 10030,
+          "output": 604,
+          "cost": 0.032103400000000004,
+          "tools": [
+            "read_file"
+          ],
+          "text": "언니 답이 맞는지 제가 파일을 한 번 직접 확인해 볼게요.확인해 봤는데 언니 말이 맞아요. 제일 비싼 건 Iron Sword(ITM_Sword)로 500이고, 그다음이 Wooden Shield 300, Small Potion 50이에요. 언니가 세 줄짜리 표를 \"금방 끝났어\"라고 한 건 좀 잘난 척 같지만, 이번엔 인정할게요~\n\n그리고 주인님, ID가 `ITM_Sword`, `ITM_Potion`이라 이름이 `Iron Sword`, `Small Potion`과 안 맞아요. 지침 예시는 `ITM_IronSword`, `ITM_SmallPotion`이에요. 고치고 싶으시면 언니 불러 드릴게요."
+        }
+      },
+      "director": {
+        "calls": 3,
+        "input": 2090,
+        "output": 11,
+        "cost": 0.00020469500000000002
+      },
+      "denied": 0,
+      "order": [
+        "sian",
+        "noi"
+      ],
+      "totalCost": 0.07496469500000001
+    },
+    {
+      "scenario": "S2-doc-summary",
+      "run": 1,
+      "agents": {
+        "noi": {
+          "calls": 2,
+          "input": 6,
+          "cacheRead": 9682,
+          "cacheWrite": 9897,
+          "output": 298,
+          "cost": 0.028702699999999998,
+          "tools": [
+            "read_file"
+          ],
+          "text": "주인님, 기획서가 짧아서 세 줄로 딱 떨어져요~\n\n1. 던전을 달리며 아이템을 모으는 3인칭 액션 게임이에요.\n2. 아이템 목록은 `data/Items.csv`에 있고, ID는 전부 `ITM_`으로 시작해요.\n3. 할 일은 무기 아이템 세 개 더 정하기, 그리고 회복 아이템 가격 다시 정하기예요.\n\n무기 세 개는 이름 짓는 일이라 제가 신나서 끼어들고 싶은데, 파일에 넣는 건 시안 언니 몫이에요. 일감 주실 거면 말씀하세요!"
+        },
+        "sian": {
+          "calls": 2,
+          "input": 6,
+          "cacheRead": 7783,
+          "cacheWrite": 8081,
+          "output": 245,
+          "cost": 0.0468856,
+          "tools": [
+            "read_file"
+          ],
+          "text": "노이 요약이 맞는지 기획서를 직접 열어 확인할게.기획서 직접 열어 봤는데, 노이 세 줄이 내용이랑 맞아. 고칠 건 없어.\n\n무기 이름은 노이가 정하고, 파일에 넣는 건 내가 할게. 회복 아이템 가격도 정해 주면 바로 고칠게."
+        }
+      },
+      "director": {
+        "calls": 3,
+        "input": 2257,
+        "output": 11,
+        "cost": 0.000287325
+      },
+      "denied": 0,
+      "order": [
+        "noi",
+        "sian"
+      ],
+      "totalCost": 0.075875625
+    },
+    {
+      "scenario": "S2-doc-summary",
+      "run": 2,
+      "agents": {
+        "noi": {
+          "calls": 2,
+          "input": 6,
+          "cacheRead": 19579,
+          "cacheWrite": 0,
+          "output": 258,
+          "cost": 0.0045499,
+          "tools": [
+            "read_file"
+          ],
+          "text": "주인님, 기획서가 짧아서 요약은 금방이에요. 이 정도는 언니 안 깨우고 제가 했어요~\n\n1. 던전 러너는 던전을 달리며 아이템을 모으는 3인칭 액션 게임이에요.\n2. 아이템 목록은 `data/Items.csv`에 있고, ID는 `ITM_`으로 시작해요.\n3. 할 일은 무기 아이템 세 개 추가하기, 회복 아이템 가격 다시 정하기예요.\n\n칭찬은 대충 말고 성의 있게요!"
+        }
+      },
+      "director": {
+        "calls": 2,
+        "input": 1288,
+        "output": 7,
+        "cost": 0.000102545
+      },
+      "denied": 0,
+      "order": [
+        "noi"
+      ],
+      "totalCost": 0.004652445
+    },
+    {
+      "scenario": "S3-direct-sian",
+      "run": 1,
+      "agents": {
+        "sian": {
+          "calls": 3,
+          "input": 8,
+          "cacheRead": 15548,
+          "cacheWrite": 8139,
+          "output": 459,
+          "cost": 0.053016600000000004,
+          "tools": [
+            "skill",
+            "read_file"
+          ],
+          "text": "아이템 표 점검용 절차가 있어서 그걸로 볼게.규칙에 어긋난 곳은 없어. 세 줄 다 ID는 `ITM_` 뒤에 PascalCase로 되어 있고, Type도 정해진 값만 쓰고 있고, 가격(500, 300, 50)도 전부 10 단위야. 겹치는 ID도 없어.\n\n파일은 안 건드렸어. 하나만 덧붙이면, `ITM_Sword`는 Name이 Iron Sword라서 지침 예시대로라면 `ITM_IronSword`가 더 맞아 보여. 위반은 아니라서 바꿀지는 주인님이 정해 줘."
+        },
+        "noi": {
+          "calls": 1,
+          "input": 4,
+          "cacheRead": 0,
+          "cacheWrite": 9938,
+          "output": 349,
+          "cost": 0.028343,
+          "tools": [],
+          "text": "위반 없음이래요, 주인님! 언니가 점검하는 동안 제가 옆에서 응원한 거, 기억해 주세요~ 그리고 `ITM_Sword`는 이름이 Iron Sword인데 ID만 쓱 줄여 놨다니, 이 작명은 좀 게으른데요? `ITM_IronSword`로 바꿀지는 주인님이 정해 주세요. 바꾸신다면 언니한테 일감 넘길게요."
+        }
+      },
+      "director": {
+        "calls": 3,
+        "input": 2319,
+        "output": 11,
+        "cost": 0.000295075
+      },
+      "denied": 0,
+      "order": [
+        "sian",
+        "noi"
+      ],
+      "totalCost": 0.08165467500000001
+    },
+    {
+      "scenario": "S3-direct-sian",
+      "run": 2,
+      "agents": {
+        "sian": {
+          "calls": 3,
+          "input": 8,
+          "cacheRead": 23065,
+          "cacheWrite": 568,
+          "output": 465,
+          "cost": 0.016785,
+          "tools": [
+            "skill",
+            "read_file"
+          ],
+          "text": "아이템 표 점검 절차대로 볼게.Items.csv에서 규칙에 어긋난 줄은 없어. 3줄 다 봤는데 ID 형식, Type, 10 단위 가격 다 맞고 겹치는 ID도 없어. 파일은 안 건드렸어.\n\n규칙 위반은 아닌데, ID가 `ITM_Sword`처럼 짧아서 이름 `Iron Sword`랑 딱 맞진 않아. 지침 예시처럼 `ITM_IronSword`로 맞추고 싶으면 말해 줘."
+        },
+        "noi": {
+          "calls": 1,
+          "input": 4,
+          "cacheRead": 0,
+          "cacheWrite": 9896,
+          "output": 374,
+          "cost": 0.028488,
+          "tools": [],
+          "text": "3줄 다 통과래요, 주인님. 깔끔하게 끝났죠? 언니 부른 건 저예요~ 그나저나 `ITM_Sword`는 이름이 너무 짧고 성실해요. `ITM_IronSword`로 바꿀지는 주인님이 정해 주세요, 언니가 기다리고 있어요."
+        }
+      },
+      "director": {
+        "calls": 3,
+        "input": 2190,
+        "output": 11,
+        "cost": 0.00021650500000000003
+      },
+      "denied": 0,
+      "order": [
+        "sian",
+        "noi"
+      ],
+      "totalCost": 0.045489505
+    },
+    {
+      "scenario": "S4-chat-only",
+      "run": 1,
+      "agents": {
+        "noi": {
+          "calls": 1,
+          "input": 4,
+          "cacheRead": 0,
+          "cacheWrite": 9665,
+          "output": 251,
+          "cost": 0.0266805,
+          "tools": [],
+          "text": "주인님, 오늘은 이 대화가 처음이라 아직 한 일이 없어요. 있었다 해도 시계가 안 보여서 오늘 일인지 알 수가 없고요. 그러니까 지금부터 같이 일 만들어 봐요. 언니는 벌써 준비 끝난 얼굴이에요, 말은 안 하지만요."
+        },
+        "sian": {
+          "calls": 1,
+          "input": 4,
+          "cacheRead": 0,
+          "cacheWrite": 7653,
+          "output": 110,
+          "cost": 0.040481,
+          "tools": [],
+          "text": "아직 아무것도 안 했어. 이 대화가 오늘 처음이야. 준비는 됐어. 할 일 말해 줘, 주인님."
+        }
+      },
+      "director": {
+        "calls": 3,
+        "input": 1901,
+        "output": 11,
+        "cost": 0.000242825
+      },
+      "denied": 0,
+      "order": [
+        "noi",
+        "sian"
+      ],
+      "totalCost": 0.067404325
+    },
+    {
+      "scenario": "S4-chat-only",
+      "run": 2,
+      "agents": {
+        "noi": {
+          "calls": 2,
+          "input": 6,
+          "cacheRead": 19330,
+          "cacheWrite": 300,
+          "output": 416,
+          "cost": 0.006855,
+          "tools": [
+            "mcp__notes__note_list"
+          ],
+          "text": "주인님, 오늘 한 일 기록이 남아 있는지 노트부터 확인해 볼게요.주인님, 노트에는 \"내일 노이 캐릭터 그림 찾아보기\" 하나뿐이에요. 오늘 한 일 기록은 없어요. 제 그림 찾는 건 꼭 하셔야 해요, 제일 중요한 일이거든요! 저는 이 방에서 주인님 기다린 거밖에 없는데, 주인님은 오늘 뭐 하셨어요?"
+        }
+      },
+      "director": {
+        "calls": 2,
+        "input": 1237,
+        "output": 7,
+        "cost": 0.000098125
+      },
+      "denied": 0,
+      "order": [
+        "noi"
+      ],
+      "totalCost": 0.006953125
+    }
+  ]
+}

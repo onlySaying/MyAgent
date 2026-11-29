@@ -62,6 +62,9 @@ export const MessageType = {
   PermissionDecide: 'permission.decide', //     C→S  { toolUseId, decision }
   PermissionResolved: 'permission.resolved', // S→C  누군가 답했음. 다른 기기는 대화상자를 닫는다
 
+  // 측정
+  UsageHelper: 'usage.helper', //    S→C  보조 Model 호출(감독 등)의 Token 사용량. 화면 말풍선에는 안 붙는다. 측정 스크립트가 모은다
+
   // Mention (교재 15장)
   MentionQuery: 'mention.query', // C→S  { query }  입력창의 마지막 @ 뒤 글자
   MentionItems: 'mention.items', // S→C  { query, basePath, items }  그 요청에만 답한다(replyTo). 방송하지 않는다
@@ -230,6 +233,10 @@ export interface ChatUsageData extends UsageLine, AgentRef {
   messageId: string; // costUsd는 공개 가격 기준 예상치
 }
 
+export interface HelperUsageData extends UsageLine {
+  purpose: 'director'; // 무엇에 쓴 호출인지 (지금은 대화방 차례 감독)
+}
+
 export interface ChatSystemData { id: string; level: SystemLevel; text: string }
 
 export interface ChatTurnEndData extends AgentRef {
@@ -246,8 +253,8 @@ export interface MentionQueryData { query: string }
 
 export interface MentionItem {
   name: string; //  파일 또는 폴더 이름
-  path: string; //  작업 폴더 기준 상대 경로 (구분자 /). 고르면 이 글자가 입력창에 들어간다
-  kind: 'folder' | 'file';
+  path: string; //  작업 폴더 기준 상대 경로 (구분자 /). 고르면 "@경로 "가 입력창에 들어간다. agent면 이름
+  kind: 'folder' | 'file' | 'agent'; // agent: @노이, @시안 (그 에이전트가 먼저 말한다)
 }
 
 export interface MentionItemsData {

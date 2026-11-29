@@ -30,6 +30,7 @@ import { TurnDirector, USER, type RoomLine } from './turn-director.service.js';
 import { CommandRegistry } from '../command/command-registry.service.js';
 import { SkillRegistry } from '../skill/skill-registry.service.js';
 import { AgentPipeline, CommandMiddleware, type RoomInput } from './middleware.js';
+import { MentionMiddleware } from '../mention/mention-middleware.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -78,6 +79,7 @@ export class AgentRunner {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
       .use(new CommandMiddleware(commands, skills, () => this.commandContext()))
+      .use(new MentionMiddleware(this.agents)) // @에이전트, @파일 (15장 확장)
       .run((input) => this.converse(input));
   }
 
@@ -197,11 +199,17 @@ export class AgentRunner {
 
     try {
       let turns = 0;
-      for (let next = await this.director.next(this.room, turns, signal); next !== USER; next = await this.director.next(this.room, turns, signal)) {
+      const addressed = [...(msg.addressed ?? [])];
+      // @노이, @시안으로 부른 에이전트는 감독에게 묻지 않고 그 순서로 말한다. 그 뒤는 감독이 정한다.
+      const pickNext = () => (addressed.length > 0 ? Promise.resolve(addressed.shift()!) : this.director.next(this.room, turns, signal));
+      let attachment = msg.attachment; // @파일 내용은 처음 말하는 에이전트에게만
+
+      for (let next = await pickNext(); next !== USER; next = await pickNext()) {
         const agent = this.agents.get(next);
         if (!agent) break;
 
-        const span = agent.beginSpan(this.digest(agent), this.tools.namesOfKind('edit'));
+        const span = agent.beginSpan(this.digest(agent, attachment), this.tools.namesOfKind('edit'));
+        attachment = undefined;
         current = { agent, span, messageId: this.store.open(agent.id), ended: false };
 
         let stopReason = 'error';
@@ -239,7 +247,7 @@ export class AgentRunner {
     }
   }
 
-  private digest(agent: Agent): string {
+  private digest(agent: Agent, attachment?: string): string {
     // 이 에이전트가 지난번 자기 차례 뒤로 못 들은 말을 이름표를 붙여 모읍니다.
     //   주인님: Items.csv에 큰 물약 넣어 줘
     //
@@ -247,7 +255,8 @@ export class AgentRunner {
     const fresh = this.room.slice(agent.seen).filter((l) => l.speaker !== agent.id);
     agent.seen = this.room.length;
     const label = (id: string) => (id === USER ? '주인님' : (this.agents.get(id)?.profile.name ?? id));
-    return fresh.map((l) => `${label(l.speaker)}: ${l.text}`).join('\n\n');
+    const said = fresh.map((l) => `${label(l.speaker)}: ${l.text}`).join('\n\n');
+    return attachment ? `${said}\n\n${attachment}` : said;
   }
 
   private emit(evt: LoopEvent, agentId: string, messageId: string): void {

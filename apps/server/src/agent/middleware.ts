@@ -4,8 +4,9 @@
 //   - 직접 처리하고 끝낸다(단락).  예: /clear면 기록을 지우고 끝. Model을 부르지 않는다
 //   - 다음 관문으로 넘긴다.        예: Command가 아니면 next()
 //
-//   사용자 메시지 → CommandMiddleware ─ Command면 실행하고 끝
-//                                     └ 아니면 next() → (14장 Skill 관문) → 대화(감독 + Agentic Loop)
+//   사용자 메시지 → CommandMiddleware ─ Command면 실행하고 끝 / Skill이면 입력을 Skill 지시로 바꿔 next()
+//                 → MentionMiddleware ─ @에이전트, @파일을 풀어 붙이고 next()
+//                 → 대화(감독 + Agentic Loop)
 //
 // 새 기능이 필요하면 관문을 하나 더 끼우면 되고, 대화 쪽 코드는 건드리지 않습니다.
 // NestJS·Express의 HTTP Middleware(app.use)와 같은 모양입니다.
@@ -18,6 +19,8 @@ export interface RoomInput {
   id: string;
   text: string; //       사용자가 친 그대로. 화면 말풍선에 보인다
   modelText?: string; // Model(노이·시안)에게 갈 글. Skill이면 Skill 지시로 바뀐다(14.4절). 없으면 text
+  addressed?: string[]; // @노이, @시안으로 부른 에이전트 id. 이 순서로 먼저 말한다(MentionMiddleware)
+  attachment?: string; //  @파일·폴더의 내용. 처음 말하는 에이전트에게만 붙인다(MentionMiddleware)
 }
 
 export type Handler = (input: RoomInput) => Promise<void>;

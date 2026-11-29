@@ -68,7 +68,8 @@ export function ChatInput() {
     const item = mention?.items[index]
     if (!item) return
     if (intoFolder && item.kind === 'folder') replaceMention(`@${item.path}/`) // Tab: 폴더 안으로
-    else replaceMention(`${item.path} `) //                                       Enter: 경로 넣고 닫기(@는 사라진다)
+    else replaceMention(`@${item.path} `)
+    // Enter: "@경로 "를 넣고 닫는다. Claude Code처럼 @를 남겨서, 서버가 이 파일의 내용을 첨부한다(MentionMiddleware).
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

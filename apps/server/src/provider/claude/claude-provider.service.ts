@@ -44,6 +44,13 @@ export class ClaudeProvider implements ModelProvider {
     // Streaming으로 받되 글만 모아 돌려줍니다(큰 max_tokens에서 HTTP 시간 제한을 피하려고 Streaming을 씁니다).
     const stream = this.getClient().beta.messages.stream(buildParams(request), { signal });
     const message = await stream.finalMessage();
+    const u = message.usage;
+    request.onUsage?.({
+      inputTokens: u.input_tokens,
+      cacheReadTokens: u.cache_read_input_tokens ?? 0,
+      cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+      outputTokens: u.output_tokens,
+    });
     return message.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
   }
 

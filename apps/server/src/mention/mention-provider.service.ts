@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { MentionItem, MentionItemsData } from '@myagent/protocol';
 import { AgentPaths } from '../core/agent-paths.js';
 import { AgentSettings } from '../core/agent-settings.js';
+import { AgentHub } from '../agent/agent-hub.service.js';
 
 // @ Mention에 쓸 작업 폴더의 폴더와 파일 목록입니다. (교재 15.1절 MentionProvider)
 //
@@ -26,7 +27,10 @@ export class MentionProvider {
   private readonly excludedFolders: Set<string>;
   private readonly excludedExtensions: Set<string>;
 
-  constructor(settings: AgentSettings) {
+  constructor(
+    settings: AgentSettings,
+    private readonly agents: AgentHub,
+  ) {
     const m = settings.data.mention;
     this.excludedFolders = new Set(['bin', 'obj', 'node_modules', ...m.exclude].map((s) => s.toLowerCase()));
     this.excludedExtensions = new Set(m.excludeExtensions.map((s) => s.toLowerCase()));
@@ -42,8 +46,17 @@ export class MentionProvider {
       const basePath = text.slice(0, slash);
       return { query: text, basePath, items: this.list(basePath, text.slice(slash + 1)) };
     }
-    if (text.length >= 2) return { query: text, basePath: '', items: this.search(text) };
-    return { query: text, basePath: '', items: this.list('', text) };
+    const people = this.people(text); // @노이, @시안이 맨 앞에 온다
+    if (text.length >= 2) return { query: text, basePath: '', items: [...people, ...this.search(text)] };
+    return { query: text, basePath: '', items: [...people, ...this.list('', text)] };
+  }
+
+  private people(text: string): MentionItem[] {
+    const q = text.toLowerCase();
+    return this.agents
+      .all()
+      .filter((a) => a.profile.name.startsWith(text) || a.id.startsWith(q))
+      .map((a) => ({ name: a.profile.name, path: a.profile.name, kind: 'agent' as const }));
   }
 
   private list(basePath: string, filter: string): MentionItem[] {

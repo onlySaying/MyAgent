@@ -1,4 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { MessageType, type HelperUsageData } from '@myagent/protocol';
+import { estimateCostUsd } from '../model/model.js';
+import { ConnectionHub } from '../realtime/connection-hub.service.js';
 import { MessageSpan } from '../conversation/conversation.js';
 import { ProviderRegistry } from '../provider/provider-registry.service.js';
 import { AgentHub } from './agent-hub.service.js';
@@ -28,6 +31,7 @@ export class TurnDirector {
   constructor(
     private readonly providers: ProviderRegistry,
     private readonly agents: AgentHub,
+    private readonly hub: ConnectionHub,
   ) {}
 
   async next(lines: readonly RoomLine[], turnsTaken: number, signal?: AbortSignal): Promise<string> {
@@ -50,6 +54,13 @@ export class TurnDirector {
           messages: [new MessageSpan({ text: this.question(lines, turnsTaken, allowed) })],
           tools: [],
           thinking: false,
+          onUsage: (u) => {
+            // 감독 비용도 재야 합니다. 화면에는 안 보이고, 측정 스크립트가 usage.helper를 모읍니다.
+            const model = this.providers.helperModel;
+            this.hub.broadcast<HelperUsageData>(MessageType.UsageHelper, {
+              purpose: 'director', model: model.id, ...u, costUsd: estimateCostUsd(model.price, u),
+            });
+          },
         },
         signal,
       );
