@@ -12,10 +12,12 @@
 
 import type { CommandContext } from '../command/agent-command.js';
 import type { CommandRegistry } from '../command/command-registry.service.js';
+import type { SkillRegistry } from '../skill/skill-registry.service.js';
 
 export interface RoomInput {
   id: string;
-  text: string;
+  text: string; //       사용자가 친 그대로. 화면 말풍선에 보인다
+  modelText?: string; // Model(노이·시안)에게 갈 글. Skill이면 Skill 지시로 바뀐다(14.4절). 없으면 text
 }
 
 export type Handler = (input: RoomInput) => Promise<void>;
@@ -46,14 +48,22 @@ export class AgentPipeline {
 }
 
 export class CommandMiddleware implements AgentMiddleware {
-  // 등록된 Command면 실행하고 끝냅니다. 대화로 보내지 않습니다(Model을 부르지 않습니다).
+  // 슬래시 입력을 가로챕니다. 순서가 중요합니다(같은 이름이면 Command가 이긴다).
+  //   1) 등록된 Command면 실행하고 끝낸다(13장). Model을 부르지 않는다
+  //   2) 사용자가 부를 수 있는 Skill이면 입력을 Skill 지시(본문 + ARGUMENTS)로 바꿔 다음으로 넘긴다(14.4절)
+  //      Command와 달리 여기서 끝내지 않는다. Model이 지시를 읽고 일해야 하기 때문이다
+  //   3) 둘 다 아니면 그대로 넘긴다("/docs 폴더를 보여 줘" 같은 보통 메시지)
   constructor(
     private readonly commands: CommandRegistry,
+    private readonly skills: SkillRegistry,
     private readonly context: () => CommandContext, // 실행할 때의 방 상태(중지 신호 등)를 그때그때 받는다
   ) {}
 
   async invoke(input: RoomInput, next: Handler): Promise<void> {
     if (this.commands.has(input.text)) return this.commands.execute(input.text, this.context());
+    const instruction = input.text.startsWith('/') ? this.skills.instructionFromSlash(input.text) : undefined;
+    if (instruction) return next({ ...input, modelText: instruction });
+    // 화면 말풍선은 친 그대로(/add-item …), Model이 보는 글은 Skill 본문 + ARGUMENTS
     return next(input);
   }
 }

@@ -21,6 +21,7 @@ import { ProviderRegistry } from '../provider/provider-registry.service.js';
 import { AgentHub } from '../agent/agent-hub.service.js';
 import { AgentRunner } from '../agent/agent-runner.service.js';
 import { CommandRegistry } from '../command/command-registry.service.js';
+import { SkillRegistry } from '../skill/skill-registry.service.js';
 import type { Agent } from '../agent/agent.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
@@ -45,6 +46,7 @@ export class MessageRouter {
     private readonly runner: AgentRunner,
     private readonly mcp: McpConnector,
     private readonly commands: CommandRegistry,
+    private readonly skills: SkillRegistry,
   ) {}
 
   settingsState(): SettingsState {
@@ -58,7 +60,11 @@ export class MessageRouter {
       mcpServers: this.mcp.statuses(),
       permissionMode: this.agents.permissionMode,
       agents: this.agents.all().map((a) => this.agentState(a)),
-      commands: this.commands.list(),
+      commands: [
+        // Command 뒤에 사용자가 부를 수 있는 Skill을 이어 붙입니다(14.5절). Skill은 이름에 /를 붙여 보여 줍니다.
+        ...this.commands.list(),
+        ...this.skills.userInvocable().map((s) => ({ name: `/${s.name}`, description: s.description, icon: '§', kind: 'skill' as const })),
+      ],
     };
   }
 

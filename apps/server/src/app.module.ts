@@ -26,6 +26,8 @@ import { PermissionSystem } from './security/permission-system.service.js';
 import { EditFileTool, ListFilesTool, ReadFileTool, WriteFileTool } from './tool/tools/file-tools.js';
 import { WebFetchTool } from './tool/tools/web-fetch.tool.js';
 import { WebSearchTool } from './tool/tools/web-search.tool.js';
+import { SkillTool } from './tool/tools/skill.tool.js';
+import { SkillRegistry } from './skill/skill-registry.service.js';
 
 @Controller()
 class HealthController {
@@ -69,10 +71,11 @@ class HealthController {
     EditFileTool,
     WebSearchTool,
     WebFetchTool,
+    SkillTool, //    교재 14장: Model이 Skill 본문을 불러오는 Tool
     {
       provide: AGENT_TOOLS,
       useFactory: (...tools) => tools,
-      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool],
+      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool],
     },
     // "모든 Tool" 목록입니다. 새 Tool은 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다.
     ToolRegistry,
@@ -83,6 +86,8 @@ class HealthController {
     { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand] },
     // "모든 Command" 목록입니다. 새 Command는 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다(Tool과 같은 방식).
     CommandRegistry,
+
+    SkillRegistry, //                                      ── Skill Module ── (교재 14장: .myagent/skills/*/SKILL.md를 시작할 때 읽음)
 
     McpConnector, //                                       ── MCP Module ── (설정 파일의 MCP Server에 백그라운드로 연결)
 

@@ -28,6 +28,7 @@ import type { Agent } from './agent.js';
 import type { MessageSpan } from '../conversation/conversation.js';
 import { TurnDirector, USER, type RoomLine } from './turn-director.service.js';
 import { CommandRegistry } from '../command/command-registry.service.js';
+import { SkillRegistry } from '../skill/skill-registry.service.js';
 import { AgentPipeline, CommandMiddleware, type RoomInput } from './middleware.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
@@ -72,10 +73,11 @@ export class AgentRunner {
     private readonly tools: ToolRegistry,
     private readonly director: TurnDirector,
     commands: CommandRegistry,
+    skills: SkillRegistry,
   ) {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
-      .use(new CommandMiddleware(commands, () => this.commandContext()))
+      .use(new CommandMiddleware(commands, skills, () => this.commandContext()))
       .run((input) => this.converse(input));
   }
 
@@ -185,7 +187,7 @@ export class AgentRunner {
     }
 
     const userMessageId = randomUUID();
-    this.room.push({ speaker: USER, text: msg.text });
+    this.room.push({ speaker: USER, text: msg.modelText ?? msg.text }); // Skill이면 에이전트들은 Skill 지시를 받는다
     this.store.addUser(userMessageId, msg.text);
     this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text });
 

@@ -17,7 +17,7 @@ export class CommandRegistry {
     // 이름순 목록. 화면의 Command 팝업이 그린다(13.6절).
     return [...this.commands.values()]
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((c) => ({ name: c.name, description: c.description, icon: c.icon }));
+      .map((c) => ({ name: c.name, description: c.description, icon: c.icon, kind: 'command' as const }));
   }
 
   has(input: string): boolean {

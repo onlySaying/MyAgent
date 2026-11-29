@@ -111,9 +111,10 @@ export interface SettingsState {
 }
 
 export interface CommandInfo {
-  name: string; //        "/clear"
+  name: string; //        "/clear", "/add-item"
   description: string;
   icon: string;
+  kind: 'command' | 'skill'; // command: 서버가 직접 처리(13장) / skill: 본문을 Model에게 넘김(14장)
 }
 
 export interface AgentState {

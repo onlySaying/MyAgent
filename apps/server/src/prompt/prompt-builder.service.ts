@@ -6,6 +6,7 @@ import type { AgentProfile } from '../core/agent-settings.js';
 import type { ModelRequest } from '../provider/model-provider.js';
 import { ToolRegistry } from '../tool/tool-registry.service.js';
 import { readInstructionFiles, wrapInstructions } from './instruction-files.js';
+import { SkillRegistry } from '../skill/skill-registry.service.js';
 
 // System Prompt를 짓고 Model 호출 하나의 재료(ModelRequest)를 만듭니다. (교재 4장 PromptBuilder)
 
@@ -18,6 +19,7 @@ export enum Section {
   ActionsWithCare = 1 << 3,
   Communication = 1 << 4,
   ActWhenReady = 1 << 5,
+  Skills = 1 << 6, // 교재 14장: Skill 목록(이름과 설명만)
 }
 
 const has = (flags: Section, s: Section) => (flags & s) !== 0;
@@ -26,7 +28,10 @@ const has = (flags: Section, s: Section) => (flags & s) !== 0;
 export class PromptBuilder {
   // 12장부터 에이전트마다 이름·Model·Tool·페르소나가 달라서, 무엇을 만들지 에이전트를 받아 정합니다.
 
-  constructor(private readonly tools: ToolRegistry) {}
+  constructor(
+    private readonly tools: ToolRegistry,
+    private readonly skills: SkillRegistry,
+  ) {}
 
   build(agent: Agent): ModelRequest {
     const settings = agent.settings;
@@ -52,7 +57,7 @@ export class PromptBuilder {
     };
   }
 
-  buildSystemPrompt(profile: Pick<AgentProfile, 'name' | 'role'>, skip: Section = Section.None): string {
+  buildSystemPrompt(profile: Pick<AgentProfile, 'id' | 'name' | 'role'>, skip: Section = Section.None): string {
     // System Prompt는 노이·시안이 첫 문장(이름, 역할)만 다릅니다. 성격은 페르소나 Instruction File이 맡습니다.
     const parts: string[] = [];
     const { name, role } = profile;
@@ -62,6 +67,12 @@ export class PromptBuilder {
     if (!has(skip, Section.ActionsWithCare)) parts.push(ACTIONS_WITH_CARE);
     if (!has(skip, Section.Communication)) parts.push(COMMUNICATION);
     if (!has(skip, Section.ActWhenReady)) parts.push(ACT_WHEN_READY);
+    if (!has(skip, Section.Skills)) {
+      // 맨 끝에 Skill 목록(카드 목록)을 넣습니다. 본문은 Skill을 부를 때 skill Tool의 결과로 줍니다.
+      // 에이전트마다 쓸 수 있는 Skill이 다를 수 있습니다(SKILL.md의 agents).
+      const listing = this.skills.listingPrompt(profile.id);
+      if (listing) parts.push(listing);
+    }
     return parts.join('\n');
   }
 }
