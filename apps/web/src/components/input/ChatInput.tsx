@@ -1,20 +1,20 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import { useApp, useChat } from '../../store'
-import { EffortLevelSelector } from './EffortLevelSelector'
+import { useApp } from '../../store'
+import { agentStyle } from '../agent-style'
 import { ModeSwitcher } from './ModeSwitcher'
 import { ModelSelector } from './ModelSelector'
-import { ThinkingToggle } from './ThinkingToggle'
 
 // 입력 영역입니다. Enter로 보내고 Shift+Enter로 줄을 바꿉니다. (교재 6.4·6.7~6.9절 ChatInput)
-// 아래 줄에 Model 선택기, 생각 토글, Effort 선택기가 붙습니다.
+// 아래 줄에 Permission Mode와 에이전트마다의 Model 선택기가 붙습니다. 생각·Effort는 설정 패널에 있습니다.
 
 export function ChatInput() {
   const [text, setText] = useState('')
   const area = useRef<HTMLTextAreaElement>(null)
   const sendChat = useApp((s) => s.sendChat)
   const cancel = useApp((s) => s.cancel)
-  const { busy, queued } = useChat() // 지금 보는 에이전트의 상태 (탭을 바꾸면 그 에이전트 것)
-  const agentName = useApp((s) => s.settings?.agents.find((a) => a.id === s.activeAgentId)?.name)
+  const busy = useApp((s) => s.busy)
+  const queued = useApp((s) => s.queued)
+  const agents = useApp((s) => s.settings?.agents)
   const connected = useApp((s) => s.connection === 'open')
   const canSend = connected && text.trim().length > 0
   // 응답 중에도 보낼 수 있다. 서버 대기열에 들어가 차례가 오면 처리된다(교재 7.3·7.4절).
@@ -50,7 +50,7 @@ export function ChatInput() {
         <textarea
           ref={area}
           className="max-h-48 min-h-[44px] w-full resize-none bg-transparent px-2 py-1.5 outline-none placeholder:text-white/30"
-          placeholder={connected ? `${agentName ?? ''}에게 메시지 보내기` : '서버에 연결하는 중…'}
+          placeholder={connected ? `${agents?.[0]?.name ?? ''}에게 말 걸기 (일은 ${agents?.[1]?.name ?? '동료'}에게 맡겨요)` : '서버에 연결하는 중…'}
           rows={1}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -59,9 +59,13 @@ export function ChatInput() {
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex flex-wrap items-center gap-2">
             <ModeSwitcher />
-            <ModelSelector />
-            <ThinkingToggle />
-            <EffortLevelSelector />
+            {agents?.map((a) => (
+              // 에이전트마다 Model을 고른다. 생각·Effort는 설정 패널에서.
+              <span key={a.id} className="flex items-center gap-1">
+                <span className={`text-xs ${agentStyle(a.id).text}`}>{a.name}</span>
+                <ModelSelector agentId={a.id} />
+              </span>
+            ))}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {busy && (

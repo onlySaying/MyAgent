@@ -13,7 +13,7 @@ export class AgentSession {
   // 메모리에만 두므로 서버를 다시 켜면 비워집니다.
 
   private mode: PermissionModeName = 'manual';
-  private readonly listeners = new Set<() => void>();
+  // Permission Mode. 방 전체에 하나라서 AgentHub.setPermissionMode가 모든 에이전트에 같은 값을 넣습니다.
 
   constructor(readonly profile: AgentProfile) {}
 
@@ -26,14 +26,7 @@ export class AgentSession {
   }
 
   setPermissionMode(mode: PermissionModeName): void {
-    if (this.mode === mode) return;
     this.mode = mode;
-    for (const l of this.listeners) l();
-  }
-
-  onModeChanged(listener: () => void): void {
-    // 바뀐 Mode를 모든 기기에 방송하려고 RealtimeServer가 구독합니다.
-    this.listeners.add(listener);
   }
 
   canUseKind(kind: string): boolean {

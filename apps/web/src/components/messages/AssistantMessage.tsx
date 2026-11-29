@@ -1,6 +1,7 @@
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { UiMessage } from '../../store'
+import { useAgent, type UiMessage } from '../../store'
+import { agentStyle } from '../agent-style'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolBlock } from './tools/ToolBlock'
 
@@ -19,8 +20,13 @@ export function AssistantMessage({ message }: { message: Assistant }) {
     { cost: 0, input: 0, output: 0 },
   )
 
+  const speaker = useAgent(message.agentId)
+  const style = agentStyle(message.agentId)
+
   return (
-    <div className="flex flex-col gap-2">
+    <div className={`flex flex-col gap-2 border-l-2 pl-3 ${style.border}`}>
+      {speaker && <div className={`text-xs font-semibold ${style.text}`}>{speaker.name}</div>}
+      {/* 화자 이름. 노이와 시안의 말풍선이 한 방에 섞이므로 누가 말하는지 표시한다 */}
       {message.blocks.map((b, i) => {
         switch (b.type) {
           case 'thinking':

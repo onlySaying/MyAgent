@@ -1,5 +1,5 @@
 import type { PermissionModeName } from '@myagent/protocol'
-import { useAgentState, useApp } from '../../store'
+import { useApp } from '../../store'
 
 // Permission Mode 선택기입니다. 입력창에서 Shift+Tab으로도 돌립니다. (교재 11.3절 ModeSwitcher)
 // 눌러도 화면이 직접 Mode를 바꾸지 않습니다. 서버가 돌리고 모든 기기에 방송한 결과로 바뀝니다.
@@ -11,7 +11,7 @@ export const MODE_INFO: Record<PermissionModeName, { label: string; hint: string
 }
 
 export function ModeSwitcher() {
-  const mode = useAgentState()?.permissionMode // 12장: Mode도 에이전트마다 따로
+  const mode = useApp((s) => s.settings?.permissionMode) // 방 전체에 하나. 노이가 맡긴 시안의 일에도 적용된다
   const cycleMode = useApp((s) => s.cycleMode)
   if (!mode) return null
 

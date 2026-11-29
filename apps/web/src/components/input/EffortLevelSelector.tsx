@@ -1,14 +1,14 @@
 import type { EffortName } from '@myagent/protocol'
-import { useAgentState, useApp } from '../../store'
+import { useAgent, useApp } from '../../store'
 
-// Effort Level 선택기입니다. (교재 6.9절 EffortLevelSelector)
+// Effort Level 선택기입니다. (교재 6.9절 EffortLevelSelector) 에이전트마다 따로입니다.
 // 서버가 보낸 usableEfforts에 없는 단계는 끕니다(예: Sonnet에서 생각을 끄면 high까지만).
 
 const LABEL: Record<EffortName, string> = { low: '낮음', medium: '보통', high: '높음', extrahigh: '매우 높음', max: '최대' }
 
-export function EffortLevelSelector() {
+export function EffortLevelSelector({ agentId }: { agentId: string }) {
   const models = useApp((s) => s.settings?.models)
-  const agent = useAgentState()
+  const agent = useAgent(agentId)
   const setEffort = useApp((s) => s.setEffort)
   if (!models || !agent) return null
 
@@ -25,7 +25,7 @@ export function EffortLevelSelector() {
             key={e}
             className={`px-2 py-1 ${active ? 'bg-sky-600/60 text-white' : 'text-white/60 hover:bg-white/10'} disabled:opacity-25`}
             disabled={!usable}
-            onClick={() => setEffort(e)}
+            onClick={() => setEffort(agentId, e)}
           >
             {LABEL[e]}
           </button>

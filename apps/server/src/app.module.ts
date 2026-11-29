@@ -1,5 +1,7 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import { AgentHub } from './agent/agent-hub.service.js';
+import { AgentRunner } from './agent/agent-runner.service.js';
+import { ChatStore } from './chat/chat-store.service.js';
 import { AgenticLoop } from './agent/agentic-loop.service.js';
 import { AuthConfig } from './auth/auth-config.service.js';
 import { AgentSettings } from './core/agent-settings.js';
@@ -42,7 +44,7 @@ class HealthController {
     // 작업 폴더 설정. main.ts가 작업 폴더를 정한 뒤에 만들어지므로 그 폴더의 settings.json을 읽는다
 
     AgentHub, //                                           ── Agent Module ──
-    // 노이·시안처럼 에이전트마다 따로 가지는 상태(AgentSession, ModelSettings, ChatStore, AgentRunner)는
+    // 노이·시안처럼 에이전트마다 따로 가지는 상태(AgentSession, ModelSettings)는
     // DI에 등록하지 않고 AgentHub가 settings.json의 agents 수만큼 만든다(교재 12장 확장).
     AgenticLoop,
 
@@ -75,6 +77,8 @@ class HealthController {
     PermissionSystem, //                                   ── Security Module ── (교재 10장)
 
     ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──
+    ChatStore, //    대화방은 하나 (노이와 시안의 말풍선이 함께 쌓인다)
+    AgentRunner,
     MessageRouter,
     RealtimeServer,
   ],

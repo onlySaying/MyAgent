@@ -1,3 +1,4 @@
+import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { HistoryBlock, HistoryMessage, SystemLevel, UsageLine } from '@myagent/protocol';
 
@@ -12,10 +13,19 @@ type Assistant = Extract<HistoryMessage, { role: 'assistant' }>;
 
 const TOOL_RESULT_PREVIEW = 4000;
 
+@Injectable()
 export class ChatStore {
-  // 에이전트마다 하나씩 있습니다(AgentHub가 만든다). 노이 탭과 시안 탭의 기록이 따로입니다.
+  // 대화방 하나의 화면 기록입니다. 노이와 시안의 말풍선이 한 줄에 섞여 쌓이고, 말풍선마다 화자(agentId)가 적힙니다.
 
   private readonly messages: HistoryMessage[] = [];
+  private readonly speakers = new Map<string, string>();
+  // 말풍선 id → 화자. open으로 먼저 정해 두고, 첫 내용이 올 때 그 화자로 말풍선을 만든다.
+
+  open(agentId: string, messageId: string = randomUUID()): string {
+    // 새 말풍선을 예약합니다. 아무것도 쓰지 않으면 화면에 생기지 않습니다.
+    this.speakers.set(messageId, agentId);
+    return messageId;
+  }
   private thinkingStartedAt?: number;
   // 지금 열려 있는 생각 블록이 시작된 시각입니다. 다른 이벤트가 오면 닫고 걸린 시간을 적습니다.
 
@@ -88,17 +98,20 @@ export class ChatStore {
     this.assistant(messageId).usage.push(line);
   }
 
-  end(messageId: string, stopReason: string): void {
+  end(messageId: string, stopReason: string): string | undefined {
     // 오류로 끝나도 진행 중이던 생각을 마무리합니다(교재 7.7절). 안 그러면 생각 초시계가 영원히 돈다.
+    // 말풍선이 있으면 화자를 돌려줍니다. 비어서 만들어지지 않은 말풍선이면 undefined.
     this.closeThinking();
     const a = this.messages.find((m): m is Assistant => m.role === 'assistant' && m.id === messageId);
-    if (a) a.stopReason = stopReason;
+    if (!a) return undefined;
+    a.stopReason = stopReason;
+    return a.agentId;
   }
 
   private assistant(id: string): Assistant {
     let a = this.messages.find((m): m is Assistant => m.role === 'assistant' && m.id === id);
     if (!a) {
-      a = { role: 'assistant', id, blocks: [], usage: [] };
+      a = { role: 'assistant', id, agentId: this.speakers.get(id) ?? '', blocks: [], usage: [] };
       this.messages.push(a);
     }
     return a;

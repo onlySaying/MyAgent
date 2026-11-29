@@ -1,4 +1,8 @@
-import { useAgentState, useApp } from '../../store'
+import { useApp } from '../../store'
+import { agentStyle } from '../agent-style'
+import { EffortLevelSelector } from '../input/EffortLevelSelector'
+import { ModelSelector } from '../input/ModelSelector'
+import { ThinkingToggle } from '../input/ThinkingToggle'
 
 // 설정 패널입니다. (교재 6.5절 SettingsPanel)
 // 교재는 여기서 API Key를 입력받지만, 우리는 `ant auth login`으로 로그인한 정보를 쓰므로 인증 상태만 보여 줍니다.
@@ -7,11 +11,10 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const settings = useApp((s) => s.settings)
   const protocol = useApp((s) => s.protocol)
   const connection = useApp((s) => s.connection)
-  const agent = useAgentState()
 
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/60" onClick={onClose}>
-      <div className="w-[min(92vw,420px)] rounded-xl border border-white/10 bg-[#151820] p-5" onClick={(e) => e.stopPropagation()}>
+      <div className="w-[min(92vw,520px)] max-h-[90vh] overflow-y-auto rounded-xl border border-white/10 bg-[#151820] p-5" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">설정</h2>
           <button className="text-white/60 hover:text-white" onClick={onClose}>닫기</button>
@@ -31,16 +34,23 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           <dd className="break-all">{settings?.workspace}</dd>
         </dl>
 
-        <h3 className="mt-5 mb-2 text-sm font-semibold">{agent?.name ?? ''} Instruction File</h3>
-        {agent && agent.instructionFiles.length === 0 && (
-          <p className="text-xs text-white/40">작업 폴더의 MYAGENT.md나 페르소나 파일이 없습니다.</p>
-        )}
-        <ul className="flex flex-col gap-1 text-xs">
-          {agent?.instructionFiles.map((p) => (
-            <li key={p} className="break-all font-mono text-white/70">{p}</li>
-          ))}
-        </ul>
-        <p className="mt-1 text-xs text-white/40">고치면 서버를 다시 켜지 않아도 다음 메시지부터 반영됩니다.</p>
+        {settings?.agents.map((a) => (
+          // 에이전트마다 Model·생각·Effort와 읽고 있는 Instruction File(교재 12장)
+          <section key={a.id} className="mt-5">
+            <h3 className={`mb-2 text-sm font-semibold ${agentStyle(a.id).text}`}>{a.name}</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <ModelSelector agentId={a.id} />
+              <ThinkingToggle agentId={a.id} />
+              <EffortLevelSelector agentId={a.id} />
+            </div>
+            <ul className="mt-2 flex flex-col gap-0.5 text-xs">
+              {a.instructionFiles.map((p) => (
+                <li key={p} className="break-all font-mono text-white/50">{p}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        <p className="mt-2 text-xs text-white/40">Instruction File은 고치면 서버를 다시 켜지 않아도 다음 메시지부터 반영됩니다.</p>
 
         <h3 className="mt-5 mb-2 text-sm font-semibold">MCP Server</h3>
         {settings && settings.mcpServers.length === 0 && (

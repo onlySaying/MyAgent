@@ -1,11 +1,10 @@
 // 프로토콜 확인용 테스트 클라이언트입니다. 화면 없이 서버와 메시지를 주고받아 봅니다.
-// 사용법: node scripts/ws-smoke.mjs "보낼 메시지" [에이전트 id]   (메시지를 빼면 설정만 확인, id를 빼면 첫 번째 에이전트)
+// 사용법: node scripts/ws-smoke.mjs "보낼 메시지"   (메시지를 빼면 설정만 확인. 메시지는 진행자 노이가 받는다)
 
 // Node.js 22+에는 브라우저와 같은 WebSocket이 기본으로 들어 있다.
 
 const url = process.env.WS_URL ?? 'ws://127.0.0.1:55558/ws';
 const text = process.argv[2];
-let agentId = process.argv[3]; // 프로토콜 v2: 대화 메시지에는 agentId가 붙는다
 const ws = new WebSocket(url);
 let id = 0;
 let lastSeq = 0;
@@ -20,15 +19,13 @@ ws.addEventListener('message', (ev) => {
 
   switch (m.type) {
     case 'settings.state':
-      console.log(`[settings] auth=${m.data.authMode}`);
+      console.log(`[settings] auth=${m.data.authMode} mode=${m.data.permissionMode}`);
       for (const a of m.data.agents)
-        console.log(`  [${a.id}] ${a.name} model=${a.modelId} thinking=${a.thinkingEnabled} effort=${a.effort} mode=${a.permissionMode} files=${a.instructionFiles.length}`);
-      agentId ??= m.data.agents[0].id;
+        console.log(`  [${a.id}] ${a.name} model=${a.modelId} thinking=${a.thinkingEnabled} effort=${a.effort} files=${a.instructionFiles.length}`);
       break;
     case 'chat.history':
-      console.log(`[history ${m.data.agentId}] ${m.data.messages.length} messages, busy=${m.data.busy}`);
-      if (m.data.agentId !== agentId) break; // 에이전트마다 하나씩 온다. 보낼 에이전트의 기록이 오면 시작
-      if (text) send('chat.send', { agentId, text });
+      console.log(`[history] ${m.data.messages.length} messages, busy=${m.data.busy}`);
+      if (text) send('chat.send', { text }); // 방의 진행자(노이)가 받는다
       else ws.close();
       break;
     case 'chat.delta':

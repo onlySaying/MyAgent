@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { useApp, useChat } from '../../store'
+import { useAgent, useApp } from '../../store'
+import { agentStyle } from '../agent-style'
 import { CodeBlock } from '../messages/tools/CodeBlock'
 import { permissionSummary } from './permission-summary'
 
@@ -9,7 +10,8 @@ import { permissionSummary } from './permission-summary'
 // 여러 기기에 동시에 뜨면 가장 먼저 누른 쪽의 결정을 따르고 나머지는 닫힙니다.
 
 export function PermissionPrompt() {
-  const pending = useChat().pendingPermission // 지금 보는 에이전트의 질문만 띄운다
+  const pending = useApp((s) => s.pendingPermission)
+  const asker = useAgent(pending?.agentId) // 누가 묻는가 (노이가 맡긴 일이면 시안)
   const decide = useApp((s) => s.decide)
 
   useEffect(() => {
@@ -42,6 +44,7 @@ export function PermissionPrompt() {
     <div className="border-t border-amber-500/30 bg-amber-950/20 px-4 py-3">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
         <div className="text-sm">
+          {asker && <span className={`mr-2 font-semibold ${agentStyle(asker.id).text}`}>{asker.name}</span>}
           <span className="font-semibold text-amber-200">허락이 필요합니다</span>
           <span className="ml-2 text-white/80">{permissionSummary(pending.name, pending.input)}</span>
         </div>

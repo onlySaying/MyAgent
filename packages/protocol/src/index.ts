@@ -10,15 +10,19 @@
 //             클라이언트는 번호가 건너뛰면 놓친 메시지가 있다는 뜻이므로 hello를 다시 보내 상태 전체를 받는다.
 // - replyTo : 어떤 요청에 대한 답인지. 서버가 먼저 보내는 방송은 비어 있다.
 //
-// 에이전트(교재 12장부터 노이·시안): 서버에는 에이전트가 여럿 있고, 각자 대화·Model 설정·Permission Mode를 따로 가진다.
-// 그래서 대화·Permission·에이전트 설정 메시지는 data에 agentId를 담는다. 어느 탭을 보고 있는지는 기기마다 다르므로 서버가 모른다.
+// 방과 에이전트(교재 12장부터 노이·시안): 대화방은 하나이고, 그 안에 에이전트가 여럿 있다.
+//   - 사용자 메시지는 방의 진행자(첫 번째 에이전트, 노이)가 받는다. 노이는 delegate_task로 시안에게 일을 맡긴다.
+//   - 답 조각(chat.delta 등)의 agentId는 "누가 말하는가(화자)"다. 화면은 이것으로 말풍선의 이름과 색을 정한다.
+//   - Model 설정은 에이전트마다 따로라서 settings.selectModel 등은 agentId를 받는다.
+//   - Permission Mode는 방 전체에 하나다.
 //
 // 서버 권위(server-authoritative): 설정·대화 같은 상태는 서버만 바꾼다.
 // 클라이언트는 "바꿔 달라"고 요청하고, 서버가 바꾼 뒤 연결된 모든 기기에 새 상태를 방송한다.
 // 그래서 PC에서 보낸 메시지가 iPad 화면에도 그대로 나타난다.
 
-export const PROTOCOL_VERSION = 2;
-// v2 (교재 12장): 에이전트가 여럿이 되어 대화·Permission·에이전트 설정 메시지에 agentId가 붙었다.
+export const PROTOCOL_VERSION = 3;
+// v2 (교재 12장): 에이전트가 여럿이 되어 에이전트 설정 메시지에 agentId가 붙었다.
+// v3: 에이전트마다 따로이던 대화를 방 하나로 합쳤다. 답 메시지의 agentId는 화자다.
 
 // ── 메시지 종류 ──
 
@@ -36,16 +40,16 @@ export const MessageType = {
   SettingsSelectModel: 'settings.selectModel', // C→S { agentId, modelId }
   SettingsSetThinking: 'settings.setThinking', // C→S { agentId, enabled }
   SettingsSetEffort: 'settings.setEffort', //     C→S { agentId, effort }
-  SettingsSetMode: 'settings.setMode', //         C→S { agentId, mode }  Permission Mode (교재 11장)
-  SettingsCycleMode: 'settings.cycleMode', //     C→S { agentId } 다음 Mode로 (Shift+Tab). 어느 Mode가 "다음"인지는 서버가 정한다
+  SettingsSetMode: 'settings.setMode', //         C→S { mode }  Permission Mode (교재 11장). 방 전체에 적용
+  SettingsCycleMode: 'settings.cycleMode', //     C→S 다음 Mode로 (Shift+Tab). 어느 Mode가 "다음"인지는 서버가 정한다
   // 화면이 "지금이 manual이니 다음은 acceptEdits"라고 계산해 보내면, 빠르게 두 번 누를 때 서버 답이 오기 전이라
   // 두 번 다 acceptEdits를 보내는 문제가 생긴다. 지금 상태를 아는 서버가 돌리면 몇 번을 눌러도 정확하다.
 
   // 대화 (교재 7장)
-  ChatSend: 'chat.send', //             C→S  { agentId, text }  응답 중이면 대기열에 들어간다
-  ChatCancel: 'chat.cancel', //         C→S  { agentId } 지금 만드는 응답을 멈추고 대기열을 비운다
+  ChatSend: 'chat.send', //             C→S  { text }  진행자(노이)가 받는다. 응답 중이면 대기열에 들어간다
+  ChatCancel: 'chat.cancel', //         C→S  지금 만드는 응답(시안의 일 포함)을 멈추고 대기열을 비운다
   ChatSystem: 'chat.system', //         S→C  시스템 안내(오류, 중지 알림)
-  ChatHistory: 'chat.history', //       S→C  에이전트 하나의 대화 전체 스냅샷 (hello에 대한 답으로 에이전트마다 하나씩)
+  ChatHistory: 'chat.history', //       S→C  대화방 전체 스냅샷 (hello에 대한 답, 재동기화)
   ChatUserMessage: 'chat.userMessage', // S→C 누군가 보낸 사용자 메시지 (모든 기기에 방송)
   ChatDelta: 'chat.delta', //           S→C  답·생각 조각
   ChatTool: 'chat.tool', //             S→C  Tool 시작·끝
@@ -55,7 +59,7 @@ export const MessageType = {
 
   // Permission (교재 10장)
   PermissionRequest: 'permission.request', //   S→C  이 Tool을 실행해도 되는지 물음 (모든 기기에)
-  PermissionDecide: 'permission.decide', //     C→S  { agentId, toolUseId, decision }
+  PermissionDecide: 'permission.decide', //     C→S  { toolUseId, decision }
   PermissionResolved: 'permission.resolved', // S→C  누군가 답했음. 다른 기기는 대화상자를 닫는다
 } as const;
 
@@ -99,9 +103,10 @@ export interface AgentRef {
 export interface SettingsState {
   models: ModelInfo[];
   authMode: AuthMode;
-  workspace: string; //             작업 폴더 경로
-  mcpServers: McpServerStatus[]; // MCP Server 연결 상태 (교재 9장). 모든 에이전트가 함께 쓴다
-  agents: AgentState[]; //          에이전트마다의 설정. settings.json의 agents 순서 그대로 (첫 번째가 기본 탭)
+  workspace: string; //                  작업 폴더 경로
+  mcpServers: McpServerStatus[]; //      MCP Server 연결 상태 (교재 9장). 모든 에이전트가 함께 쓴다
+  permissionMode: PermissionModeName; // Permission Mode (교재 11장). 방 전체에 하나
+  agents: AgentState[]; //               에이전트마다의 설정. settings.json의 agents 순서 그대로 (첫 번째가 진행자)
 }
 
 export interface AgentState {
@@ -111,7 +116,6 @@ export interface AgentState {
   thinkingEnabled: boolean;
   effort: EffortName;
   usableEfforts: EffortName[]; //        지금 Model과 생각 설정에서 고를 수 있는 단계. 화면은 이것만 켜 둔다
-  permissionMode: PermissionModeName; // Permission Mode (교재 11장)
   instructionFiles: string[]; //         지금 읽고 있는 Instruction File 경로 (교재 12장)
 }
 
@@ -120,7 +124,7 @@ export type PermissionModeName = 'manual' | 'acceptEdits' | 'plan';
 // acceptEdits: 편집 Tool은 묻지 않는다. 웹 검색 같은 다른 Tool은 manual처럼 묻는다
 // plan       : 계획만 세운다. 읽기만 하라고 안내하고, 읽기가 아닌 Tool은 항상 허용한 것이라도 매번 묻는다
 export const PERMISSION_MODES: readonly PermissionModeName[] = ['manual', 'acceptEdits', 'plan'];
-export interface SetModeData extends AgentRef { mode: PermissionModeName }
+export interface SetModeData { mode: PermissionModeName }
 
 export interface McpServerStatus {
   name: string;
@@ -136,8 +140,7 @@ export interface SetEffortData extends AgentRef { effort: EffortName }
 
 // ── 대화 ──
 
-export interface ChatSendData extends AgentRef { text: string }
-export type ChatCancelData = AgentRef;
+export interface ChatSendData { text: string }
 
 export type HistoryBlock =
   | { type: 'text'; text: string }
@@ -165,10 +168,10 @@ export type SystemLevel = 'info' | 'error';
 
 export type HistoryMessage =
   | { role: 'user'; id: string; text: string }
-  | { role: 'assistant'; id: string; blocks: HistoryBlock[]; usage: UsageLine[]; stopReason?: string }
+  | { role: 'assistant'; id: string; agentId: string; blocks: HistoryBlock[]; usage: UsageLine[]; stopReason?: string } // agentId: 화자
   | { role: 'system'; id: string; level: SystemLevel; text: string };
 
-export interface ChatHistoryData extends AgentRef {
+export interface ChatHistoryData {
   messages: HistoryMessage[];
   busy: boolean;
   queued: number;
@@ -180,7 +183,7 @@ export interface ChatHistoryData extends AgentRef {
 export type ToolKindName = 'read' | 'edit' | 'other';
 export type PermissionDecision = 'allow' | 'alwaysAllow' | 'deny';
 
-export interface PermissionRequestData extends AgentRef {
+export interface PermissionRequestData extends AgentRef { // agentId: 허락을 구하는 에이전트(보통 시안)
   messageId: string;
   toolUseId: string;
   name: string;
@@ -188,12 +191,12 @@ export interface PermissionRequestData extends AgentRef {
   kind: ToolKindName;
 }
 
-export interface PermissionDecideData extends AgentRef { toolUseId: string; decision: PermissionDecision }
-export interface PermissionResolvedData extends AgentRef { toolUseId: string; decision: PermissionDecision }
+export interface PermissionDecideData { toolUseId: string; decision: PermissionDecision }
+export interface PermissionResolvedData { toolUseId: string; decision: PermissionDecision }
 
-export interface ChatUserMessageData extends AgentRef { id: string; text: string }
+export interface ChatUserMessageData { id: string; text: string }
 
-export interface ChatDeltaData extends AgentRef {
+export interface ChatDeltaData extends AgentRef { // agentId: 화자
   messageId: string; // 이 조각이 속한 assistant 메시지
   kind: 'text' | 'thinking';
   text: string;
@@ -215,7 +218,7 @@ export interface ChatUsageData extends UsageLine, AgentRef {
   messageId: string; // costUsd는 공개 가격 기준 예상치
 }
 
-export interface ChatSystemData extends AgentRef { id: string; level: SystemLevel; text: string }
+export interface ChatSystemData { id: string; level: SystemLevel; text: string }
 
 export interface ChatTurnEndData extends AgentRef {
   messageId: string;
@@ -223,7 +226,7 @@ export interface ChatTurnEndData extends AgentRef {
   error?: string;
 }
 
-export interface ChatStatusData extends AgentRef { busy: boolean; queued: number } // queued: 대기열에 남은 메시지 수
+export interface ChatStatusData { busy: boolean; queued: number } // queued: 대기열에 남은 메시지 수
 
 export interface ErrorData { message: string }
 export interface WelcomeData { protocol: number; server: string }

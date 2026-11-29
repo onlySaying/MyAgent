@@ -1,6 +1,7 @@
 import type { HistoryBlock } from '@myagent/protocol'
 import type { ReactNode } from 'react'
 import { DefaultToolView } from './DefaultToolView'
+import { DelegateView } from './DelegateView'
 import { EditFileView, ListFilesView, ReadFileView, WriteFileView } from './FileToolViews'
 import { WebFetchView } from './WebFetchView'
 import { WebSearchView } from './WebSearchView'
@@ -23,6 +24,7 @@ const RENDERERS: Record<string, ToolView> = {
   list_files: ListFilesView,
   write_file: WriteFileView,
   edit_file: EditFileView,
+  delegate_task: DelegateView,
 }
 
 export function ToolBlock({ block }: { block: ToolBlockData }) {
