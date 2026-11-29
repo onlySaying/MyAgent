@@ -1,0 +1,23 @@
+# 개발용 보조 프로그램. 우리 서버는 PC에서 그대로 돌리고(npm run dev), Redis만 컨테이너로 띄운다.
+#   켜기:   docker compose up -d
+#   들어가기: docker compose exec redis redis-cli
+#   끄기:   docker compose down        (데이터는 볼륨에 남는다. 지우려면 down -v)
+# 설계: docs/design/realtime-redis.md
+services:
+  redis:
+    image: redis:8-alpine
+    container_name: myagent-redis
+    ports:
+      - "127.0.0.1:6379:6379" # 이 PC에서만. 앞의 127.0.0.1을 빼면 모든 네트워크에 열린다(Redis는 기본 비밀번호가 없다)
+    volumes:
+      - redis-data:/data #      컨테이너를 지워도 스트림·키가 남는다
+    command: redis-server --appendonly yes # AOF: 명령을 디스크에도 적어서 Redis를 다시 켜도 남는다
+    restart: unless-stopped #   PC를 다시 켜고 Docker Desktop이 뜨면 같이 뜬다
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  redis-data:

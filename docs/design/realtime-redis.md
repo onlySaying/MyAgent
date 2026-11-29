@@ -1,0 +1,114 @@
+# 설계: 실시간 동기화 + Redis
+
+상태: **설계 확정** (구현 전, 2026-11-30)
+
+## 0. 지금 있는 것과 없는 것
+
+이미 있는 것 (서버 한 대 안에서):
+- 서버 권위 상태 복제: 설정·대화가 바뀌면 `ConnectionHub.broadcast`가 연결된 모든 기기에 방송한다
+- 재접속하면 `hello` → 상태 전체(`settings.state` + `chat.history`)를 다시 받는다
+- `seq`는 **연결마다** 1부터. 건너뛰면 상태 전체를 다시 받는다
+
+없는 것:
+| 문제 | 지금 | 이 설계 후 |
+|---|---|---|
+| iPhone 화면이 잠겼다 깨면 | 대화방 전체를 다시 받음(길어질수록 커짐) | 놓친 이벤트만 이어받기 |
+| 누가 붙어 있는지 | 서버 로그에 "총 2" 숫자뿐 | 기기 목록(PC·iPad·iPhone), 노이·시안도 안다 |
+| 서버가 둘 이상이면 | 각자 자기 연결에만 방송 → 화면이 갈라짐 | Redis로 모든 노드가 같은 방송을 받음 |
+| 밖(iPad·iPhone)에서 접속 | 127.0.0.1만 열려 있음, 인증 없음 | Tailscale 주소 + 기기 토큰 |
+| 19장 외부 작업 상태 | 메모리(재시작하면 사라짐) | Redis 키 + TTL |
+
+**영구 데이터는 SQLite, 실시간·휘발성 데이터는 Redis.** 대화 기록은 계속 SQLite에 있다. Redis가 날아가도 잃는 것은 "놓친 이벤트 재생"과 "접속 목록"뿐이고, 그때는 지금처럼 상태 전체를 보낸다.
+
+## 1. 방 이벤트 스트림 (Redis Streams)
+
+모든 방송을 **방 단위 번호(eventId)**가 붙은 이벤트로 바꾼다.
+
+```
+ConnectionHub.broadcast(type, data)
+   → EventBus.publish(type, data)
+        → XADD room:events MAXLEN ~ 5000 * type <type> data <json>    (id 예: 1764480000000-0)
+   ← 각 노드의 구독 루프: XREAD BLOCK 0 STREAMS room:events $
+        → 자기 노드에 붙은 화면 연결에 send (eventId 포함)
+```
+
+- `seq`(연결마다)는 그대로 두고, 방송 봉투에 `eventId`를 하나 더 붙인다. 답(replyTo)은 스트림에 넣지 않는다(그 기기에만 가는 것)
+- **이어받기**: 재접속 때 `hello { lastEventId }` →
+  - 그 id가 아직 스트림에 있으면 `XRANGE room:events (lastEventId +` 로 놓친 것만 보낸다
+  - 너무 오래됐거나(MAXLEN 밖) `chat.history`·`/clear`가 끼어 있으면 지금처럼 상태 전체
+- 왜 Pub/Sub가 아니라 Streams인가: Pub/Sub는 듣고 있지 않던 순간의 메시지를 버린다. Streams는 남아 있어서 "놓친 것만 다시"가 된다. 게임 서버의 재접속 처리와 같은 문제다
+- `chat.delta`(답 조각)도 스트림에 들어간다. 답 하나에 수백 개라 MAXLEN을 넉넉히 두고, 측정해서 조정한다(조각을 모아 보내는 것은 측정 뒤에 판단)
+
+## 2. 접속 상태 (Presence)
+
+```
+SET presence:{deviceId} {"name":"iPhone","node":"n1","since":...} EX 60   ← ping(20초)마다 갱신
+SCAN presence:*                                                           ← 목록
+```
+- 기기 이름은 첫 접속 때 화면이 정한다(브라우저 UA로 PC/iPad/iPhone 추정, 바꿀 수 있음). `localStorage`에 deviceId
+- 키가 만료되면 끊긴 것. 노드가 죽어도 60초 뒤 저절로 정리된다(서버 메모리 방식은 노드가 죽으면 정리할 주체가 없다)
+- 바뀌면 `presence.state` 방송 → 화면 위쪽에 접속 기기 표시
+- **노이·시안도 안다**: 지침 끝(기억 노트 옆)에 "주인님은 지금 iPhone으로 접속 중" 한 줄. 폰이면 짧게 답하라는 지시를 페르소나에 둔다
+  - 이 줄이 바뀌면 Prompt Cache 앞부분이 바뀌므로, 기기가 바뀔 때만 바뀌게 한다(측정)
+
+## 3. 노드 둘로 늘리기 (게이트웨이 분리)
+
+서버 하나를 **역할 둘**로 나눌 수 있게 한다.
+- `core`: 노이·시안(AgentRunner)이 사는 노드. 하나뿐
+- `gateway`: WebSocket 연결만 받는 노드. 여러 개 가능. 받은 요청은 Redis로 core에 넘긴다
+
+```
+iPhone ─ws─ gateway(55559) ─┐                 ┌─ XADD room:events ─→ 모든 gateway·core가 XREAD
+PC     ─ws─ core(55558) ────┼─ Redis ─────────┤
+                            └─ XADD room:commands → core만 XREADGROUP(소비자 그룹, 처리 후 XACK)
+```
+- 요청(chat.send 등)은 `room:commands` 스트림 + 소비자 그룹. core가 죽었다 살아나도 처리 안 된 요청이 남는다
+- 지금은 한 PC라 꼭 필요하지는 않다. **게임 서버의 "게이트웨이 / 게임 로직" 분리와 같은 구조를 실제로 돌려 보는 것**이 목적이다. 측정: 노드를 건너는 방송 지연(같은 노드 vs 다른 노드)
+- 단계를 나눠서 1·2를 먼저 하고, 3은 그 뒤에 한다
+
+## 4. 밖에서 접속 (iPad·iPhone)
+
+- `HOST`를 Tailscale 주소로도 연다(127.0.0.1 + 100.x.x.x). 공유기 포트 개방은 하지 않는다
+- **기기 토큰**: 노이·시안은 파일을 고칠 수 있으므로 Tailscale 안이라도 인증한다
+  - PC 화면에서 "기기 추가" → 1회용 코드(QR) → 새 기기가 코드로 토큰을 받음 → `hello { token }`
+  - 127.0.0.1 접속은 토큰 없이 허용(지금과 같음)
+  - 토큰은 SQLite(영구), 1회용 코드는 Redis `pair:{code}` EX 300(5분 뒤 저절로 사라짐 — TTL이 딱 맞는 자리)
+- PWA: `manifest.json` + 아이콘으로 홈 화면에 추가. 오프라인 기능은 안 함
+
+## 5. 작은 것
+
+- 19장 `RemoteTaskStore`: `task:{id}` 해시 + EXPIRE 1일. 서버를 다시 켜도 `get_task_result`가 된다
+- 5장 웹 페이지 캐시(15분): `webcache:{url}` EX 900
+
+## 6. 코드 구조
+
+- `realtime/event-bus.ts`: 인터페이스 `EventBus { publish, subscribe, since(lastId) }`
+  - `RedisEventBus`(Streams), `MemoryEventBus`(지금 동작 + 메모리 링 버퍼 이어받기)
+- `presence/presence.service.ts`: `PresenceStore` 인터페이스, Redis·메모리 구현
+- settings.json `redis: { url: "redis://127.0.0.1:6379" }` — **없거나 접속 실패면 메모리 구현으로**(경고 한 줄). Redis를 안 켜도 노이·시안은 그대로 돈다
+- Teammate 프로세스는 Redis를 쓰지 않는다(일회용, 지금 WebSocket IPC 그대로)
+- Redis 명령은 이 두 파일과 RemoteTaskStore 구현에만. SQLite 때와 같은 원칙
+- 클라이언트 라이브러리: `redis`(node-redis v5, Redis 공식). 구독(XREAD BLOCK)용 연결은 따로 하나 더(BLOCK 중에는 다른 명령을 못 보냄)
+
+## 7. 측정 (전·후)
+
+1. iPhone 재접속 때 받는 바이트: 지금(상태 전체) vs 이어받기 — 대화 짧을 때·길 때
+2. 방송 지연: 메모리 vs Redis(같은 노드) vs Redis(다른 노드). 답 조각 1000개 기준 p50/p99
+3. 답 하나당 스트림 항목 수 → MAXLEN 결정
+
+## 8. 순서
+
+| 단계 | 내용 | Redis 필요 |
+|---|---|---|
+| A | Redis 설치, EventBus(Streams) + 이어받기, 측정 1·2 | O |
+| B | Presence + 화면 표시 + 노이·시안이 기기를 앎 | O |
+| C | 밖에서 접속: Tailscale + 기기 토큰(페어링) + PWA | 1회용 코드만 |
+| D | 게이트웨이 노드 분리, 측정 2(다른 노드) | O |
+| E | RemoteTaskStore·웹 캐시 TTL | O |
+
+## 9. 정한 것
+
+1. **Redis는 Docker로** (Docker Desktop, WSL2 위). 저장소 루트 `docker-compose.yml`에 Redis만 둔다. 우리 서버는 PC에서 그대로 돌린다(개발 중 흔한 구성: 의존 프로그램은 컨테이너, 내 코드는 PC)
+   - `redis:8-alpine`, 포트는 `127.0.0.1:6379`에만(기본 비밀번호가 없으므로), 볼륨 + AOF로 다시 켜도 스트림이 남음, healthcheck
+   - D단계에서 우리 서버도 이미지로 만들어 core 1 + gateway 2 + Redis를 compose 한 번에 띄운다
+2. **범위**: A~C 먼저, D·E는 그 뒤
