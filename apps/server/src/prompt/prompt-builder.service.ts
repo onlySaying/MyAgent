@@ -6,7 +6,6 @@ import type { AgentProfile } from '../core/agent-settings.js';
 import type { ModelRequest } from '../provider/model-provider.js';
 import { ToolRegistry } from '../tool/tool-registry.service.js';
 import { readInstructionFiles, wrapInstructions } from './instruction-files.js';
-import { delegateDefinition } from '../agent/delegate.js';
 
 // System Prompt를 짓고 Model 호출 하나의 재료(ModelRequest)를 만듭니다. (교재 4장 PromptBuilder)
 
@@ -35,8 +34,6 @@ export class PromptBuilder {
     const systemPrompt = this.buildSystemPrompt(agent.profile);
     const tools = this.tools.getDefinitions((kind) => agent.session.canUseKind(kind));
     // 이 에이전트에게 준 분류의 Tool만 보냅니다. 노이에게는 edit Tool이 없습니다.
-    if (agent.teammates.length > 0) tools.push(delegateDefinition(agent.teammates));
-    // 동료가 있는 진행자(노이)에게만 delegate_task를 줍니다. 맨 뒤에 붙여 다른 Tool 순서(캐시)를 건드리지 않습니다.
     const instructions = wrapInstructions(readInstructionFiles(agent.profile), agent.profile.name);
     // [12장] 지침을 한 번만 읽어 요청과 지문에 함께 씁니다. 두 번 읽으면 그 사이에 파일이 바뀌어 둘이 어긋날 수 있습니다.
     return {

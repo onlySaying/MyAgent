@@ -1,6 +1,7 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import { AgentHub } from './agent/agent-hub.service.js';
 import { AgentRunner } from './agent/agent-runner.service.js';
+import { TurnDirector } from './agent/turn-director.service.js';
 import { ChatStore } from './chat/chat-store.service.js';
 import { AgenticLoop } from './agent/agentic-loop.service.js';
 import { AuthConfig } from './auth/auth-config.service.js';
@@ -47,6 +48,7 @@ class HealthController {
     // 노이·시안처럼 에이전트마다 따로 가지는 상태(AgentSession, ModelSettings)는
     // DI에 등록하지 않고 AgentHub가 settings.json의 agents 수만큼 만든다(교재 12장 확장).
     AgenticLoop,
+    TurnDirector, // 대화방의 다음 화자를 정한다(보조 Model)
 
     PromptBuilder, //                                      ── Prompt Module ──
 

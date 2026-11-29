@@ -24,6 +24,9 @@ import { ConnectionHub } from '../realtime/connection-hub.service.js';
 import { ToolRegistry } from '../tool/tool-registry.service.js';
 import { AgentHub } from './agent-hub.service.js';
 import { AgenticLoop, type LoopEvent } from './agentic-loop.service.js';
+import type { Agent } from './agent.js';
+import type { MessageSpan } from '../conversation/conversation.js';
+import { TurnDirector, USER, type RoomLine } from './turn-director.service.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -37,9 +40,12 @@ import { AgenticLoop, type LoopEvent } from './agentic-loop.service.js';
 // C#은 ConcurrentQueue + SemaphoreSlim으로 여러 스레드를 줄 세우지만,
 // Node.js는 스레드가 하나라 평범한 배열과 "지금 돌고 있는가" 표시 하나로 충분합니다.
 //
-// 대화방은 하나입니다(교재 12장 확장). 사용자 메시지는 진행자(노이)의 Agentic Loop로 들어가고,
-// 노이가 delegate_task로 시안을 부르면 시안의 이벤트가 감싸여(delegated) 같은 흐름으로 옵니다.
-// 이 클래스는 이벤트마다 "누가 말하는가(화자)"와 "어느 말풍선인가"를 정해 방송합니다.
+// 대화방은 하나입니다(교재 12장 확장). 노이와 시안이 단톡방처럼 번갈아 말합니다.
+//
+//   주인님 말 → 감독(TurnDirector)에게 "다음은 누구?" → 그 에이전트의 Agentic Loop 한 번 → 다시 묻기 → … → "주인님" → 멈춤
+//
+// 에이전트는 방의 대화를 자기 대화 기록의 user 메시지로 받습니다. 지난번 자기 차례 뒤로 다른 사람이 한 말을
+// "주인님: …", "노이: …"처럼 이름을 붙여 한 덩어리로 넣습니다(digest). 자기 말은 이미 assistant로 들어 있습니다.
 
 interface QueuedMessage {
   id: string;
@@ -53,6 +59,8 @@ export class AgentRunner {
   private running = false;
   private abort?: AbortController;
   private pending?: { data: PermissionRequestData; decide: (d: PermissionDecision) => void };
+  private readonly room: RoomLine[] = [];
+  // 방에서 오간 말(글만). 감독이 차례를 정할 때와 에이전트에게 새 대화를 넘길 때 씁니다.
   // 답을 기다리는 Permission 질문입니다. 화면이 아니라 서버에 두므로 페이지를 새로 고쳐도 사라지지 않습니다.
 
   constructor(
@@ -63,6 +71,7 @@ export class AgentRunner {
     private readonly models: ModelRegistry,
     private readonly providers: ProviderRegistry,
     private readonly tools: ToolRegistry,
+    private readonly director: TurnDirector,
   ) {}
 
   announce(level: SystemLevel, text: string): void {
@@ -137,50 +146,50 @@ export class AgentRunner {
       return;
     }
 
-    const span = lead.beginSpan(msg.text, this.tools.namesOfKind('edit'));
-    this.store.addUser(span.id, msg.text);
-    this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: span.id, text: msg.text });
-
-    // 진행자의 말풍선. 동료가 일을 마치면 새 말풍선을 연다(그래야 "노이 → 시안 → 노이" 순서로 보인다).
-    let leadMessageId = this.store.open(lead.id);
-    let openTeammate: string | undefined; // 일하는 중인 동료의 말풍선(중지되면 닫아 줘야 한다)
+    const userMessageId = randomUUID();
+    this.room.push({ speaker: USER, text: msg.text });
+    this.store.addUser(userMessageId, msg.text);
+    this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text });
 
     this.abort = new AbortController();
-    let ended = false;
+    const signal = this.abort.signal;
+    let current: { agent: Agent; span: MessageSpan; messageId: string; ended: boolean } | undefined;
+    // 지금 말하는 중인 에이전트. 중지·오류로 빠져나가면 이 에이전트의 기록을 고치고 말풍선을 닫는다.
 
     try {
-      for await (const evt of this.loop.run(lead, span, this.abort.signal)) {
-        switch (evt.kind) {
-          case 'delegateStart':
-            this.store.open(evt.agentId, evt.messageId);
-            openTeammate = evt.messageId;
-            break;
-          case 'delegated':
-            this.emit(evt.event, evt.agentId, evt.messageId);
-            break;
-          case 'delegateEnd':
-            openTeammate = undefined;
-            leadMessageId = this.store.open(lead.id);
-            break;
-          case 'turnEnd':
-            ended = true;
-            this.emit(evt, lead.id, leadMessageId);
-            break;
-          default:
-            this.emit(evt, lead.id, leadMessageId);
+      let turns = 0;
+      for (let next = await this.director.next(this.room, turns, signal); next !== USER; next = await this.director.next(this.room, turns, signal)) {
+        const agent = this.agents.get(next);
+        if (!agent) break;
+
+        const span = agent.beginSpan(this.digest(agent), this.tools.namesOfKind('edit'));
+        current = { agent, span, messageId: this.store.open(agent.id), ended: false };
+
+        let stopReason = 'error';
+        for await (const evt of this.loop.run(agent, span, signal)) {
+          if (evt.kind === 'turnEnd') {
+            stopReason = evt.stopReason;
+            current.ended = true;
+          }
+          this.emit(evt, agent.id, current.messageId);
         }
+
+        const said = spokenText(span);
+        if (said) this.room.push({ speaker: agent.id, text: said });
+        if (stopReason !== 'end_turn') agent.session.conversation.repairAfterFailure(span);
+        current = undefined;
+        turns++;
+        if (stopReason !== 'end_turn') break; // 끊기거나 거절되면 주인님 차례로
       }
     } catch (e) {
-      const aborted = this.abort.signal.aborted;
+      const aborted = signal.aborted;
       if (!aborted) this.log.error(`응답 생성 실패: ${String(e)}`);
       this.system(aborted ? 'info' : 'error', aborted ? '응답을 중지했습니다.' : describeError(e));
     } finally {
-      if (!ended) {
+      if (current && !current.ended) {
         // 끝 표시 없이 빠져나왔다(오류, 중지). 기록을 고치고 화면의 진행 표시를 닫는다.
-        lead.session.conversation.repairAfterFailure(span);
-        const stopReason = this.abort.signal.aborted ? 'cancelled' : 'error';
-        if (openTeammate) this.endMessage(openTeammate, stopReason);
-        this.endMessage(leadMessageId, stopReason);
+        current.agent.session.conversation.repairAfterFailure(current.span);
+        this.endMessage(current.messageId, signal.aborted ? 'cancelled' : 'error');
       }
       this.abort = undefined;
       if (this.pending) {
@@ -190,6 +199,17 @@ export class AgentRunner {
         this.hub.broadcast<PermissionResolvedData>(MessageType.PermissionResolved, { toolUseId, decision: 'deny' });
       }
     }
+  }
+
+  private digest(agent: Agent): string {
+    // 이 에이전트가 지난번 자기 차례 뒤로 못 들은 말을 이름표를 붙여 모읍니다.
+    //   주인님: Items.csv에 큰 물약 넣어 줘
+    //
+    //   노이: 언니~ 일감 왔어요!
+    const fresh = this.room.slice(agent.seen).filter((l) => l.speaker !== agent.id);
+    agent.seen = this.room.length;
+    const label = (id: string) => (id === USER ? '주인님' : (this.agents.get(id)?.profile.name ?? id));
+    return fresh.map((l) => `${label(l.speaker)}: ${l.text}`).join('\n\n');
   }
 
   private emit(evt: LoopEvent, agentId: string, messageId: string): void {
@@ -258,6 +278,13 @@ export class AgentRunner {
   private broadcastStatus(): void {
     this.hub.broadcast<ChatStatusData>(MessageType.ChatStatus, { busy: this.running, queued: this.queue.length });
   }
+}
+
+function spokenText(span: MessageSpan): string {
+  // 이번 차례에 에이전트가 쓴 글 전부(Tool 사이사이의 말 포함). 다른 에이전트와 감독은 이 글만 봅니다.
+  return span.assistantSpans
+    .flatMap((a) => a.assistantBlocks.flatMap((b) => (b.type === 'text' && b.content.trim() ? [b.content.trim()] : [])))
+    .join('\n');
 }
 
 function describeError(e: unknown): string {

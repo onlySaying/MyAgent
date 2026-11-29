@@ -50,7 +50,7 @@ export function ChatInput() {
         <textarea
           ref={area}
           className="max-h-48 min-h-[44px] w-full resize-none bg-transparent px-2 py-1.5 outline-none placeholder:text-white/30"
-          placeholder={connected ? `${agents?.[0]?.name ?? ''}에게 말 걸기 (일은 ${agents?.[1]?.name ?? '동료'}에게 맡겨요)` : '서버에 연결하는 중…'}
+          placeholder={connected ? `${agents?.map((a) => a.name).join('·') ?? ''}에게 말 걸기` : '서버에 연결하는 중…'}
           rows={1}
           value={text}
           onChange={(e) => setText(e.target.value)}

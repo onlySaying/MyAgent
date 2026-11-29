@@ -10,15 +10,13 @@ export class AgentHub {
   // Nest DI가 만드는 Singleton은 이것 하나이고, 에이전트들은 이 안에서 평범한 new로 만듭니다.
   // 에이전트 수가 설정 파일로 정해지기 때문입니다(DI 등록은 코드에 고정된 개수만 할 수 있다).
   //
-  // 첫 번째 에이전트가 방의 진행자(lead)입니다. 사용자 메시지는 진행자가 받고, 나머지는 진행자의 동료가 됩니다.
+  // 첫 번째 에이전트가 방의 진행자(lead)입니다. 감독이 판단을 못 하면 진행자가 주인님 말에 답합니다.
 
   private readonly agents = new Map<string, Agent>();
   private readonly modeListeners = new Set<() => void>();
 
   constructor(settings: AgentSettings, models: ModelRegistry) {
     for (const profile of settings.data.agents) this.agents.set(profile.id, new Agent(profile, models));
-    const [lead, ...rest] = this.all();
-    lead.teammates = rest; // 노이 → 시안
   }
 
   get lead(): Agent {
