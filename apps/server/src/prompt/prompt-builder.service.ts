@@ -7,6 +7,8 @@ import type { ModelRequest } from '../provider/model-provider.js';
 import { ToolRegistry } from '../tool/tool-registry.service.js';
 import { readInstructionFiles, wrapInstructions } from './instruction-files.js';
 import { SkillRegistry } from '../skill/skill-registry.service.js';
+import { Runtime } from '../core/runtime.js';
+import type { ToolDefinition } from '../tool/agent-tool.js';
 
 // System Prompt를 짓고 Model 호출 하나의 재료(ModelRequest)를 만듭니다. (교재 4장 PromptBuilder)
 
@@ -37,7 +39,7 @@ export class PromptBuilder {
     const settings = agent.settings;
     const model = settings.current;
     const systemPrompt = this.buildSystemPrompt(agent.profile);
-    const tools = this.tools.getDefinitions((kind) => agent.session.canUseKind(kind));
+    const tools = this.toolsFor(agent);
     // 이 에이전트에게 준 분류의 Tool만 보냅니다. 노이에게는 edit Tool이 없습니다.
     const instructions = wrapInstructions(readInstructionFiles(agent.profile), agent.profile.name);
     // [12장] 지침을 한 번만 읽어 요청과 지문에 함께 씁니다. 두 번 읽으면 그 사이에 파일이 바뀌어 둘이 어긋날 수 있습니다.
@@ -57,11 +59,22 @@ export class PromptBuilder {
     };
   }
 
+  toolsFor(agent: Agent): ToolDefinition[] {
+    // 이 에이전트에게 보낼 Tool 정의. TokenTracker도 같은 목록을 잽니다.
+    //   - settings.json의 toolKinds에 있는 분류만
+    //   - team Tool(교재 18장)은 Team Lead의 작업 담당(edit를 쓸 수 있는 에이전트, 시안)에게만. Teammate 프로세스에는 없다
+    return this.tools.getDefinitions((kind, name) => {
+      if (!agent.session.canUseKind(kind)) return false;
+      if (name === 'team') return !Runtime.isTeammate && agent.session.canUseKind('edit');
+      return true;
+    });
+  }
+
   buildSystemPrompt(profile: Pick<AgentProfile, 'id' | 'name' | 'role'>, skip: Section = Section.None): string {
     // System Prompt는 노이·시안이 첫 문장(이름, 역할)만 다릅니다. 성격은 페르소나 Instruction File이 맡습니다.
     const parts: string[] = [];
     const { name, role } = profile;
-    if (!has(skip, Section.Identity)) parts.push(identity(name, role));
+    if (!has(skip, Section.Identity)) parts.push(identity(name, role) + (Runtime.teammate ? teamRole(Runtime.teammate.name, Runtime.teammate.team) : ''));
     if (!has(skip, Section.Harness)) parts.push(harness(name, AgentPaths.rootPath));
     if (!has(skip, Section.DoingTasks)) parts.push(DOING_TASKS);
     if (!has(skip, Section.ActionsWithCare)) parts.push(ACTIONS_WITH_CARE);
@@ -90,6 +103,18 @@ Use the instructions below and the tools available to you to assist the user.
 IMPORTANT: You must NEVER guess file names, paths, or values.
 Always check the current state first.
 `;
+
+const teamRole = (name: string, team: string) => `
+## Team Role
+You are a TEAMMATE named "${name}" in agent team "${team}". You are NOT the leader.
+The team leader started you to do one specific task.
+- Focus on the task in your first message. Messages from the leader arrive labeled "Team Lead:".
+- When you finish a turn, your final text reply is sent to the leader automatically as your report.
+  Make it complete and self-contained: what you did, the results, exact file paths, anything you could not do.
+- Nobody approves your tool calls, so stay inside your task. Do not delete or overwrite files you were not asked to change.
+- You cannot talk to the user directly. If you are blocked, say what you need in your report.
+`;
+// 교재 18.4절: 이 안내가 없으면 Teammate가 자기를 Team Lead로 알고 엉뚱하게 일한다.
 
 const harness = (name: string, workspace: string) => `# Harness
 - Text you output outside of tool use is displayed to the user as GitHub-flavored

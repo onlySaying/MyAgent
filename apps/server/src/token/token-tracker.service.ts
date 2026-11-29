@@ -51,7 +51,7 @@ export class TokenTracker {
     const system = this.prompt.buildSystemPrompt(agent.profile, Section.Skills);
     const instructions = wrapInstructions(readInstructionFiles(agent.profile), agent.profile.name) ?? '';
     const skills = this.skills.listingPrompt(agent.id) ?? '';
-    const tools = this.tools.getDefinitions((kind) => agent.session.canUseKind(kind));
+    const tools = this.prompt.toolsFor(agent);
 
     const key = JSON.stringify([model.id, system, instructions, skills, tools.map((t) => t.name)]);
     // "무엇이든 바뀌면 다시 잰다"를 문자열 비교 한 번으로(교재의 record MeasureKey). Model마다 Tokenizer가 다를 수 있어 Model도 넣는다.

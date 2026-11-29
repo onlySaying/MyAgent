@@ -9,6 +9,9 @@ export class ClientConnection {
   private nextSeq = 0;
   // 이 연결에 보낸 메시지 번호. 1부터 올라간다. 클라이언트는 번호가 건너뛰면 놓친 메시지가 있다고 판단한다.
 
+  teammate?: string;
+  // Teammate 프로세스의 연결이면 그 이름(교재 18장). 토큰을 확인한 뒤에만 채운다. 화면용 방송(chat.* 등)은 받지 않는다.
+
   lastSeen = Date.now();
   // 마지막으로 메시지를 받은 시각. 하트비트가 끊긴 연결을 정리할 때 쓴다.
 

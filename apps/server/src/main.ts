@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { AppModule } from './app.module.js';
 import { AgentPaths } from './core/agent-paths.js';
 import { AgentSettings } from './core/agent-settings.js';
+import { Runtime } from './core/runtime.js';
 
 // 서버 시작점입니다. (교재 6장 Program.cs → 8.2절: 작업 폴더와 포트)
 //
@@ -23,6 +24,8 @@ const { values: args } = parseArgs({
 });
 
 AgentPaths.initialize((args.workspace as string | undefined) ?? process.env.MYAGENT_WORKSPACE ?? path.resolve(here, '../../../Workspace'));
+Runtime.initialize(process.env.MYAGENT_TEAMMATE);
+// Team Lead가 이 프로세스를 Teammate로 띄웠으면 환경 변수에 팀 정보가 있다(교재 18장).
 
 const HOST = process.env.HOST ?? '127.0.0.1';
 // 지금은 이 PC에서만 접속한다. iPad·iPhone을 붙일 때 Tailscale 주소로 넓힌다.
@@ -45,8 +48,10 @@ async function bootstrap() {
   }
 
   app.enableShutdownHooks();
+  Runtime.setPort(port);
   await app.listen(port, HOST);
-  console.log(`MyAgent 서버 (${settings.agents.map((a) => a.name).join(", ")}): http://${HOST}:${port}  (WebSocket: /ws)`);
+  const who = Runtime.teammate ? `Teammate ${Runtime.teammate.name} @ ${Runtime.teammate.team}` : settings.agents.map((a) => a.name).join(', ');
+  console.log(`MyAgent 서버 (${who}): http://${HOST}:${port}  (WebSocket: /ws)`);
   console.log(`작업 폴더: ${AgentPaths.rootPath}`); // settings.json과 Skill(.myagent/skills)은 시작할 때 한 번만 읽는다. 고치면 서버를 다시 켠다
 }
 

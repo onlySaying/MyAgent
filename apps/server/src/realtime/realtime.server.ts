@@ -5,6 +5,7 @@ import { WebSocketServer } from 'ws';
 import { MessageType } from '@myagent/protocol';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
 import { AgentHub } from '../agent/agent-hub.service.js';
+import { AgentTeam } from '../team/agent-team.service.js';
 import { ClientConnection } from './client-connection.js';
 import { ConnectionHub } from './connection-hub.service.js';
 import { MessageRouter } from './message-router.service.js';
@@ -26,6 +27,7 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
     private readonly router: MessageRouter,
     private readonly mcp: McpConnector,
     private readonly agents: AgentHub,
+    private readonly team: AgentTeam,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -43,7 +45,10 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
         if (!msg) return client.send(MessageType.Error, { message: 'Malformed message.' });
         this.router.handle(client, msg);
       });
-      socket.on('close', () => this.hub.remove(client));
+      socket.on('close', () => {
+        this.hub.remove(client);
+        this.team.detach(client);
+      });
       socket.on('error', (e) => this.log.warn(`소켓 오류 ${client.remote}: ${e.message}`));
     });
 
@@ -51,6 +56,7 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
     this.mcp.onChanged(broadcastSettings);
     this.agents.onModeChanged(broadcastSettings);
     this.agents.onContextChanged(broadcastSettings); // 교재 16장: 차례가 끝날 때마다 미터 값
+    this.team.onChanged(broadcastSettings); //          교재 18장: 팀 탭
     for (const a of this.agents.all()) a.settings.onChanged(broadcastSettings); // Model 설정은 에이전트마다 따로
     // 서버 권위 상태 복제: 어느 기기에서 설정을 바꾸든, MCP Server가 붙거나 끊기든 모든 기기에 새 상태를 방송한다.
 

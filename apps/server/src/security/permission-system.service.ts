@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { AgentSession } from '../agent/agent-session.service.js';
 import { ToolRegistry } from '../tool/tool-registry.service.js';
+import { Runtime } from '../core/runtime.js';
 
 // Tool 실행 Permission입니다. (교재 10.1·11.2절 PermissionSystem)
 // Tool의 분류(ToolKind)와 에이전트의 Permission Mode를 보고 실행해도 되는지 판정합니다.
@@ -26,6 +27,10 @@ export class PermissionSystem {
   check(session: AgentSession, toolName: string): PermissionCheck {
     const kind = this.tools.kindOf(toolName) ?? 'other';
     const mode = session.permissionMode;
+
+    if (Runtime.isTeammate) return 'allow';
+    // Teammate는 모든 Tool을 묻지 않고 실행합니다(교재 18.1절). 화면을 하나하나 열어 승인할 수 없기 때문입니다.
+    // 대신 Team Lead가 팀을 만들기 전에 계획을 보여 주고 사용자의 승인을 받습니다(team Tool 설명).
 
     if (kind === 'read') return 'allow'; //                          읽기는 어느 Mode에서나 묻지 않는다
     if (mode === 'plan') return 'ask'; //                            계획 중에는 항상 허용한 Tool이라도 매번 묻는다

@@ -27,6 +27,7 @@ export class MentionMiddleware implements AgentMiddleware {
   constructor(private readonly agents: AgentHub) {}
 
   async invoke(input: RoomInput, next: Handler): Promise<void> {
+    if (input.from) return next(input); // Teammate의 보고 속 @는 사용자의 Mention이 아니다
     const text = input.modelText ?? input.text;
     const tokens = [...text.matchAll(/(?:^|\s)@(\S+)/g)].map((m) => m[1]);
     if (tokens.length === 0) return next(input);

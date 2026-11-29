@@ -21,6 +21,7 @@ export interface RoomInput {
   modelText?: string; // Model(노이·시안)에게 갈 글. Skill이면 Skill 지시로 바뀐다(14.4절). 없으면 text
   addressed?: string[]; // @노이, @시안으로 부른 에이전트 id. 이 순서로 먼저 말한다(MentionMiddleware)
   attachment?: string; //  @파일·폴더의 내용. 처음 말하는 에이전트에게만 붙인다(MentionMiddleware)
+  from?: string; //         교재 18장: Teammate의 보고면 그 Teammate 이름. 사용자 메시지가 아니다
   images?: { mediaType: string; data: string }[]; // 교재 17장: 첨부 이미지. 이것도 처음 말하는 에이전트에게만
 }
 
@@ -64,6 +65,7 @@ export class CommandMiddleware implements AgentMiddleware {
   ) {}
 
   async invoke(input: RoomInput, next: Handler): Promise<void> {
+    if (input.from) return next(input); // Teammate의 보고는 사용자의 명령이 아니다(교재 18장)
     if (this.commands.has(input.text)) return this.commands.execute(input.text, this.context());
     const instruction = input.text.startsWith('/') ? this.skills.instructionFromSlash(input.text) : undefined;
     if (instruction) return next({ ...input, modelText: instruction });

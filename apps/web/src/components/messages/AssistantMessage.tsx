@@ -25,7 +25,9 @@ export function AssistantMessage({ message }: { message: Assistant }) {
 
   return (
     <div className={`flex flex-col gap-2 border-l-2 pl-3 ${style.border}`}>
-      {speaker && <div className={`text-xs font-semibold ${style.text}`}>{speaker.name}</div>}
+      {(speaker || message.agentId?.startsWith('team:')) && (
+        <div className={`text-xs font-semibold ${style.text}`}>{speaker?.name ?? `팀원 ${message.agentId.slice(5)} · 보고`}</div>
+      )}
       {/* 화자 이름. 노이와 시안의 말풍선이 한 방에 섞이므로 누가 말하는지 표시한다 */}
       {message.blocks.map((b, i) => {
         switch (b.type) {

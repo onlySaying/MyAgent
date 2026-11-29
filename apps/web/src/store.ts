@@ -48,6 +48,8 @@ interface AppState {
   lastError?: string
   pendingPermission?: PermissionRequestData // 답을 기다리는 Permission 질문 (교재 10장). agentId가 묻는 에이전트
   mention?: MentionItemsData // @ 팝업 목록 (교재 15장). 이 기기만의 상태라 서버가 방송하지 않는다
+  view: string // 'room'(대화방) 또는 보고 있는 Teammate 이름 (교재 18장 탭). 이 기기만의 상태
+  setView: (view: string) => void
 
   queryMention: (query: string) => void
   clearMention: () => void
@@ -209,6 +211,8 @@ export const useApp = create<AppState>((set, get) => {
 
   return {
     connection: 'connecting',
+    view: 'room',
+    setView: (view) => set({ view }),
     messages: [],
     busy: false,
     queued: 0,

@@ -7,4 +7,7 @@ const STYLES: Record<string, { text: string; dot: string; border: string }> = {
 }
 const DEFAULT = { text: 'text-sky-300', dot: 'bg-sky-400', border: 'border-sky-400/40' }
 
-export const agentStyle = (agentId: string | undefined) => (agentId && STYLES[agentId]) || DEFAULT
+const TEAMMATE = { text: 'text-amber-200', dot: 'bg-amber-300', border: 'border-amber-300/30' } // 팀원 보고(교재 18장)
+
+export const agentStyle = (agentId: string | undefined) =>
+  agentId?.startsWith('team:') ? TEAMMATE : (agentId && STYLES[agentId]) || DEFAULT

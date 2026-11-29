@@ -28,6 +28,9 @@ import { EditFileTool, ListFilesTool, ReadFileTool, WriteFileTool } from './tool
 import { WebFetchTool } from './tool/tools/web-fetch.tool.js';
 import { WebSearchTool } from './tool/tools/web-search.tool.js';
 import { SkillTool } from './tool/tools/skill.tool.js';
+import { TeamTool } from './tool/tools/team.tool.js';
+import { AgentTeam } from './team/agent-team.service.js';
+import { TeamLink } from './team/team-link.service.js';
 import { SkillRegistry } from './skill/skill-registry.service.js';
 import { MentionProvider } from './mention/mention-provider.service.js';
 import { TokenTracker } from './token/token-tracker.service.js';
@@ -76,10 +79,11 @@ class HealthController {
     WebSearchTool,
     WebFetchTool,
     SkillTool, //    교재 14장: Model이 Skill 본문을 불러오는 Tool
+    TeamTool, //     교재 18장: 팀 만들기·Teammate 띄우기
     {
       provide: AGENT_TOOLS,
       useFactory: (...tools) => tools,
-      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool],
+      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool],
     },
     // "모든 Tool" 목록입니다. 새 Tool은 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다.
     ToolRegistry,
@@ -91,6 +95,9 @@ class HealthController {
     { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand] },
     // "모든 Command" 목록입니다. 새 Command는 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다(Tool과 같은 방식).
     CommandRegistry,
+
+    AgentTeam, //                                          ── Team Module ── (교재 18장: Team Lead는 AgentTeam, Teammate는 TeamLink)
+    TeamLink,
 
     ImageStore, //                                         ── Image Module ── (교재 17장: 첨부 이미지 보관, /images/{id})
 

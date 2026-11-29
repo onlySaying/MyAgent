@@ -8,6 +8,7 @@ import {
   type ClientEnvelope,
   type EffortName,
   type ErrorData,
+  type HelloData,
   type PermissionDecideData,
   type PermissionDecision,
   type PermissionModeName,
@@ -25,6 +26,8 @@ import { SkillRegistry } from '../skill/skill-registry.service.js';
 import { MentionProvider } from '../mention/mention-provider.service.js';
 import { TokenTracker } from '../token/token-tracker.service.js';
 import { ImageStore } from '../image/image-store.service.js';
+import { AgentTeam } from '../team/agent-team.service.js';
+import { Runtime } from '../core/runtime.js';
 import type { Agent } from '../agent/agent.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
@@ -53,7 +56,13 @@ export class MessageRouter {
     private readonly mentions: MentionProvider,
     private readonly tracker: TokenTracker,
     private readonly images: ImageStore,
-  ) {}
+    private readonly team: AgentTeam,
+  ) {
+    this.team.onUnexpectedExit((name, code) =>
+      // Teammate가 보고 없이 죽으면 그 사실을 보고처럼 방에 넣는다. 시안이 계속 기다리지 않고 판단할 수 있게.
+      this.runner.enqueueTeamReport(name, `[system] Teammate process "${name}" exited unexpectedly (exit code ${code ?? '?'}) and will not report.`),
+    );
+  }
 
   settingsState(): SettingsState {
     return {
@@ -66,6 +75,8 @@ export class MessageRouter {
       mcpServers: this.mcp.statuses(),
       permissionMode: this.agents.permissionMode,
       agents: this.agents.all().map((a) => this.agentState(a)),
+      team: this.team.state(),
+      role: Runtime.isTeammate ? 'teammate' : 'leader',
       commands: [
         // Command 뒤에 사용자가 부를 수 있는 Skill을 이어 붙입니다(14.5절). Skill은 이름에 /를 붙여 보여 줍니다.
         ...this.commands.list(),
@@ -99,6 +110,14 @@ export class MessageRouter {
 
     switch (msg.type) {
       case MessageType.Hello:
+        if ((data as Partial<HelloData>).client === 'teammate') {
+          // Teammate 프로세스가 접속했다(교재 18장). 토큰이 맞으면 팀 연결로 받고, 아니면 끊는다.
+          if (!this.team.attach(client, data as unknown as HelloData)) {
+            fail('Unknown teammate or bad token.');
+            client.close(4001, 'unauthorized');
+          }
+          return;
+        }
         // 처음 연결했거나 다시 연결했다. 서버가 아는 상태 전체를 보내 화면을 맞춘다(재동기화).
         client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent' }, msg.id);
         client.send(MessageType.SettingsState, this.settingsState(), msg.id);
@@ -141,6 +160,14 @@ export class MessageRouter {
       case MessageType.ChatCancel:
         this.runner.cancel();
         return;
+
+      case MessageType.TeamReport: {
+        // Teammate의 보고. 토큰을 확인한 Teammate 연결에서 온 것만 받는다(화면에서 보낸 가짜 보고는 무시).
+        const name = client.teammate ? this.team.reported(client) : undefined;
+        if (!name || typeof data.text !== 'string') return fail('Only teammates can report.');
+        this.runner.enqueueTeamReport(name, data.text);
+        return;
+      }
 
       case MessageType.MentionQuery:
         // 묻은 기기에만 답한다(replyTo). 화면마다 입력 중인 글자가 다르므로 방송하지 않는다.

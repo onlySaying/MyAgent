@@ -33,6 +33,7 @@ import { AgentPipeline, CommandMiddleware, type RoomInput } from './middleware.j
 import { MentionMiddleware } from '../mention/mention-middleware.js';
 import { TokenTracker } from '../token/token-tracker.service.js';
 import { ImageStore } from '../image/image-store.service.js';
+import { Runtime } from '../core/runtime.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -63,6 +64,7 @@ export class AgentRunner {
   private abort?: AbortController;
   private pending?: { data: PermissionRequestData; decide: (d: PermissionDecision) => void };
   private readonly room: RoomLine[] = [];
+  private readonly converseListeners = new Set<(text: string) => void>();
   // 방에서 오간 말(글만). 감독이 차례를 정할 때와 에이전트에게 새 대화를 넘길 때 씁니다.
   // 답을 기다리는 Permission 질문입니다. 화면이 아니라 서버에 두므로 페이지를 새로 고쳐도 사라지지 않습니다.
 
@@ -123,6 +125,19 @@ export class AgentRunner {
     this.broadcastStatus();
     void this.drain();
     return null;
+  }
+
+  enqueueTeamReport(name: string, text: string): void {
+    // Teammate의 보고를 대기열에 넣습니다(교재 18장). 사용자 메시지처럼 차례대로 처리되고, 작업 담당(시안)이 받아 정리합니다.
+    this.queue.push({ id: randomUUID(), text, from: name });
+    this.broadcastStatus();
+    void this.drain();
+  }
+
+  onConverseDone(listener: (text: string) => void): void {
+    // 대화 한 차례(사용자 메시지 하나에 대한 응답 전부)가 끝나면 그 답을 알려 줍니다.
+    // Teammate 프로세스의 TeamLink가 구독해 Team Lead에게 보고합니다.
+    this.converseListeners.add(listener);
   }
 
   cancel(): void {
@@ -197,6 +212,8 @@ export class AgentRunner {
       return;
     }
 
+    if (msg.from) return this.converseFromTeammate(msg, lead);
+
     const userMessageId = randomUUID();
     const imageRefs = msg.images ? this.imageStore.save(msg.images) : undefined;
     // 이미지 원본은 서버 메모리에, 화면 기록에는 id만(교재 17장 확장). 기기들은 /images/{id}로 받아 그린다.
@@ -206,13 +223,32 @@ export class AgentRunner {
     this.store.addUser(userMessageId, msg.text, imageRefs);
     this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text, images: imageRefs });
 
+    await this.speak(msg, msg.addressed ?? []);
+  }
+
+  private async converseFromTeammate(msg: RoomInput, lead: Agent): Promise<void> {
+    // Teammate의 보고를 방에 올리고, 작업 담당(팀을 만든 에이전트, 시안)이 먼저 받아 정리하게 합니다.
+    const speaker = `team:${msg.from}`;
+    const messageId = this.store.open(speaker);
+    this.store.appendDelta(messageId, 'text', msg.text);
+    this.store.end(messageId, 'end_turn');
+    this.hub.broadcast<ChatDeltaData>(MessageType.ChatDelta, { agentId: speaker, messageId, kind: 'text', text: msg.text });
+    this.hub.broadcast<ChatTurnEndData>(MessageType.ChatTurnEnd, { agentId: speaker, messageId, stopReason: 'end_turn' });
+    this.room.push({ speaker, text: msg.text });
+    const worker = this.agents.all().find((a) => a.session.canUseKind('edit')) ?? lead;
+    await this.speak(msg, [worker.id]);
+  }
+
+  private async speak(msg: RoomInput, addressedIds: string[]): Promise<void> {
+    // 감독이 정하는 차례대로 에이전트들이 말합니다. addressedIds가 있으면 그 순서로 먼저 말합니다.
     const signal = this.abort!.signal;
+    const spokenThisTime: string[] = [];
     let current: { agent: Agent; span: MessageSpan; messageId: string; ended: boolean } | undefined;
     // 지금 말하는 중인 에이전트. 중지·오류로 빠져나가면 이 에이전트의 기록을 고치고 말풍선을 닫는다.
 
     try {
       let turns = 0;
-      const addressed = [...(msg.addressed ?? [])];
+      const addressed = [...addressedIds];
       // @노이, @시안으로 부른 에이전트는 감독에게 묻지 않고 그 순서로 말한다. 그 뒤는 감독이 정한다.
       const pickNext = () => (addressed.length > 0 ? Promise.resolve(addressed.shift()!) : this.director.next(this.room, turns, signal));
       let attachment = msg.attachment; // @파일 내용은 처음 말하는 에이전트에게만
@@ -241,7 +277,10 @@ export class AgentRunner {
 
         this.agents.notifyContext(); // 이번 차례의 입력 합계로 미터를 고친다
         const said = spokenText(span);
-        if (said) this.room.push({ speaker: agent.id, text: said });
+        if (said) {
+          this.room.push({ speaker: agent.id, text: said });
+          spokenThisTime.push(said);
+        }
         if (stopReason !== 'end_turn') agent.session.conversation.repairAfterFailure(span);
         current = undefined;
         turns++;
@@ -257,6 +296,7 @@ export class AgentRunner {
         current.agent.session.conversation.repairAfterFailure(current.span);
         this.endMessage(current.messageId, signal.aborted ? 'cancelled' : 'error');
       }
+      for (const l of this.converseListeners) l(spokenThisTime.join('\n\n'));
       if (this.pending) {
         // 중지나 오류로 끝났는데 질문이 남아 있으면 치우고, 기기들의 대화상자를 닫게 합니다.
         const toolUseId = this.pending.data.toolUseId;
@@ -273,7 +313,9 @@ export class AgentRunner {
     //   노이: 언니~ 일감 왔어요!
     const fresh = this.room.slice(agent.seen).filter((l) => l.speaker !== agent.id);
     agent.seen = this.room.length;
-    const label = (id: string) => (id === USER ? '주인님' : (this.agents.get(id)?.profile.name ?? id));
+    const label = (id: string) =>
+      id === USER ? (Runtime.isTeammate ? 'Team Lead' : '주인님') : id.startsWith('team:') ? `팀원 ${id.slice(5)}` : (this.agents.get(id)?.profile.name ?? id);
+    // Teammate 프로세스에서 "사용자"는 Team Lead다. 팀원 보고는 "팀원 alice: …"로 보인다.
     const said = fresh.map((l) => `${label(l.speaker)}: ${l.text}`).join('\n\n');
     return attachment ? `${said}\n\n${attachment}` : said;
   }

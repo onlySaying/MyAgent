@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { AgentPaths } from './agent-paths.js';
+import { Runtime } from './runtime.js';
 
 // 작업 폴더의 설정 파일({작업 폴더}/.myagent/settings.json)입니다. (교재 8.2절 AgentSettings)
 // 이 파일만 바꾸면 같은 서버 코드로 다른 분야의 비서를 만들 수 있습니다. 노이·시안도 여기서 시작합니다.
@@ -80,6 +81,25 @@ export class AgentSettings {
 
     const parsed = SettingsSchema.safeParse(JSON.parse(text));
     if (!parsed.success) throw new Error(`settings.json 형식 오류: ${parsed.error.message}`);
-    return new AgentSettings(parsed.data);
+    return new AgentSettings(AgentSettings.forRuntime(parsed.data));
+  }
+
+  private static forRuntime(data: AgentSettingsData): AgentSettingsData {
+    // Teammate로 실행 중이면 작업 폴더 설정(MCP, Mention 등)은 그대로 쓰고, 에이전트만 그 Teammate 한 명으로 바꿉니다(교재 18장).
+    // 페르소나(노이·시안)는 읽지 않습니다. Teammate의 역할은 Team Lead가 보내는 첫 메시지가 정합니다.
+    const t = Runtime.teammate;
+    if (!t) return data;
+    return {
+      ...data,
+      agents: [
+        {
+          id: t.name.toLowerCase(),
+          name: t.name,
+          role: `a teammate in agent team "${t.team}", working on a task delegated by the team leader`,
+          model: t.model ?? 'claude-sonnet-5-5',
+          toolKinds: ['read', 'edit', 'other'],
+        },
+      ],
+    };
   }
 }

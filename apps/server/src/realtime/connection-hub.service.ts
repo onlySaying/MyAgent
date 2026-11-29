@@ -24,7 +24,8 @@ export class ConnectionHub {
   }
 
   broadcast<T>(type: string, data?: T): void {
-    for (const c of this.connections.values()) c.send(type, data);
+    // 화면(브라우저, iPad)에만 보냅니다. Teammate 프로세스는 팀 메시지만 받으면 되므로 뺍니다(교재 18장).
+    for (const c of this.connections.values()) if (!c.teammate) c.send(type, data);
   }
 
   all(): IterableIterator<ClientConnection> {

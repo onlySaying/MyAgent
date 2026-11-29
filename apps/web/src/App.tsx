@@ -17,6 +17,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const lastError = useApp((s) => s.lastError)
   const clearError = useApp((s) => s.clearError)
+  const view = useApp((s) => s.view)
+  const teammate = useApp((s) => s.settings?.team?.members.find((m) => m.name === s.view))
 
   return (
     <div className="flex h-full flex-col">
@@ -30,9 +32,21 @@ export default function App() {
         </div>
       )}
 
-      <ChatMessages />
-      <PermissionPrompt />
-      <ChatInput />
+      {view !== 'room' && teammate ? (
+        // 교재 18.5절: Teammate도 웹 서버라서 그 화면을 그대로 띄운다. 무엇을 하는지 보고, 직접 말을 걸 수도 있다
+        <iframe
+          key={teammate.name}
+          title={teammate.name}
+          src={`${location.protocol}//${location.hostname}:${teammate.port}/`}
+          className="w-full flex-1 border-0"
+        />
+      ) : (
+        <>
+          <ChatMessages />
+          <PermissionPrompt />
+          <ChatInput />
+        </>
+      )}
 
       {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
     </div>

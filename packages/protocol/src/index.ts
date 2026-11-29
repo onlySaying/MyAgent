@@ -62,6 +62,12 @@ export const MessageType = {
   PermissionDecide: 'permission.decide', //     C→S  { toolUseId, decision }
   PermissionResolved: 'permission.resolved', // S→C  누군가 답했음. 다른 기기는 대화상자를 닫는다
 
+  // Agent Team (교재 18장). Teammate 프로세스는 Team Lead 서버에 클라이언트로 접속한다
+  //   교재는 파일 Mailbox(3초마다 폴더 확인)로 주고받지만, 우리는 이 WebSocket 연결로 바로 주고받는다
+  TeamTask: 'team.task', //         S→C  Team Lead → Teammate: { text } 할 일(첫 메시지는 역할과 과제)
+  TeamShutdown: 'team.shutdown', // S→C  Team Lead → Teammate: 하던 일을 멈추고 꺼져라
+  TeamReport: 'team.report', //     C→S  Teammate → Team Lead: { text } 한 차례 일을 마치고 보고
+
   // 측정
   UsageHelper: 'usage.helper', //    S→C  보조 Model 호출(감독 등)의 Token 사용량. 화면 말풍선에는 안 붙는다. 측정 스크립트가 모은다
 
@@ -115,7 +121,30 @@ export interface SettingsState {
   permissionMode: PermissionModeName; // Permission Mode (교재 11장). 방 전체에 하나
   agents: AgentState[]; //               에이전트마다의 설정. settings.json의 agents 순서 그대로 (첫 번째가 진행자)
   commands: CommandInfo[]; //            /로 시작하는 Command 목록 (교재 13장). 입력창의 팝업이 그린다
+  team?: TeamState; //                   지금 팀 (교재 18장). 없으면 팀이 없다
+  role: 'leader' | 'teammate'; //        이 서버가 Team Lead인지 Teammate인지
 }
+
+export interface TeamState {
+  name: string;
+  members: TeammateState[];
+}
+
+export interface TeammateState {
+  name: string;
+  port: number; //   Teammate 서버의 포트. 화면은 이 주소를 iframe으로 띄워 그 Teammate가 하는 일을 본다
+  model: string;
+  status: 'starting' | 'working' | 'idle' | 'exited';
+}
+
+export interface HelloData {
+  client: string; // 'web' | 'teammate' | 'bench' …
+  team?: string; //  Teammate일 때: 팀 이름
+  name?: string; //  Teammate일 때: 이름
+  token?: string; // Teammate일 때: Team Lead가 띄울 때 준 토큰
+}
+
+export interface TeamTextData { text: string }
 
 export interface ContextUsage {
   // Context Window를 무엇이 얼마나 쓰는지 (교재 16장 TokenUsage). 단위는 Token
