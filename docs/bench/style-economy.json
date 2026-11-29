@@ -1,0 +1,276 @@
+{
+  "label": "style-economy",
+  "date": "2026-11-29T19:39:49.614Z",
+  "repeat": 2,
+  "style": "economy",
+  "summary": [
+    {
+      "scenario": "S1-file-question",
+      "text": "@data/Items.csv 에서 가장 비싼 아이템을 알려 줘",
+      "avgCost": 0.014587775,
+      "avgModelCalls": 1,
+      "avgDirectorCalls": 2,
+      "avgInputTokens": 9838,
+      "avgCacheReadTokens": 4917,
+      "avgOutputTokens": 167,
+      "avgToolCalls": 0
+    },
+    {
+      "scenario": "S2-doc-summary",
+      "text": "@docs/GameDesign.md 핵심만 세 줄로 요약해 줘",
+      "avgCost": 0.015200487499999998,
+      "avgModelCalls": 1,
+      "avgDirectorCalls": 2,
+      "avgInputTokens": 9916,
+      "avgCacheReadTokens": 4956,
+      "avgOutputTokens": 217.5,
+      "avgToolCalls": 0
+    },
+    {
+      "scenario": "S3-direct-sian",
+      "text": "@시안 @data/Items.csv 규칙에 어긋난 곳 있는지 봐 줘",
+      "avgCost": 0.03540685,
+      "avgModelCalls": 3,
+      "avgDirectorCalls": 1,
+      "avgInputTokens": 24118,
+      "avgCacheReadTokens": 19683.5,
+      "avgOutputTokens": 461,
+      "avgToolCalls": 2
+    },
+    {
+      "scenario": "S4-chat-only",
+      "text": "오늘 뭐 했어?",
+      "avgCost": 0.016601125,
+      "avgModelCalls": 1,
+      "avgDirectorCalls": 2,
+      "avgInputTokens": 9669,
+      "avgCacheReadTokens": 4832.5,
+      "avgOutputTokens": 391,
+      "avgToolCalls": 0
+    }
+  ],
+  "results": [
+    {
+      "scenario": "S1-file-question",
+      "run": 1,
+      "agents": {
+        "noi": {
+          "calls": 1,
+          "input": 4,
+          "cacheRead": 0,
+          "cacheWrite": 9834,
+          "output": 172,
+          "cost": 0.026313,
+          "tools": [],
+          "text": "가장 비싼 건 Iron Sword(`ITM_Sword`)예요, 주인님. 가격이 500이라서 Wooden Shield(300)랑 Small Potion(50)을 여유 있게 제쳤어요~\n\n그나저나 ID가 `ITM_Sword`라니, 지침엔 `ITM_IronSword`처럼 지으라고 돼 있는데요? 원하시면 시안 언니한테 점검이든 수정이든 맡겨 드릴게요."
+        }
+      },
+      "director": {
+        "calls": 2,
+        "input": 1072,
+        "output": 7,
+        "cost": 0.0001262
+      },
+      "denied": 0,
+      "order": [
+        "noi"
+      ],
+      "totalCost": 0.0264392
+    },
+    {
+      "scenario": "S1-file-question",
+      "run": 2,
+      "agents": {
+        "noi": {
+          "calls": 1,
+          "input": 4,
+          "cacheRead": 9834,
+          "cacheWrite": 0,
+          "output": 162,
+          "cost": 0.0026114000000000003,
+          "tools": [],
+          "text": "가장 비싼 건 Iron Sword(`ITM_Sword`)예요, 주인님. 가격이 500이라서 Wooden Shield(300)랑 Small Potion(50)을 여유 있게 제쳤어요~\n\n그리고 저 ID들 말인데요, MYAGENT.md 규칙대로면 `ITM_IronSword` 같은 이름이어야 하거든요. 필요하면 시안 언니한테 일감 드릴게요!"
+        }
+      },
+      "director": {
+        "calls": 2,
+        "input": 1062,
+        "output": 7,
+        "cost": 0.00012495
+      },
+      "denied": 0,
+      "order": [
+        "noi"
+      ],
+      "totalCost": 0.0027363500000000002
+    },
+    {
+      "scenario": "S2-doc-summary",
+      "run": 1,
+      "agents": {
+        "noi": {
+          "calls": 1,
+          "input": 4,
+          "cacheRead": 0,
+          "cacheWrite": 9912,
+          "output": 228,
+          "cost": 0.027068,
+          "tools": [],
+          "text": "주인님, 기획서 핵심 세 줄이에요~\n\n1. 던전을 달리며 아이템을 모으는 3인칭 액션 게임이에요.\n2. 아이템 목록은 `data/Items.csv`에 있고, ID는 전부 `ITM_`으로 시작해요.\n3. 할 일은 무기 아이템 세 개 더 정하기, 회복 아이템 가격 다시 정하기예요.\n\n무기 세 개는 이름부터 고민하셔야 할걸요? 작명이 막히면 시안 언니 부르세요. 언니가 \"강철 장검\" 같은 성실한 이름을 잘 지어요."
+        }
+      },
+      "director": {
+        "calls": 2,
+        "input": 1128,
+        "output": 7,
+        "cost": 0.0001332
+      },
+      "denied": 0,
+      "order": [
+        "noi"
+      ],
+      "totalCost": 0.0272012
+    },
+    {
+      "scenario": "S2-doc-summary",
+      "run": 2,
+      "agents": {
+        "noi": {
+          "calls": 1,
+          "input": 4,
+          "cacheRead": 9912,
+          "cacheWrite": 0,
+          "output": 207,
+          "cost": 0.0030692,
+          "tools": [],
+          "text": "주인님, 요약 나갑니다~\n\n1. 던전을 달리며 아이템을 모으는 3인칭 액션 게임이에요.\n2. 아이템 목록은 `data/Items.csv`에 있고, ID는 전부 `ITM_`으로 시작해요.\n3. 할 일은 무기 아이템 세 개 더 정하기, 회복 아이템 가격 다시 정하기예요.\n\n기획서가 세 줄로 요약되다니, 주인님 문서 다이어트 너무 잘하셨는데요? 칭찬은 노이 몫으로 받을게요~"
+        }
+      },
+      "director": {
+        "calls": 2,
+        "input": 1107,
+        "output": 7,
+        "cost": 0.00013057500000000002
+      },
+      "denied": 0,
+      "order": [
+        "noi"
+      ],
+      "totalCost": 0.0031997749999999998
+    },
+    {
+      "scenario": "S3-direct-sian",
+      "run": 1,
+      "agents": {
+        "sian": {
+          "calls": 3,
+          "input": 8,
+          "cacheRead": 15833,
+          "cacheWrite": 8272,
+          "output": 477,
+          "cost": 0.054098600000000004,
+          "tools": [
+            "skill",
+            "read_file"
+          ],
+          "text": "review-items 점검 절차로 볼게.봤는데 규칙에 어긋난 곳은 없어. 세 줄 모두 ID가 `ITM_`+PascalCase 형식이고, Type도 정해진 셋 중 하나야. 가격도 10 단위고 겹치는 ID도 없어.\n\n하나만 말하면, 지침 예시는 `ITM_IronSword`처럼 Name 전체를 ID에 넣는데 지금은 `ITM_Sword`처럼 짧게 돼 있어. 규칙 위반은 아니라서 안 건드렸어. 맞출지는 주인님이 정해."
+        }
+      },
+      "director": {
+        "calls": 1,
+        "input": 679,
+        "output": 3,
+        "cost": 0.00008627500000000001
+      },
+      "denied": 0,
+      "order": [
+        "sian"
+      ],
+      "totalCost": 0.054184875
+    },
+    {
+      "scenario": "S3-direct-sian",
+      "run": 2,
+      "agents": {
+        "sian": {
+          "calls": 3,
+          "input": 8,
+          "cacheRead": 23534,
+          "cacheWrite": 581,
+          "output": 445,
+          "cost": 0.016543799999999997,
+          "tools": [
+            "skill",
+            "read_file"
+          ],
+          "text": "review-items 점검 절차로 Items.csv를 볼게.봤는데 규칙에 어긋난 곳은 없어. 세 줄 다 ID 형식, Type, 10 단위 가격 모두 맞고, 겹치는 ID도 없어. 파일은 안 건드렸어.\n\n그리고 규칙 위반은 아닌데, ID가 `ITM_Sword`처럼 짧아서 지침 예시(`ITM_IronSword`)와는 달라. 나중에 다른 검이 생기면 헷갈릴 수 있어. 바꿀지는 주인님이 정해."
+        }
+      },
+      "director": {
+        "calls": 1,
+        "input": 669,
+        "output": 3,
+        "cost": 0.000085025
+      },
+      "denied": 0,
+      "order": [
+        "sian"
+      ],
+      "totalCost": 0.016628824999999996
+    },
+    {
+      "scenario": "S4-chat-only",
+      "run": 1,
+      "agents": {
+        "noi": {
+          "calls": 1,
+          "input": 4,
+          "cacheRead": 0,
+          "cacheWrite": 9665,
+          "output": 402,
+          "cost": 0.0281905,
+          "tools": [],
+          "text": "주인님이 지금 처음 말 걸어 주신 거라, 오늘 있었던 일은 저도 아는 게 없어요. 시계도 화면도 못 봐서 아는 척하면 거짓말이 되거든요. 저는 이 구석에서 주인님 기다린 게 전부예요, 흥. 언니가 뭘 했는지는 저도 몰라요. 언니는 말을 안 해 주니까요."
+        }
+      },
+      "director": {
+        "calls": 2,
+        "input": 1017,
+        "output": 7,
+        "cost": 0.00011975000000000001
+      },
+      "denied": 0,
+      "order": [
+        "noi"
+      ],
+      "totalCost": 0.02831025
+    },
+    {
+      "scenario": "S4-chat-only",
+      "run": 2,
+      "agents": {
+        "noi": {
+          "calls": 1,
+          "input": 4,
+          "cacheRead": 9665,
+          "cacheWrite": 0,
+          "output": 380,
+          "cost": 0.0047745,
+          "tools": [],
+          "text": "저는 화면도 시계도 못 봐서 오늘 뭐 했는지 몰라요. 있는 척하면 거짓말이니까 모른다고 할게요. 그러니까 주인님이 먼저 말해 주세요. 저는 작업 폴더라도 뒤져 볼 수 있으니까, 원하시면 거기서 단서를 찾아볼게요~"
+        }
+      },
+      "director": {
+        "calls": 2,
+        "input": 999,
+        "output": 7,
+        "cost": 0.00011750000000000001
+      },
+      "denied": 0,
+      "order": [
+        "noi"
+      ],
+      "totalCost": 0.0048920000000000005
+    }
+  ]
+}

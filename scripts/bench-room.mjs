@@ -1,6 +1,7 @@
 // 대화방 토큰 측정 스크립트입니다. 정해진 문장을 보내고 노이·시안·감독의 Token과 비용을 모읍니다.
-// 사용법: node scripts/bench-room.mjs <이름표> [반복 횟수=2]
+// 사용법: node scripts/bench-room.mjs <이름표> [반복 횟수=2] [대화 스타일]
 //   예) node scripts/bench-room.mjs mention-before 2
+//       node scripts/bench-room.mjs style-economy 2 economy   ← /style economy로 재고, 끝나면 /style lively로 되돌린다
 // 결과: docs/bench/<이름표>.json, 화면에 표
 //
 // - 시나리오마다 먼저 /clear로 빈 대화에서 시작합니다(앞 시나리오의 기록이 섞이지 않게).
@@ -19,6 +20,7 @@ const SCENARIOS = [
 
 const label = process.argv[2];
 const repeat = Number(process.argv[3] ?? 2);
+const style = process.argv[4]; // lively | economy (없으면 서버의 지금 스타일 그대로)
 if (!label) {
   console.error('사용법: node scripts/bench-room.mjs <이름표> [반복 횟수]');
   process.exit(1);
@@ -95,6 +97,8 @@ function runOnce(text, timeoutMs = 240_000) {
   });
 }
 
+if (style) await runOnce(`/style ${style}`);
+
 const results = [];
 for (const sc of SCENARIOS) {
   for (let i = 1; i <= repeat; i++) {
@@ -108,6 +112,7 @@ for (const sc of SCENARIOS) {
   }
 }
 await runOnce('/clear');
+if (style) await runOnce('/style lively'); // 측정이 끝나면 기본 스타일로 되돌린다
 ws.close();
 
 // ── 요약: 시나리오별 평균 ──
@@ -138,5 +143,5 @@ console.log(`합계(시나리오 평균의 합) $${totalAvg.toFixed(4)}`);
 
 const out = path.join('docs', 'bench', `${label}.json`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, JSON.stringify({ label, date: new Date().toISOString(), repeat, summary, results }, null, 2));
+fs.writeFileSync(out, JSON.stringify({ label, date: new Date().toISOString(), repeat, style: style ?? 'server-default', summary, results }, null, 2));
 console.log(`저장: ${out}`);

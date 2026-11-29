@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { MessageType, type HelperUsageData } from '@myagent/protocol';
 import { estimateCostUsd } from '../model/model.js';
 import { ConnectionHub } from '../realtime/connection-hub.service.js';
+import { AgentSettings } from '../core/agent-settings.js';
 import { MessageSpan } from '../conversation/conversation.js';
 import { ProviderRegistry } from '../provider/provider-registry.service.js';
 import { AgentHub } from './agent-hub.service.js';
@@ -21,6 +22,29 @@ export interface RoomLine {
 
 export const USER = 'user';
 
+export type DirectorStyle = 'lively' | 'economy';
+export const DIRECTOR_STYLES: readonly DirectorStyle[] = ['lively', 'economy'];
+
+const LIVELY_RULES = `This is a lively group chat: the user enjoys watching the characters banter, so do not hand the turn back too early.
+
+Rules, in order:
+- Right after the user speaks, pick who answers first. Usually the host. Pick another character if the user addressed them by name.
+- If the user's last message was addressed to everyone ("you guys", "너희", both names) or asked something every character can answer, every character who has not answered it yet should speak.
+- Work requests (creating or editing files, multi-step tasks) are done by the character whose role is doing the work. If work was asked for and nobody has done it yet, pick that character.
+- If the last line mentions, teases, praises, calls, or talks about another character who has not reacted to it yet, pick that character, even if the line also ends with a question to the user. The question can wait one line.
+- If a character just finished work, the other character reacts once.
+- Pick user only when: a real decision or permission from the user is needed, the user's message was fully answered and nobody was mentioned, or the characters have already gone back and forth twice.`;
+
+const ECONOMY_RULES = `Keep the chat short: every extra turn costs money. The host handles conversation; the other character speaks only when needed.
+
+Rules, in order:
+- Right after the user speaks, pick who answers first. Usually the host. Pick another character if the user addressed them by name.
+- Work requests (creating or editing files, multi-step tasks) are done by the character whose role is doing the work. If work was asked for and nobody has done it yet, pick that character.
+- Pick a non-host character only if they were addressed by name, directly asked something, or directly teased in the last line.
+- Never pick a character just to double-check, confirm, or repeat an answer that was already given.
+- After work is finished, the host may react once. Then pick user.
+- Otherwise pick user.`;
+
 @Injectable()
 export class TurnDirector {
   static readonly MAX_AGENT_TURNS = 4;
@@ -32,7 +56,16 @@ export class TurnDirector {
     private readonly providers: ProviderRegistry,
     private readonly agents: AgentHub,
     private readonly hub: ConnectionHub,
-  ) {}
+    settings: AgentSettings,
+  ) {
+    this.style = settings.data.director.style; // 처음 값은 settings.json의 director.style (없으면 lively)
+  }
+
+  style: DirectorStyle = 'lively';
+  // 대화 스타일. /style 명령으로 바꿉니다(서버를 다시 켜지 않아도 됨).
+  //   lively : 둘이 자유롭게 주고받는다(기본). 시안(Opus)이 자주 끼어들어 비용이 크다
+  //   economy: 시안은 일이 있거나, 이름이 불리거나, 놀림·질문을 받았을 때만. 진행자가 아닌 에이전트는 메시지당 한 번만 말한다
+  // 측정해 보니 비용을 가장 크게 움직이는 것이 "시안이 끼어드느냐"였습니다(docs/token-optimization.md 측정 1).
 
   async next(lines: readonly RoomLine[], turnsTaken: number, signal?: AbortSignal): Promise<string> {
     // 다음 화자(에이전트 id)나 USER(주인님 차례 = 멈춤)를 돌려줍니다.
@@ -41,7 +74,15 @@ export class TurnDirector {
     if (turnsTaken >= TurnDirector.MAX_AGENT_TURNS) return USER;
 
     const members = this.agents.all();
-    const allowed = members.map((a) => a.id).filter((id) => id !== last.speaker); // 같은 사람 두 번 연속은 없다
+    const sinceUser = lines.slice(lines.findLastIndex((l) => l.speaker === USER) + 1);
+    const allowed = members
+      .map((a) => a.id)
+      .filter((id) => id !== last.speaker) // 같은 사람 두 번 연속은 없다
+      .filter((id) => {
+        // economy: 진행자가 아닌 에이전트는 주인님 메시지 하나에 한 번만 (코드로 막는 안전장치)
+        if (this.style !== 'economy' || id === members[0].id) return true;
+        return !sinceUser.some((l) => l.speaker === id);
+      });
     if (allowed.length === 0) return USER;
 
     let answer = '';
@@ -84,15 +125,7 @@ ${list}
 
 Decide who speaks next. Answer with exactly one word: ${members.map((a) => a.id).join(', ')}, or user.
 
-This is a lively group chat: the user enjoys watching the characters banter, so do not hand the turn back too early.
-
-Rules, in order:
-- Right after the user speaks, pick who answers first. Usually the host. Pick another character if the user addressed them by name.
-- If the user's last message was addressed to everyone ("you guys", "너희", both names) or asked something every character can answer, every character who has not answered it yet should speak.
-- Work requests (creating or editing files, multi-step tasks) are done by the character whose role is doing the work. If work was asked for and nobody has done it yet, pick that character.
-- If the last line mentions, teases, praises, calls, or talks about another character who has not reacted to it yet, pick that character, even if the line also ends with a question to the user. The question can wait one line.
-- If a character just finished work, the other character reacts once.
-- Pick user only when: a real decision or permission from the user is needed, the user's message was fully answered and nobody was mentioned, or the characters have already gone back and forth twice.`;
+${this.style === 'economy' ? ECONOMY_RULES : LIVELY_RULES}`;
   }
 
   private question(lines: readonly RoomLine[], turnsTaken: number, allowed: string[]): string {

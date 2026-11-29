@@ -47,6 +47,9 @@ const SettingsSchema = z.object({
   helperModel: z.string().optional(),
   // 보조 호출(웹 검색, 페이지 요약)에 쓸 Model ID. 적지 않으면 대화를 맡은 회사의 작은 Model
   mcpServers: z.record(z.string(), McpServerSchema).default({}),
+  director: z
+    .object({ style: z.enum(['lively', 'economy']).default('lively') }) // 대화방 스타일의 처음 값. /style 명령으로 바꿀 수 있다
+    .prefault({}),
   mention: z
     .object({
       // @ Mention 목록 규칙(교재 15.1절). 기본 제외 목록(점 폴더, bin, obj, node_modules)에 더해 뺄 것

@@ -6,6 +6,7 @@ import { AGENT_COMMANDS } from './command/agent-command.js';
 import { CommandRegistry } from './command/command-registry.service.js';
 import { ClearCommand } from './command/commands/clear.command.js';
 import { CompactCommand } from './command/commands/compact.command.js';
+import { StyleCommand } from './command/commands/style.command.js';
 import { ChatStore } from './chat/chat-store.service.js';
 import { AgenticLoop } from './agent/agentic-loop.service.js';
 import { AuthConfig } from './auth/auth-config.service.js';
@@ -84,7 +85,8 @@ class HealthController {
 
     ClearCommand, //                                       ── Command Module ── (교재 13장)
     CompactCommand,
-    { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand] },
+    StyleCommand,
+    { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand] },
     // "모든 Command" 목록입니다. 새 Command는 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다(Tool과 같은 방식).
     CommandRegistry,
 
