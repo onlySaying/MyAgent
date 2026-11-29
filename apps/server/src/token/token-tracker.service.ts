@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { ContextUsage } from '@myagent/protocol';
 import type { Agent } from '../agent/agent.js';
 import { MessageSpan } from '../conversation/conversation.js';
-import { readInstructionFiles, wrapInstructions } from '../prompt/instruction-files.js';
 import { PromptBuilder, Section } from '../prompt/prompt-builder.service.js';
 import { ProviderRegistry } from '../provider/provider-registry.service.js';
 import { SkillRegistry } from '../skill/skill-registry.service.js';
@@ -49,7 +48,7 @@ export class TokenTracker {
     // 고정 부분을 잽니다. 재지 못해도(네트워크 오류, 요청 수 제한) 대화는 계속되어야 하므로 경고만 남깁니다.
     const model = agent.settings.current;
     const system = this.prompt.buildSystemPrompt(agent.profile, Section.Skills);
-    const instructions = wrapInstructions(readInstructionFiles(agent.profile), agent.profile.name) ?? '';
+    const instructions = this.prompt.instructionsFor(agent) ?? '';
     const skills = this.skills.listingPrompt(agent.id) ?? '';
     const tools = this.prompt.toolsFor(agent);
 

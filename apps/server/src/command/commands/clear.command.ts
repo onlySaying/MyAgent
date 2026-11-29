@@ -14,6 +14,6 @@ export class ClearCommand implements AgentCommand {
   async run(_args: string[], ctx: CommandContext): Promise<void> {
     for (const a of ctx.agents.all()) a.session.conversation.clear();
     ctx.resetRoom('clear');
-    ctx.notify('info', '대화를 비웠습니다. 노이와 시안은 이전 대화를 기억하지 못합니다.');
+    ctx.notify('info', '대화를 비웠습니다. 지금 대화는 잊지만, 기억 노트(/memory)는 남고 지난 대화도 필요하면 찾아봅니다.');
   }
 }

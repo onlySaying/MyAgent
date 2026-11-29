@@ -76,6 +76,16 @@ const MIGRATIONS: string[] = [
     created_at  INTEGER NOT NULL
   ) STRICT;
   `,
+  // v2: 기억 노트(장기 기억). 주인님에 대한 사실을 따로 적어 두고 매 요청마다 함께 보낸다
+  `
+  CREATE TABLE memory_notes (
+    id          INTEGER PRIMARY KEY,
+    text        TEXT NOT NULL,
+    saved_by    TEXT NOT NULL,             -- 저장한 에이전트(noi, sian)
+    created_at  INTEGER NOT NULL,
+    deleted_at  INTEGER                    -- forget하면 표시만. 지우지 않는다
+  ) STRICT;
+  `,
 ];
 
 @Injectable()

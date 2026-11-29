@@ -29,6 +29,8 @@ import { WebFetchTool } from './tool/tools/web-fetch.tool.js';
 import { WebSearchTool } from './tool/tools/web-search.tool.js';
 import { SkillTool } from './tool/tools/skill.tool.js';
 import { TeamTool } from './tool/tools/team.tool.js';
+import { MemoryNoteTool, RecallTool } from './tool/tools/memory.tools.js';
+import { MemoryCommand } from './command/commands/memory.command.js';
 import { AgentTeam } from './team/agent-team.service.js';
 import { TeamLink } from './team/team-link.service.js';
 import { RemoteTaskStore } from './remote/remote-task-store.service.js';
@@ -85,10 +87,12 @@ class HealthController {
     WebFetchTool,
     SkillTool, //    교재 14장: Model이 Skill 본문을 불러오는 Tool
     TeamTool, //     교재 18장: 팀 만들기·Teammate 띄우기
+    RecallTool, //   장기 기억: 지난 대화 검색
+    MemoryNoteTool, // 장기 기억: 주인님에 대한 노트
     {
       provide: AGENT_TOOLS,
       useFactory: (...tools) => tools,
-      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool],
+      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool],
     },
     // "모든 Tool" 목록입니다. 새 Tool은 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다.
     ToolRegistry,
@@ -97,7 +101,8 @@ class HealthController {
     ClearCommand, //                                       ── Command Module ── (교재 13장)
     CompactCommand,
     StyleCommand,
-    { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand] },
+    MemoryCommand,
+    { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand, MemoryCommand] },
     // "모든 Command" 목록입니다. 새 Command는 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다(Tool과 같은 방식).
     CommandRegistry,
 

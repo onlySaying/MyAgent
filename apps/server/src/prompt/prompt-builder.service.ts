@@ -6,6 +6,7 @@ import type { AgentProfile } from '../core/agent-settings.js';
 import type { ModelRequest } from '../provider/model-provider.js';
 import { ToolRegistry } from '../tool/tool-registry.service.js';
 import { readInstructionFiles, wrapInstructions } from './instruction-files.js';
+import { MemoryRepository } from '../memory/memory-repository.service.js';
 import { SkillRegistry } from '../skill/skill-registry.service.js';
 import { Runtime } from '../core/runtime.js';
 import type { ToolDefinition } from '../tool/agent-tool.js';
@@ -33,7 +34,14 @@ export class PromptBuilder {
   constructor(
     private readonly tools: ToolRegistry,
     private readonly skills: SkillRegistry,
+    private readonly memory: MemoryRepository,
   ) {}
+
+  instructionsFor(agent: Agent): string | undefined {
+    // 대화 맨 앞 user 메시지로 들어갈 글: 지침 파일(페르소나·사용자·프로젝트) + 기억 노트. TokenTracker도 같은 글을 잰다.
+    // 노트를 새로 저장하면 이 글이 바뀌어서 그다음 요청은 앞부분 캐시를 새로 쓴다(드문 일이라 괜찮다).
+    return wrapInstructions(readInstructionFiles(agent.profile), agent.profile.name, this.memory.notes());
+  }
 
   build(agent: Agent): ModelRequest {
     const settings = agent.settings;
@@ -41,7 +49,7 @@ export class PromptBuilder {
     const systemPrompt = this.buildSystemPrompt(agent.profile);
     const tools = this.toolsFor(agent);
     // 이 에이전트에게 준 분류의 Tool만 보냅니다. 노이에게는 edit Tool이 없습니다.
-    const instructions = wrapInstructions(readInstructionFiles(agent.profile), agent.profile.name);
+    const instructions = this.instructionsFor(agent);
     // [12장] 지침을 한 번만 읽어 요청과 지문에 함께 씁니다. 두 번 읽으면 그 사이에 파일이 바뀌어 둘이 어긋날 수 있습니다.
     return {
       model,

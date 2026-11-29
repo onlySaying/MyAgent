@@ -62,11 +62,17 @@ export function readInstructionFiles(profile: AgentProfile): InstructionFile[] {
   return files;
 }
 
-export function wrapInstructions(files: InstructionFile[], agentName: string): string | undefined {
+export function wrapInstructions(files: InstructionFile[], agentName: string, notes: { id: number; text: string }[] = []): string | undefined {
   // Claude Code가 CLAUDE.md를 넣을 때 쓰는 문구로 감쌉니다(교재 12.2절).
   // 파일이 여럿이면 "Contents of …" 단락을 파일마다 하나씩 잇습니다.
-  if (files.length === 0) return undefined;
+  // 맨 끝에 기억 노트(장기 기억)를 붙입니다. Claude Code가 Auto Memory(MEMORY.md)를 넣는 것과 같은 자리입니다.
+  if (files.length === 0 && notes.length === 0) return undefined;
   const sections = files.map((f) => `Contents of ${f.path} (${DESCRIPTION[f.kind](agentName)}):\n\n${f.content}`);
+  if (notes.length > 0)
+    sections.push(
+      `Memory notes about the user (long-term memory saved with the memory_note tool; use the id to forget a wrong note):\n\n` +
+        notes.map((n) => `#${n.id} ${n.text}`).join('\n'),
+    );
   return `<system-reminder>
 Codebase and user instructions are shown below. Be sure to adhere to these
 instructions. IMPORTANT: These instructions OVERRIDE any default behavior and

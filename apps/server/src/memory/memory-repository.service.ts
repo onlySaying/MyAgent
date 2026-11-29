@@ -14,6 +14,22 @@ export interface RoomLineRow {
   text: string;
 }
 
+export interface RecallHit {
+  sessionId: number;
+  speaker: string;
+  text: string;
+  createdAt: number;
+  before?: RoomLineRow; // 같은 구간의 바로 앞 줄(맥락)
+  after?: RoomLineRow; //  바로 뒤 줄
+}
+
+export interface MemoryNote {
+  id: number;
+  text: string;
+  savedBy: string;
+  createdAt: number;
+}
+
 export interface AgentStateRow {
   seen: number;
   lastInputTokens: number;
@@ -64,6 +80,78 @@ export class MemoryRepository {
   loadImage(id: string): { mediaType: string; data: Buffer } | undefined {
     const r = this.mem.db?.prepare('SELECT media_type, data FROM images WHERE id = ?').get(id) as { media_type: string; data: Uint8Array } | undefined;
     return r ? { mediaType: r.media_type, data: Buffer.from(r.data) } : undefined;
+  }
+
+  // ── 장기 기억: 지난 대화 검색 ──
+
+  recall(query: string, opts: { includeCurrent: boolean; limit: number }): RecallHit[] {
+    // 낱말마다: 3글자 이상은 trigram 인덱스(MATCH), 2글자 이하는 LIKE. 모든 낱말이 들어 있는 줄만(AND).
+    // trigram은 3글자 조각으로 인덱스를 만들어서 2글자 낱말은 MATCH로 못 찾는다(설계 문서의 확인 결과).
+    const db = this.mem.db;
+    if (!db) return [];
+    const terms = query.split(/\s+/).map((t) => t.trim()).filter(Boolean).slice(0, 6);
+    if (terms.length === 0) return [];
+    const long = terms.filter((t) => [...t].length >= 3);
+    const short = terms.filter((t) => [...t].length < 3);
+
+    const where: string[] = [];
+    const params: (string | number)[] = [];
+    if (!opts.includeCurrent) {
+      where.push('l.session_id <> ?'); // 지금 구간은 이미 대화 기록에 있다
+      params.push(this.sessionId);
+    }
+    for (const t of short) {
+      where.push("l.text LIKE ? ESCAPE '\\'");
+      params.push(`%${t.replace(/[\\%_]/g, (c) => '\\' + c)}%`);
+    }
+
+    let sql: string;
+    if (long.length > 0) {
+      const match = long.map((t) => `"${t.replace(/"/g, '""')}"`).join(' AND '); // 큰따옴표: FTS5 문법 기호를 글자로
+      sql = `SELECT l.id, l.session_id, l.speaker, l.text, l.created_at FROM room_lines_fts f JOIN room_lines l ON l.id = f.rowid
+             WHERE room_lines_fts MATCH ? ${where.map((w) => 'AND ' + w).join(' ')}
+             ORDER BY bm25(room_lines_fts), l.id DESC LIMIT ?`;
+      // bm25: FTS5가 주는 관련도 점수(작을수록 관련 높음). 같으면 최근 것 먼저
+      params.unshift(match);
+    } else {
+      sql = `SELECT l.id, l.session_id, l.speaker, l.text, l.created_at FROM room_lines l
+             ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY l.id DESC LIMIT ?`;
+    }
+    params.push(opts.limit);
+
+    const rows = db.prepare(sql).all(...params) as { id: number; session_id: number; speaker: string; text: string; created_at: number }[];
+    const prev = db.prepare('SELECT speaker, text FROM room_lines WHERE session_id = ? AND id < ? ORDER BY id DESC LIMIT 1');
+    const next = db.prepare('SELECT speaker, text FROM room_lines WHERE session_id = ? AND id > ? ORDER BY id LIMIT 1');
+    return rows.map((r) => ({
+      sessionId: r.session_id,
+      speaker: r.speaker,
+      text: r.text,
+      createdAt: r.created_at,
+      before: (prev.get(r.session_id, r.id) as unknown as RoomLineRow | undefined) ?? undefined,
+      after: (next.get(r.session_id, r.id) as unknown as RoomLineRow | undefined) ?? undefined,
+    }));
+  }
+
+  // ── 장기 기억: 기억 노트 ──
+
+  notes(): MemoryNote[] {
+    const rows = (this.mem.db?.prepare('SELECT id, text, saved_by, created_at FROM memory_notes WHERE deleted_at IS NULL ORDER BY id').all() ?? []) as {
+      id: number;
+      text: string;
+      saved_by: string;
+      created_at: number;
+    }[];
+    return rows.map((r) => ({ id: r.id, text: r.text, savedBy: r.saved_by, createdAt: r.created_at }));
+  }
+
+  addNote(text: string, savedBy: string): number {
+    const r = this.mem.db?.prepare('INSERT INTO memory_notes (text, saved_by, created_at) VALUES (?, ?, ?)').run(text, savedBy, Date.now());
+    return Number(r?.lastInsertRowid ?? 0);
+  }
+
+  forgetNote(id: number): boolean {
+    const r = this.mem.db?.prepare('UPDATE memory_notes SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').run(Date.now(), id);
+    return Number(r?.changes ?? 0) > 0;
   }
 
   // ── 쓰기 ──
