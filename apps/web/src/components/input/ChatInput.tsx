@@ -11,9 +11,12 @@ export function ChatInput() {
   const [text, setText] = useState('')
   const area = useRef<HTMLTextAreaElement>(null)
   const sendChat = useApp((s) => s.sendChat)
+  const cancel = useApp((s) => s.cancel)
   const busy = useApp((s) => s.busy)
+  const queued = useApp((s) => s.queued)
   const connected = useApp((s) => s.connection === 'open')
-  const canSend = connected && !busy && text.trim().length > 0
+  const canSend = connected && text.trim().length > 0
+  // 응답 중에도 보낼 수 있다. 서버 대기열에 들어가 차례가 오면 처리된다(교재 7.3·7.4절).
 
   const send = () => {
     if (!canSend) return
@@ -49,13 +52,24 @@ export function ChatInput() {
             <ThinkingToggle />
             <EffortLevelSelector />
           </div>
-          <button
-            className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium disabled:opacity-30"
-            disabled={!canSend}
-            onClick={send}
-          >
-            보내기
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {busy && (
+              <button
+                className="rounded-lg border border-white/20 px-3 py-1.5 text-sm text-white/80 hover:bg-white/10"
+                title={queued > 0 ? `지금 응답을 멈추고 대기 중인 ${queued}개도 취소합니다` : '지금 응답을 멈춥니다'}
+                onClick={cancel}
+              >
+                중지
+              </button>
+            )}
+            <button
+              className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium disabled:opacity-30"
+              disabled={!canSend}
+              onClick={send}
+            >
+              {busy ? '대기열에 추가' : '보내기'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

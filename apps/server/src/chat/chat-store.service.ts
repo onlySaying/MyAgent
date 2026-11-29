@@ -1,0 +1,101 @@
+import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { HistoryBlock, HistoryMessage, SystemLevel, UsageLine } from '@myagent/protocol';
+
+// 화면용 대화 기록입니다. (교재 7.2절 ChatStore)
+//
+// 대화 기록(Conversation)과 화면 기록(ChatStore)은 다릅니다.
+//   - Conversation: Model에게 보내는 기록. 생각의 서명, Tool 결과 원문이 들어 있고 시스템 안내는 없다.
+//   - ChatStore   : 사람에게 보여 주는 기록. 오류 안내, 생각 시간, Token 사용량이 들어 있고 Tool 결과는 잘라서 담는다.
+// 새로 연결한 기기나 메시지를 놓친 기기는 이 기록으로 화면을 다시 맞춥니다(chat.history).
+
+type Assistant = Extract<HistoryMessage, { role: 'assistant' }>;
+
+const TOOL_RESULT_PREVIEW = 4000;
+
+@Injectable()
+export class ChatStore {
+  private readonly messages: HistoryMessage[] = [];
+  private thinkingStartedAt?: number;
+  // 지금 열려 있는 생각 블록이 시작된 시각입니다. 다른 이벤트가 오면 닫고 걸린 시간을 적습니다.
+
+  snapshot(): HistoryMessage[] {
+    return structuredClone(this.messages);
+  }
+
+  addUser(id: string, text: string): void {
+    this.messages.push({ role: 'user', id, text });
+  }
+
+  addSystem(level: SystemLevel, text: string): { id: string; level: SystemLevel; text: string } {
+    this.closeThinking();
+    const m = { role: 'system' as const, id: randomUUID(), level, text };
+    this.messages.push(m);
+    return m;
+  }
+
+  appendDelta(messageId: string, kind: 'text' | 'thinking', text: string): void {
+    const a = this.assistant(messageId);
+    const last = a.blocks.at(-1);
+
+    if (kind === 'thinking') {
+      if (last?.type === 'thinking' && last.durationMs === undefined) last.text += text;
+      else {
+        this.closeThinking();
+        a.blocks.push({ type: 'thinking', text });
+        this.thinkingStartedAt = Date.now();
+      }
+      return;
+    }
+
+    this.closeThinking();
+    if (last?.type === 'text') last.text += text;
+    else a.blocks.push({ type: 'text', text });
+  }
+
+  toolStart(messageId: string, id: string, name: string, input: string): void {
+    this.closeThinking();
+    this.assistant(messageId).blocks.push({ type: 'tool', id, name, input });
+  }
+
+  toolEnd(messageId: string, id: string, result: string, isError: boolean): string {
+    // 화면에 보낼 결과는 길면 자릅니다. Model에게는 원문 그대로 갑니다.
+    const preview = result.length > TOOL_RESULT_PREVIEW ? result.slice(0, TOOL_RESULT_PREVIEW) + `… (${result.length - TOOL_RESULT_PREVIEW}자 생략)` : result;
+    const block = this.assistant(messageId).blocks.find((b): b is Extract<HistoryBlock, { type: 'tool' }> => b.type === 'tool' && b.id === id);
+    if (block) Object.assign(block, { result: preview, isError });
+    return preview;
+  }
+
+  usage(messageId: string, line: UsageLine): void {
+    this.closeThinking();
+    this.assistant(messageId).usage.push(line);
+  }
+
+  end(messageId: string, stopReason: string): void {
+    // 오류로 끝나도 진행 중이던 생각을 마무리합니다(교재 7.7절). 안 그러면 생각 초시계가 영원히 돈다.
+    this.closeThinking();
+    const a = this.messages.find((m): m is Assistant => m.role === 'assistant' && m.id === messageId);
+    if (a) a.stopReason = stopReason;
+  }
+
+  private assistant(id: string): Assistant {
+    let a = this.messages.find((m): m is Assistant => m.role === 'assistant' && m.id === id);
+    if (!a) {
+      a = { role: 'assistant', id, blocks: [], usage: [] };
+      this.messages.push(a);
+    }
+    return a;
+  }
+
+  private closeThinking(): void {
+    if (this.thinkingStartedAt === undefined) return;
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const m = this.messages[i];
+      if (m.role !== 'assistant') continue;
+      const open = [...m.blocks].reverse().find((b) => b.type === 'thinking' && b.durationMs === undefined);
+      if (open && open.type === 'thinking') open.durationMs = Date.now() - this.thinkingStartedAt;
+      break;
+    }
+    this.thinkingStartedAt = undefined;
+  }
+}

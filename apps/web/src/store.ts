@@ -3,6 +3,7 @@ import {
   type ChatDeltaData,
   type ChatHistoryData,
   type ChatStatusData,
+  type ChatSystemData,
   type ChatToolData,
   type ChatTurnEndData,
   type ChatUsageData,
@@ -10,6 +11,7 @@ import {
   type EffortName,
   type ErrorData,
   type HistoryBlock,
+  type HistoryMessage,
   type ServerEnvelope,
   type SettingsState,
   type WelcomeData,
@@ -21,18 +23,11 @@ import { RealtimeClient, defaultSocketUrl, type ConnectionState } from './net/re
 // 상태를 바꾸는 건 서버뿐이고, 화면은 서버가 보낸 메시지로 이 상태를 고칩니다(서버 권위).
 // 사용자가 버튼을 누르면 서버에 "바꿔 달라"는 메시지만 보내고, 실제 변화는 서버의 방송으로 돌아옵니다.
 
-export interface UsageLine {
-  model: string
-  inputTokens: number
-  cacheReadTokens: number
-  cacheWriteTokens: number
-  outputTokens: number
-  costUsd: number
-}
+export type UiMessage = HistoryMessage
+// 화면 기록은 서버의 ChatStore와 같은 모양입니다. 그래서 재접속 때 받은 기록을 그대로 씁니다.
 
-export type UiMessage =
-  | { role: 'user'; id: string; text: string }
-  | { role: 'assistant'; id: string; blocks: HistoryBlock[]; usage: UsageLine[]; stopReason?: string; error?: string }
+export type ThinkingBlock = Extract<HistoryBlock, { type: 'thinking' }> & { startedAt?: number }
+// 생각 블록은 화면에서 시작 시각을 덧붙여 초시계를 돌립니다.
 
 interface AppState {
   connection: ConnectionState
@@ -40,10 +35,11 @@ interface AppState {
   settings?: SettingsState
   messages: UiMessage[]
   busy: boolean
+  queued: number
   lastError?: string
 
-  // 서버에 보내는 요청들
   sendChat: (text: string) => void
+  cancel: () => void
   selectModel: (modelId: string) => void
   setThinking: (enabled: boolean) => void
   setEffort: (effort: EffortName) => void
@@ -52,16 +48,31 @@ interface AppState {
 
 let client: RealtimeClient | undefined
 
+type Assistant = Extract<UiMessage, { role: 'assistant' }>
+
 export const useApp = create<AppState>((set, get) => {
-  const assistant = (messages: UiMessage[], id: string) => {
-    // 그 사용자 메시지에 대한 assistant 메시지를 찾고, 없으면 만든다.
-    let m = messages.find((x): x is Extract<UiMessage, { role: 'assistant' }> => x.role === 'assistant' && x.id === id)
-    if (!m) {
-      m = { role: 'assistant', id, blocks: [], usage: [] }
-      messages.push(m)
+  // ── 메시지 목록을 고치는 작은 도우미들 ──
+  // zustand는 새 배열·새 객체로 바꿔야 화면이 다시 그려집니다. 그래서 고칠 메시지만 복사해서 바꿉니다.
+
+  const updateAssistant = (id: string, change: (a: Assistant) => Assistant) => {
+    const messages = [...get().messages]
+    let i = messages.findIndex((m) => m.role === 'assistant' && m.id === id)
+    if (i < 0) {
+      messages.push({ role: 'assistant', id, blocks: [], usage: [] })
+      i = messages.length - 1
     }
-    return m
+    messages[i] = change(messages[i] as Assistant)
+    set({ messages })
   }
+
+  const closeThinking = (blocks: HistoryBlock[]): HistoryBlock[] =>
+    // 다른 이벤트가 오면 열려 있던 생각을 닫고 걸린 시간을 적는다(서버 ChatStore와 같은 규칙).
+    blocks.map((b) => {
+      const t = b as ThinkingBlock
+      return t.type === 'thinking' && t.durationMs === undefined && t.startedAt
+        ? { type: 'thinking', text: t.text, durationMs: Date.now() - t.startedAt }
+        : b
+    })
 
   const handle = (msg: ServerEnvelope) => {
     switch (msg.type) {
@@ -75,16 +86,15 @@ export const useApp = create<AppState>((set, get) => {
 
       case MessageType.ChatHistory: {
         const d = msg.data as ChatHistoryData
-        set({
-          busy: d.busy,
-          messages: d.messages.map((m) => (m.role === 'user' ? m : { ...m, usage: [] })),
-        })
+        set({ messages: d.messages, busy: d.busy, queued: d.queued })
         break
       }
 
-      case MessageType.ChatStatus:
-        set({ busy: (msg.data as ChatStatusData).busy })
+      case MessageType.ChatStatus: {
+        const d = msg.data as ChatStatusData
+        set({ busy: d.busy, queued: d.queued })
         break
+      }
 
       case MessageType.ChatUserMessage: {
         const d = msg.data as ChatUserMessageData
@@ -93,47 +103,53 @@ export const useApp = create<AppState>((set, get) => {
         break
       }
 
+      case MessageType.ChatSystem: {
+        const d = msg.data as ChatSystemData
+        set({ messages: [...get().messages, { role: 'system', id: d.id, level: d.level, text: d.text }] })
+        break
+      }
+
       case MessageType.ChatDelta: {
         const d = msg.data as ChatDeltaData
-        const messages = [...get().messages]
-        const a = assistant(messages, d.messageId)
-        const last = a.blocks.at(-1)
-        // 같은 종류 조각이 이어지면 마지막 블록에 붙이고, 아니면 새 블록을 연다
-        if (last && last.type === d.kind) a.blocks = [...a.blocks.slice(0, -1), { ...last, text: last.text + d.text }]
-        else a.blocks = [...a.blocks, { type: d.kind, text: d.text }]
-        set({ messages })
+        updateAssistant(d.messageId, (a) => {
+          const last = a.blocks.at(-1) as ThinkingBlock | HistoryBlock | undefined
+          if (d.kind === 'thinking') {
+            if (last?.type === 'thinking' && last.durationMs === undefined)
+              return { ...a, blocks: [...a.blocks.slice(0, -1), { ...last, text: last.text + d.text }] }
+            const fresh: ThinkingBlock = { type: 'thinking', text: d.text, startedAt: Date.now() }
+            return { ...a, blocks: [...closeThinking(a.blocks), fresh] }
+          }
+          const blocks = closeThinking(a.blocks)
+          const tail = blocks.at(-1)
+          return tail?.type === 'text'
+            ? { ...a, blocks: [...blocks.slice(0, -1), { ...tail, text: tail.text + d.text }] }
+            : { ...a, blocks: [...blocks, { type: 'text', text: d.text }] }
+        })
         break
       }
 
       case MessageType.ChatTool: {
         const d = msg.data as ChatToolData
-        const messages = [...get().messages]
-        const a = assistant(messages, d.messageId)
-        if (d.phase === 'start') a.blocks = [...a.blocks, { type: 'tool', id: d.toolUseId, name: d.name, input: d.input ?? '' }]
-        else
-          a.blocks = a.blocks.map((b) =>
-            b.type === 'tool' && b.id === d.toolUseId ? { ...b, result: d.result, isError: d.isError } : b,
-          )
-        set({ messages })
+        updateAssistant(d.messageId, (a) =>
+          d.phase === 'start'
+            ? { ...a, blocks: [...closeThinking(a.blocks), { type: 'tool', id: d.toolUseId, name: d.name, input: d.input ?? '' }] }
+            : {
+                ...a,
+                blocks: a.blocks.map((b) => (b.type === 'tool' && b.id === d.toolUseId ? { ...b, result: d.result, isError: d.isError } : b)),
+              },
+        )
         break
       }
 
       case MessageType.ChatUsage: {
-        const d = msg.data as ChatUsageData
-        const messages = [...get().messages]
-        const a = assistant(messages, d.messageId)
-        a.usage = [...a.usage, d]
-        set({ messages })
+        const { messageId, ...line } = msg.data as ChatUsageData
+        updateAssistant(messageId, (a) => ({ ...a, blocks: closeThinking(a.blocks), usage: [...a.usage, line] }))
         break
       }
 
       case MessageType.ChatTurnEnd: {
         const d = msg.data as ChatTurnEndData
-        const messages = [...get().messages]
-        const a = assistant(messages, d.messageId)
-        a.stopReason = d.stopReason
-        a.error = d.error
-        set({ messages })
+        updateAssistant(d.messageId, (a) => ({ ...a, blocks: closeThinking(a.blocks), stopReason: d.stopReason }))
         break
       }
 
@@ -150,7 +166,9 @@ export const useApp = create<AppState>((set, get) => {
     connection: 'connecting',
     messages: [],
     busy: false,
+    queued: 0,
     sendChat: (text) => client?.send(MessageType.ChatSend, { text }),
+    cancel: () => client?.send(MessageType.ChatCancel),
     selectModel: (modelId) => client?.send(MessageType.SettingsSelectModel, { modelId }),
     setThinking: (enabled) => client?.send(MessageType.SettingsSetThinking, { enabled }),
     setEffort: (effort) => client?.send(MessageType.SettingsSetEffort, { effort }),

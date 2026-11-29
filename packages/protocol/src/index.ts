@@ -34,7 +34,9 @@ export const MessageType = {
   SettingsSetEffort: 'settings.setEffort', //     C→S { effort }
 
   // 대화 (교재 7장)
-  ChatSend: 'chat.send', //             C→S  { text }
+  ChatSend: 'chat.send', //             C→S  { text }  응답 중이면 대기열에 들어간다
+  ChatCancel: 'chat.cancel', //         C→S  지금 만드는 응답을 멈추고 대기열을 비운다
+  ChatSystem: 'chat.system', //         S→C  시스템 안내(오류, 중지 알림)
   ChatHistory: 'chat.history', //       S→C  대화 전체 스냅샷 (hello에 대한 답, 재동기화)
   ChatUserMessage: 'chat.userMessage', // S→C 누군가 보낸 사용자 메시지 (모든 기기에 방송)
   ChatDelta: 'chat.delta', //           S→C  답·생각 조각
@@ -96,14 +98,26 @@ export interface ChatSendData { text: string }
 
 export type HistoryBlock =
   | { type: 'text'; text: string }
-  | { type: 'thinking'; text: string }
+  | { type: 'thinking'; text: string; durationMs?: number } // durationMs가 없으면 아직 생각 중
   | { type: 'tool'; id: string; name: string; input: string; result?: string; isError?: boolean };
+
+export interface UsageLine {
+  model: string;
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+export type SystemLevel = 'info' | 'error';
 
 export type HistoryMessage =
   | { role: 'user'; id: string; text: string }
-  | { role: 'assistant'; id: string; blocks: HistoryBlock[] };
+  | { role: 'assistant'; id: string; blocks: HistoryBlock[]; usage: UsageLine[]; stopReason?: string }
+  | { role: 'system'; id: string; level: SystemLevel; text: string };
 
-export interface ChatHistoryData { messages: HistoryMessage[]; busy: boolean }
+export interface ChatHistoryData { messages: HistoryMessage[]; busy: boolean; queued: number }
 
 export interface ChatUserMessageData { id: string; text: string }
 
@@ -112,6 +126,8 @@ export interface ChatDeltaData {
   kind: 'text' | 'thinking';
   text: string;
 }
+// 생각 시간: 화면은 생각 조각이 처음 온 때부터 다른 이벤트가 올 때까지를 직접 잰다.
+// 서버도 같은 방식으로 재서 chat.history의 thinking 블록에 durationMs로 담는다(재접속한 기기용).
 
 export interface ChatToolData {
   messageId: string;
@@ -123,15 +139,11 @@ export interface ChatToolData {
   isError?: boolean; // end
 }
 
-export interface ChatUsageData {
-  messageId: string;
-  model: string;
-  inputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  outputTokens: number;
-  costUsd: number; // 공개 가격 기준 예상치
+export interface ChatUsageData extends UsageLine {
+  messageId: string; // costUsd는 공개 가격 기준 예상치
 }
+
+export interface ChatSystemData { id: string; level: SystemLevel; text: string }
 
 export interface ChatTurnEndData {
   messageId: string;
@@ -139,7 +151,7 @@ export interface ChatTurnEndData {
   error?: string;
 }
 
-export interface ChatStatusData { busy: boolean }
+export interface ChatStatusData { busy: boolean; queued: number } // queued: 대기열에 남은 메시지 수
 
 export interface ErrorData { message: string }
 export interface WelcomeData { protocol: number; server: string }

@@ -13,7 +13,7 @@ import { EFFORT_ORDER } from '../model/model.js';
 import { ModelRegistry } from '../model/model-registry.service.js';
 import { ModelSettings } from '../model/model-settings.service.js';
 import { ProviderRegistry } from '../provider/provider-registry.service.js';
-import { ChatRunner } from './chat-runner.service.js';
+import { AgentRunner } from '../agent/agent-runner.service.js';
 import type { ClientConnection } from './client-connection.js';
 
 @Injectable()
@@ -25,7 +25,7 @@ export class MessageRouter {
     private readonly models: ModelRegistry,
     private readonly settings: ModelSettings,
     private readonly providers: ProviderRegistry,
-    private readonly chat: ChatRunner,
+    private readonly runner: AgentRunner,
   ) {}
 
   settingsState(): SettingsState {
@@ -51,7 +51,7 @@ export class MessageRouter {
         // 처음 연결했거나 다시 연결했다. 서버가 아는 상태 전체를 보내 화면을 맞춘다(재동기화).
         client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent' }, msg.id);
         client.send(MessageType.SettingsState, this.settingsState(), msg.id);
-        client.send(MessageType.ChatHistory, this.chat.history(), msg.id);
+        client.send(MessageType.ChatHistory, this.runner.history(), msg.id);
         return;
 
       case MessageType.Ping:
@@ -82,10 +82,15 @@ export class MessageRouter {
       case MessageType.ChatSend: {
         const text = (data as Partial<ChatSendData>).text;
         if (typeof text !== 'string') return fail('Expected { text: string }.');
-        // 응답이 끝날 때까지 기다리지 않는다. 진행 상황은 chat.* 방송으로 간다.
-        void this.chat.send(text).then((reason) => reason && fail(reason));
+        // 대기열에 넣고 바로 돌아온다. 진행 상황은 chat.* 방송으로 간다.
+        const reason = this.runner.enqueue(text);
+        if (reason) fail(reason);
         return;
       }
+
+      case MessageType.ChatCancel:
+        this.runner.cancel();
+        return;
 
       default:
         return fail(`Unknown message type: ${msg.type}`);

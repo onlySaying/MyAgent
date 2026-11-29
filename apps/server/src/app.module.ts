@@ -8,7 +8,8 @@ import { PromptBuilder } from './prompt/prompt-builder.service.js';
 import { ClaudeProvider } from './provider/claude/claude-provider.service.js';
 import { MODEL_PROVIDERS } from './provider/model-provider.js';
 import { ProviderRegistry } from './provider/provider-registry.service.js';
-import { ChatRunner } from './realtime/chat-runner.service.js';
+import { AgentRunner } from './agent/agent-runner.service.js';
+import { ChatStore } from './chat/chat-store.service.js';
 import { ConnectionHub } from './realtime/connection-hub.service.js';
 import { MessageRouter } from './realtime/message-router.service.js';
 import { RealtimeServer } from './realtime/realtime.server.js';
@@ -58,7 +59,8 @@ class HealthController {
     ToolExecutor,
 
     ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──
-    ChatRunner,
+    ChatStore,
+    AgentRunner,
     MessageRouter,
     RealtimeServer,
   ],

@@ -50,4 +50,23 @@ export class Conversation {
     this.messageSpans.push(span);
     return span;
   }
+
+  repairAfterFailure(span: MessageSpan): void {
+    // 응답 도중 오류나 중지로 끝났을 때 다음 요청이 API에 거절되지 않게 기록을 고칩니다. (교재에는 없음)
+    //  1) 답이 하나도 없는 질문은 지운다. 답 없는 질문이 남으면 다음 요청에 질문 두 개가 연달아 간다(교재 7.7절의 고민).
+    //  2) Tool을 부르다 멈췄으면, 결과가 없는 tool_use마다 "취소됨" 결과를 붙인다.
+    //     Claude API는 tool_use 뒤에 그 결과(tool_result)가 반드시 오기를 요구한다.
+    if (span.assistantSpans.length === 0) {
+      const i = this.messageSpans.lastIndexOf(span);
+      if (i >= 0) this.messageSpans.splice(i, 1);
+      return;
+    }
+
+    for (const a of span.assistantSpans) {
+      for (const b of a.assistantBlocks) {
+        if (b.type === 'toolUse' && !a.toolExecutions.some((t) => t.toolUseId === b.id))
+          a.toolExecutions.push({ toolUseId: b.id, name: b.name, output: 'Cancelled before the tool ran.', isError: true });
+      }
+    }
+  }
 }
