@@ -49,7 +49,7 @@ export const MessageType = {
   ChatSend: 'chat.send', //             C→S  { text }  진행자(노이)가 받는다. 응답 중이면 대기열에 들어간다
   ChatCancel: 'chat.cancel', //         C→S  지금 만드는 응답(시안의 일 포함)을 멈추고 대기열을 비운다
   ChatSystem: 'chat.system', //         S→C  시스템 안내(오류, 중지 알림)
-  ChatHistory: 'chat.history', //       S→C  대화방 전체 스냅샷 (hello에 대한 답, 재동기화)
+  ChatHistory: 'chat.history', //       S→C  대화방 전체 스냅샷 (hello에 대한 답, 재동기화). /clear·/compact 뒤에도 모두에게 보낸다
   ChatUserMessage: 'chat.userMessage', // S→C 누군가 보낸 사용자 메시지 (모든 기기에 방송)
   ChatDelta: 'chat.delta', //           S→C  답·생각 조각
   ChatTool: 'chat.tool', //             S→C  Tool 시작·끝
@@ -107,6 +107,13 @@ export interface SettingsState {
   mcpServers: McpServerStatus[]; //      MCP Server 연결 상태 (교재 9장). 모든 에이전트가 함께 쓴다
   permissionMode: PermissionModeName; // Permission Mode (교재 11장). 방 전체에 하나
   agents: AgentState[]; //               에이전트마다의 설정. settings.json의 agents 순서 그대로 (첫 번째가 진행자)
+  commands: CommandInfo[]; //            /로 시작하는 Command 목록 (교재 13장). 입력창의 팝업이 그린다
+}
+
+export interface CommandInfo {
+  name: string; //        "/clear"
+  description: string;
+  icon: string;
 }
 
 export interface AgentState {

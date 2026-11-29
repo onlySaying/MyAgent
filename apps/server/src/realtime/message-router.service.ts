@@ -20,6 +20,7 @@ import { ModelRegistry } from '../model/model-registry.service.js';
 import { ProviderRegistry } from '../provider/provider-registry.service.js';
 import { AgentHub } from '../agent/agent-hub.service.js';
 import { AgentRunner } from '../agent/agent-runner.service.js';
+import { CommandRegistry } from '../command/command-registry.service.js';
 import type { Agent } from '../agent/agent.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
@@ -43,6 +44,7 @@ export class MessageRouter {
     private readonly agents: AgentHub,
     private readonly runner: AgentRunner,
     private readonly mcp: McpConnector,
+    private readonly commands: CommandRegistry,
   ) {}
 
   settingsState(): SettingsState {
@@ -56,6 +58,7 @@ export class MessageRouter {
       mcpServers: this.mcp.statuses(),
       permissionMode: this.agents.permissionMode,
       agents: this.agents.all().map((a) => this.agentState(a)),
+      commands: this.commands.list(),
     };
   }
 

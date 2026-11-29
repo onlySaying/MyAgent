@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { useApp } from '../../store'
 import { agentStyle } from '../agent-style'
+import { CommandPopup, matchCommands } from './CommandPopup'
 import { ModeSwitcher } from './ModeSwitcher'
 import { ModelSelector } from './ModelSelector'
 
@@ -19,16 +20,52 @@ export function ChatInput() {
   const canSend = connected && text.trim().length > 0
   // 응답 중에도 보낼 수 있다. 서버 대기열에 들어가 차례가 오면 처리된다(교재 7.3·7.4절).
 
-  const send = () => {
-    if (!canSend) return
-    sendChat(text.trim())
+  const send = (override?: string) => {
+    const value = (override ?? text).trim()
+    if (!connected || !value) return
+    sendChat(value)
     setText('')
     area.current?.focus()
   }
 
   const cycleMode = useApp((s) => s.cycleMode)
 
+  // ── Command 팝업 (교재 13.6절) ──
+  const commands = useApp((s) => s.settings?.commands)
+  const [selected, setSelected] = useState(0)
+  const [popupClosed, setPopupClosed] = useState(false) // Esc로 닫으면 입력이 바뀔 때까지 닫아 둔다
+  const matches = popupClosed ? [] : matchCommands(text, commands)
+  const pick = (name: string, run: boolean) => {
+    if (run) send(name) //               Enter: 바로 실행
+    else setText(name + ' ') //          Tab: 이름만 채우고 뒤에 지시를 이어 쓴다
+    setSelected(0)
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (matches.length > 0 && !e.nativeEvent.isComposing) {
+      const item = matches[Math.min(selected, matches.length - 1)]
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        setSelected((selected + step + matches.length) % matches.length)
+        return
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault()
+        pick(item.name, true)
+        return
+      }
+      if (e.key === 'Tab' && !e.shiftKey) {
+        e.preventDefault()
+        pick(item.name, false)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setPopupClosed(true)
+        return
+      }
+    }
     if (e.key === 'Tab' && e.shiftKey) {
       // Shift+Tab: Permission Mode를 다음 것으로 돌린다(Claude Code와 같은 단축키). 교재는 JS Interop으로 잡는다.
       // "다음"은 서버가 정한다. 빠르게 여러 번 눌러도 정확하게 돈다.
@@ -46,6 +83,9 @@ export function ChatInput() {
 
   return (
     <div className="border-t border-white/10 px-4 py-3">
+      <div className="mx-auto w-full max-w-3xl">
+        <CommandPopup items={matches} selected={Math.min(selected, matches.length - 1)} onPick={(c) => pick(c.name, true)} />
+      </div>
       <div className="mx-auto w-full max-w-3xl rounded-2xl border border-white/15 bg-white/5 p-2">
         <textarea
           ref={area}
@@ -53,7 +93,11 @@ export function ChatInput() {
           placeholder={connected ? `${agents?.map((a) => a.name).join('·') ?? ''}에게 말 걸기` : '서버에 연결하는 중…'}
           rows={1}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            setPopupClosed(false)
+            setSelected(0)
+          }}
           onKeyDown={onKeyDown}
         />
         <div className="flex items-center justify-between gap-2 px-1">
@@ -80,7 +124,7 @@ export function ChatInput() {
             <button
               className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium disabled:opacity-30"
               disabled={!canSend}
-              onClick={send}
+              onClick={() => send()}
             >
               {busy ? '대기열에 추가' : '보내기'}
             </button>

@@ -15,6 +15,8 @@ export interface ModelRequest {
   systemPrompt?: string;
   messages: readonly MessageSpan[];
   tools: readonly ToolDefinition[];
+  noToolCalls?: boolean;
+  // true면 Tool 정의는 그대로 보내되 이번 답에서는 Tool을 부르지 못하게 합니다(교재 13.5절 /compact).
   instructions?: string;
   // Instruction File(페르소나, MYAGENT.md)을 감싼 글입니다. Provider가 대화 맨 앞에 User Message로 넣습니다(교재 12장).
   thinking: boolean; //                생각을 끌 수 없는 Model은 이 값과 상관없이 켠다

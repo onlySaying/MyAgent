@@ -21,6 +21,13 @@ export class ChatStore {
   private readonly speakers = new Map<string, string>();
   // 말풍선 id → 화자. open으로 먼저 정해 두고, 첫 내용이 올 때 그 화자로 말풍선을 만든다.
 
+  clear(): void {
+    // 화면 기록을 비웁니다(/clear, /compact).
+    this.messages.length = 0;
+    this.speakers.clear();
+    this.thinkingStartedAt = undefined;
+  }
+
   open(agentId: string, messageId: string = randomUUID()): string {
     // 새 말풍선을 예약합니다. 아무것도 쓰지 않으면 화면에 생기지 않습니다.
     this.speakers.set(messageId, agentId);

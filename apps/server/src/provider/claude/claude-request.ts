@@ -28,6 +28,8 @@ export function buildParams(request: ModelRequest) {
     // 요청의 앞부분(System Prompt, Tool 정의, 앞선 대화)을 서버에 5분 저장해 다시 쓴다(4.3절)
     system: request.systemPrompt ? [{ type: 'text' as const, text: request.systemPrompt }] : undefined,
     tools: request.tools.length > 0 ? request.tools.map(toTool) : undefined,
+    tool_choice: request.noToolCalls && request.tools.length > 0 ? { type: 'none' as const } : undefined,
+    // Tool을 부르지 못하게 할 때는 tool_choice: none. Tool 정의는 있어야 대화 기록의 tool_use·tool_result가 유효하다(13.5절)
     messages: toMessages(request.messages, request.prefixKey, request.instructions),
     thinking: toThinking(request.model, request.thinking),
     output_config: request.effort ? { effort: toEffort(request.effort) } : undefined,

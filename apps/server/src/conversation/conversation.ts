@@ -48,8 +48,33 @@ export class MessageSpan {
   constructor(readonly userInput: UserInput) {}
 }
 
+const COMPACT_PREFACE =
+  // 요약으로 대화를 이어 갈 때 요약 앞에 붙이는 안내입니다(교재 13.5절). Model에게 보내는 글이라 영어로 씁니다.
+  'This session is being continued from a previous conversation that ran out of context. ' +
+  'The summary below covers the earlier portion of the conversation.\n\n';
+
 export class Conversation {
   private readonly messageSpans: MessageSpan[] = [];
+
+  get isEmpty(): boolean {
+    return this.messageSpans.length === 0;
+  }
+
+  clear(): void {
+    // 대화 기록을 모두 지웁니다(/clear).
+    this.messageSpans.length = 0;
+  }
+
+  compact(summary: string): void {
+    // 대화 기록을 요약 하나로 바꿉니다(/compact).
+    // 요약은 user 메시지로 넣습니다. 다음 user 메시지와 이어지지만 API가 둘을 한 Turn으로 합칩니다.
+    // Mode는 지금 Mode를 이어받게 둡니다. 마지막 메시지의 Mode가 그대로 남아야 안내가 다시 붙지 않습니다.
+    const mode = this.lastMode;
+    this.messageSpans.length = 0;
+    const span = new MessageSpan({ text: COMPACT_PREFACE + summary });
+    span.mode = mode;
+    this.messageSpans.push(span);
+  }
 
   get spans(): readonly MessageSpan[] {
     return this.messageSpans;

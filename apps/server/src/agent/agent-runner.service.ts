@@ -27,6 +27,8 @@ import { AgenticLoop, type LoopEvent } from './agentic-loop.service.js';
 import type { Agent } from './agent.js';
 import type { MessageSpan } from '../conversation/conversation.js';
 import { TurnDirector, USER, type RoomLine } from './turn-director.service.js';
+import { CommandRegistry } from '../command/command-registry.service.js';
+import { AgentPipeline, CommandMiddleware, type RoomInput } from './middleware.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -47,10 +49,7 @@ import { TurnDirector, USER, type RoomLine } from './turn-director.service.js';
 // 에이전트는 방의 대화를 자기 대화 기록의 user 메시지로 받습니다. 지난번 자기 차례 뒤로 다른 사람이 한 말을
 // "주인님: …", "노이: …"처럼 이름을 붙여 한 덩어리로 넣습니다(digest). 자기 말은 이미 assistant로 들어 있습니다.
 
-interface QueuedMessage {
-  id: string;
-  text: string;
-}
+type QueuedMessage = RoomInput;
 
 @Injectable()
 export class AgentRunner {
@@ -72,7 +71,32 @@ export class AgentRunner {
     private readonly providers: ProviderRegistry,
     private readonly tools: ToolRegistry,
     private readonly director: TurnDirector,
-  ) {}
+    commands: CommandRegistry,
+  ) {
+    this.pipeline = new AgentPipeline()
+      // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
+      .use(new CommandMiddleware(commands, () => this.commandContext()))
+      .run((input) => this.converse(input));
+  }
+
+  private readonly pipeline: AgentPipeline;
+
+  private commandContext() {
+    return {
+      agents: this.agents,
+      notify: (level: SystemLevel, text: string) => this.system(level, text),
+      resetRoom: () => this.resetRoom(),
+      signal: this.abort?.signal ?? new AbortController().signal,
+    };
+  }
+
+  private resetRoom(): void {
+    // 화면 기록과 방의 대화를 비우고, 모든 기기에 빈 화면(새 스냅샷)을 보냅니다.
+    this.store.clear();
+    this.room.length = 0;
+    for (const a of this.agents.all()) a.seen = 0;
+    this.hub.broadcast<ChatHistoryData>(MessageType.ChatHistory, this.history());
+  }
 
   announce(level: SystemLevel, text: string): void {
     // 서버 쪽에서 화면에 안내를 남깁니다(예: Permission Mode가 바뀌었다).
@@ -135,8 +159,22 @@ export class AgentRunner {
   }
 
   private async process(msg: QueuedMessage): Promise<void> {
-    // 차례가 온 메시지를 처리합니다. 사용자 메시지는 이때 화면에 올립니다(교재 7.5절).
-    // 대기 중일 때 올리면 아직 처리 안 된 질문이 답 사이에 끼어 보이기 때문입니다.
+    // 차례가 온 메시지를 Pipeline에 넣습니다. Command면 CommandMiddleware가 처리하고, 아니면 대화(converse)로 갑니다.
+    this.abort = new AbortController();
+    try {
+      await this.pipeline.execute(msg);
+    } catch (e) {
+      const aborted = this.abort.signal.aborted;
+      if (!aborted) this.log.error(`처리 실패: ${String(e)}`);
+      this.system(aborted ? 'info' : 'error', aborted ? '중지했습니다.' : describeError(e));
+    } finally {
+      this.abort = undefined;
+    }
+  }
+
+  private async converse(msg: RoomInput): Promise<void> {
+    // 대화: 사용자 메시지를 화면에 올리고(교재 7.5절), 감독이 정하는 차례대로 노이·시안이 말합니다.
+    // 대기 중일 때 올리면 아직 처리 안 된 질문이 답 사이에 끼어 보이기 때문에 이때 올립니다.
     const lead = this.agents.lead;
 
     const problem = this.providers.for(lead.settings.current).checkReady();
@@ -151,8 +189,7 @@ export class AgentRunner {
     this.store.addUser(userMessageId, msg.text);
     this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text });
 
-    this.abort = new AbortController();
-    const signal = this.abort.signal;
+    const signal = this.abort!.signal;
     let current: { agent: Agent; span: MessageSpan; messageId: string; ended: boolean } | undefined;
     // 지금 말하는 중인 에이전트. 중지·오류로 빠져나가면 이 에이전트의 기록을 고치고 말풍선을 닫는다.
 
@@ -191,7 +228,6 @@ export class AgentRunner {
         current.agent.session.conversation.repairAfterFailure(current.span);
         this.endMessage(current.messageId, signal.aborted ? 'cancelled' : 'error');
       }
-      this.abort = undefined;
       if (this.pending) {
         // 중지나 오류로 끝났는데 질문이 남아 있으면 치우고, 기기들의 대화상자를 닫게 합니다.
         const toolUseId = this.pending.data.toolUseId;
