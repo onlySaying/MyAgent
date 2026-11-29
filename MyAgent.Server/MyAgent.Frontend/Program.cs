@@ -3,18 +3,21 @@ using MyAgent.Backend.Agent;
 using MyAgent.Backend.Auth;
 using MyAgent.Backend.Chat;
 using MyAgent.Backend.Conversation;
+using MyAgent.Backend.Prompt;
 using MyAgent.Backend.Provider;
 using MyAgent.Backend.Provider.Claude;
 
 ServiceCollection Services = new ServiceCollection();
 Services.AddSingleton<AuthConfig>();
 Services.AddSingleton<AgentSession>();
+Services.AddSingleton<PromptBuilder>();
 Services.AddSingleton<IModelProvider, ClaudeProvider>();
 	// IModelProvider라는 약속은 ClaudeProvider가 지킨다고 등록한다
 
 ServiceProvider Provider = Services.BuildServiceProvider();
 AuthConfig Auth = Provider.GetRequiredService<AuthConfig>();
 AgentSession AgentSession = Provider.GetRequiredService<AgentSession>();
+PromptBuilder PromptBuilder = Provider.GetRequiredService<PromptBuilder>();
 IModelProvider ModelApi = Provider.GetRequiredService<IModelProvider>();
 	// Model을 부르는 쪽입니다. 지금은 Claude 하나뿐입니다.
 
@@ -50,15 +53,8 @@ while (true)
 	MessageSpan CurrentMessageSpan = AgentSession.Conversation.AddMessageSpan(Input);
 		// 대화 히스토리에 사용자 입력 추가
 
-	ModelRequest Request = new()
-	{
-		// Model 호출 하나의 재료
-
-		Model = "claude-opus-5-5",
-		MaxTokens = 16000,
-			// 교재는 1024. 생각(Thinking)도 이 한도 안에서 쓰므로 넉넉히 잡았다
-		Messages = AgentSession.Conversation.Spans
-	};
+	ModelRequest Request = PromptBuilder.Build(AgentSession);
+		// 요청 재료를 PromptBuilder가 만든다(System Prompt와 대화 전체)
 
 	ModelTurn Turn = new();
 		// Model을 부르고 글 조각을 출력합니다. 끝나면 결과가 Turn에 담깁니다.

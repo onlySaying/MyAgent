@@ -13,6 +13,9 @@ public sealed record ModelRequest
 	public required int MaxTokens { get; init; }
 		// 이번 답에 쓸 수 있는 최대 Token 수입니다.
 
+	public string? SystemPrompt { get; init; }
+		// Model에게 주는 지시(System Prompt)입니다. 비어 있으면 보내지 않습니다.
+
 	public required IReadOnlyList<MessageSpan> Messages { get; init; }
 		// 지금까지의 대화 기록입니다.
 }

@@ -11,15 +11,27 @@ public static class ClaudeRequest
 
 	public static MessageCreateParams Build(ModelRequest Request) => new()
 	{
-
 		Model = Request.Model,
 		MaxTokens = Request.MaxTokens,
+		CacheControl = new CacheControlEphemeral(),
+			// 요청의 앞부분(System Prompt, 앞선 대화)을 Claude 서버에 잠시 저장해 두고 다음 요청에서 다시 씁니다(4.3절).
+		System = ToSystem(Request.SystemPrompt),
 		Messages = ToMessages(Request.Messages),
 		Thinking = new ThinkingConfigAdaptive { Display = Display.Summarized },
 			// 생각을 켜고 요약을 받습니다. 6장에서 Model과 설정에 따라 정합니다.
 		OutputConfig = new OutputConfig { Effort = Effort.High }
 			// 생각과 답에 들이는 노력입니다. 6장에서 설정으로 바꿉니다.
 	};
+
+	private static MessageCreateParamsSystem? ToSystem(string? SystemPrompt)
+	{
+		// System Prompt를 Claude의 system 칸으로 바꿉니다. 비어 있으면 칸을 비웁니다(빈 글은 API가 거절합니다).
+
+		if (string.IsNullOrEmpty(SystemPrompt))
+			return null;
+
+		return new List<TextBlockParam> { new() { Text = SystemPrompt } };
+	}
 
 	public static List<MessageParam> ToMessages(IReadOnlyList<MessageSpan> Spans)
 	{
