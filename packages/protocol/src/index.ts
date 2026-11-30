@@ -80,7 +80,9 @@ export const MessageType = {
   PairDevices: 'pair.devices', // S→C  { devices } 목록. 요청한 기기에만
 
   // 마스코트 (Unity)
-  MascotAlert: 'mascot.alert', //       S→C  { kind, title, at, when, minutes } 일정·할 일 알림. 마스코트가 뛰어다니며 알린다
+  MascotAlert: 'mascot.alert', //       S→C  { id, kind, title, at, when, minutes } 일정·할 일 알림. 마스코트가 뛰어다니며 알리고, 웹은 카드로
+  ReminderAct: 'reminder.act', //       C→S  { id, action: 'done' | 'snooze' } 알림 카드의 [완료]·[10분 뒤]. 이 PC나 페어링한 기기만
+  ReminderResolved: 'reminder.resolved', // S→C  { id, action, ok, message? } 그 알림을 처리했다(모든 기기의 카드를 닫는다)
   MascotPet: 'mascot.pet', //           C→S  { agentId } 마스코트에서 머리를 쓰다듬었다(호감도 +2)
   MascotReact: 'mascot.react', //       C→S  { agentId, event } 마스코트에서 일이 생겼다(쓰다듬기·던지기·혼잣말 차례 등). 이 PC의 마스코트만
   MascotSay: 'mascot.say', //           S→C  { event, lines: [{ agentId, text, expression }] } 그 일에 대한 짧은 말(Haiku가 만든다). 물어본 마스코트에게만
@@ -188,7 +190,10 @@ export interface PresenceStateData { devices: DeviceInfo[] }
 export const EXPRESSIONS = ['neutral', 'happy', 'sulky', 'surprised', 'flustered', 'worried', 'shocked', 'mischief', 'proud', 'sleepy'] as const;
 export type Expression = (typeof EXPRESSIONS)[number];
 export interface ChatExpressionData extends AgentRef { messageId: string; expression: Expression }
-export interface MascotAlertData { kind: 'event' | 'task'; title: string; at: string; when: 'soon' | 'now'; minutes: number }
+export interface MascotAlertData { id: string; kind: 'event' | 'task'; title: string; at: string; when: 'soon' | 'now'; minutes: number }
+export type ReminderAction = 'done' | 'snooze';
+export interface ReminderActData { id: string; action: ReminderAction }
+export interface ReminderResolvedData { id: string; action: ReminderAction; ok: boolean; message?: string }
 export const MASCOT_EVENTS = ['pet', 'grab', 'dizzy', 'thrown', 'landed', 'climb', 'hang', 'teleport', 'idle', 'greet'] as const;
 export type MascotEvent = (typeof MASCOT_EVENTS)[number];
 export interface MascotReactData extends AgentRef { event: MascotEvent; where?: 'desktop' | 'web' } // where: PC 바탕화면 마스코트 / 웹 화면(휴대폰)의 캐릭터 띠

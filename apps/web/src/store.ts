@@ -3,6 +3,9 @@ import {
   type AgentState,
   type ChatDeltaData,
   type ChatExpressionData,
+  type MascotAlertData,
+  type ReminderAction,
+  type ReminderResolvedData,
   type ChatHistoryData,
   type ChatStatusData,
   type ChatSystemData,
@@ -62,6 +65,9 @@ interface AppState {
   lastError?: string
   pendingPermission?: PermissionRequestData // 답을 기다리는 Permission 질문 (교재 10장). agentId가 묻는 에이전트
   mention?: MentionItemsData // @ 팝업 목록 (교재 15장). 이 기기만의 상태라 서버가 방송하지 않는다
+  alerts: MascotAlertData[] // 일정·할 일 알림 카드(대화 목록 맨 아래). 이 기기에서 닫거나, 어느 기기에서든 처리하면 사라진다
+  actReminder: (id: string, action: ReminderAction) => void
+  dismissAlert: (id: string) => void
   devView: boolean // 개발자 보기: 모델·Context·Token·비용·생각을 보여 준다. 이 기기만의 설정(localStorage)
   setDevView: (on: boolean) => void
   view: string // 'room'(대화방) 또는 보고 있는 Teammate 이름 (교재 18장 탭). 이 기기만의 상태
@@ -247,6 +253,19 @@ export const useApp = create<AppState>((set, get) => {
         break
       }
 
+      case MessageType.MascotAlert: {
+        const d = msg.data as MascotAlertData
+        set({ alerts: [...get().alerts.filter((a) => a.id !== d.id), d] }) // "곧" 카드가 "지금" 카드로 바뀐다
+        break
+      }
+
+      case MessageType.ReminderResolved: {
+        const d = msg.data as ReminderResolvedData
+        if (d.ok) set({ alerts: get().alerts.filter((a) => a.id !== d.id) })
+        else set({ lastError: d.message ?? '알림을 처리하지 못했어요.' })
+        break
+      }
+
       case MessageType.ChatExpression: {
         // 그 말을 할 때의 표정 → 말풍선 얼굴. 서버가 기록에도 남겨서 다시 열어도 같은 얼굴이다
         const d = msg.data as ChatExpressionData
@@ -271,6 +290,9 @@ export const useApp = create<AppState>((set, get) => {
   return {
     connection: 'connecting',
     view: 'room',
+    alerts: [],
+    actReminder: (id, action) => client?.send(MessageType.ReminderAct, { id, action }),
+    dismissAlert: (id) => set({ alerts: get().alerts.filter((a) => a.id !== id) }),
     devView: localStorage.getItem('myagent.devView') === '1',
     setDevView: (on) => {
       localStorage.setItem('myagent.devView', on ? '1' : '0')

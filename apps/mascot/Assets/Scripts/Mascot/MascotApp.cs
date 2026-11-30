@@ -6,7 +6,7 @@ using UnityEngine;
 
 // 바탕화면 마스코트 본체입니다. 장면(Scene)에 아무것도 놓지 않고 코드로 다 만든다(명령줄로 빌드하려고).
 //   - 노이·시안이 각자 바탕화면을 돌아다닌다(Body): 작업 표시줄·창 윗변에 서고, 걷고, 노이는 가끔 순간이동
-//   - 마우스: 잡아서 끌기·던지기, 세게 흔들면 어지러워함, 머리를 문지르면 좋아함, 더블클릭은 웹 채팅
+//   - 마우스: 잡아서 끌기·던지기, 세게 흔들면 어지러워함, 머리를 문지르면 좋아함, 더블클릭은 말 걸기(최근 대화가 보이는 입력창)
 //   - 우클릭 메뉴: 채팅 열기 / 여기로 와 / 순간이동 / 집중 모드 / 포모도로 / 끄기
 //   - 서버의 답 조각은 머리 위 말풍선에, 표정은 chat.expression으로
 //   - 전체화면 앱(게임·영상·화면 공유) 앞에서는 숨는다
@@ -39,7 +39,7 @@ public sealed class MascotApp : MonoBehaviour
     bool pomodoroWork;
     const float WorkMin = 25f, BreakMin = 5f;
 
-    GUIStyle textStyle, nameStyle, hintStyle, menuStyle, inputStyle;
+    GUIStyle textStyle, nameStyle, hintStyle, menuStyle, inputStyle, logStyle;
     Texture2D bubbleTex, menuTex;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -143,8 +143,10 @@ public sealed class MascotApp : MonoBehaviour
         var d = m["data"] as JObject;
         switch (type)
         {
+            case "chat.history": LoadHistory(d); break;
             case "chat.userMessage": // 주인님이 새로 말했다 → 지난 말풍선 정리
                 foreach (var b in bubbles.Values) { b.text = ""; b.until = 0; b.streaming = false; }
+                Log("나", (string)d?["text"] ?? "");
                 break;
             case "chat.delta":
                 if ((string)d?["kind"] != "text") break;
@@ -152,11 +154,14 @@ public sealed class MascotApp : MonoBehaviour
                 {
                     if (!bub.streaming) { bub.text = ""; bub.streaming = true; }
                     bub.text += (string)d["text"];
+                    var sid = (string)d["agentId"];
+                    streamingText[sid] = (streamingText.TryGetValue(sid, out var st) ? st : "") + (string)d["text"];
                     bub.until = float.MaxValue;
                     if (bodies.TryGetValue((string)d["agentId"], out var body)) body.Look.Talk();
                 }
                 break;
             case "chat.turnEnd":
+                if (streamingText.TryGetValue((string)d?["agentId"] ?? "", out var said)) { Log((string)d["agentId"], said); streamingText.Remove((string)d["agentId"]); }
                 if (bubbles.TryGetValue((string)d?["agentId"] ?? "", out var done) && done.streaming)
                 {
                     done.streaming = false;
@@ -525,19 +530,57 @@ public sealed class MascotApp : MonoBehaviour
 
     // ── 말 걸기(마스코트에서 바로 입력) ──
     // 웹 화면을 열지 않고 캐릭터 옆 입력창에 써서 보낸다. 웹 채팅과 같은 대화방(chat.send)으로 들어가고, 답은 말풍선으로 나온다.
-    // 연 캐릭터에게 말하는 것으로 보낸다(@이름). 직접 @를 쓰면 그대로
+    //   - 받는 사람: 더블클릭한 캐릭터. 위쪽 이름을 누르면 노이 → 시안 → 둘 다로 바뀐다(@이름을 붙여 보낸다. 직접 @를 쓰면 그대로)
+    //   - 입력창 위에 최근 대화 몇 줄. 앞에서 무슨 말 했는지 웹을 열지 않고 본다
+    //   - 보낸 뒤에도 닫지 않는다(이어서 말하기 쉽게). 바깥 클릭·Esc로 닫고, 아무것도 안 하고 40초 지나면 닫힌다
     bool chatOpen;
     Rect chatRect;
     string chatText = "";
     Body chatTarget;
+    string chatTo = ""; // "noi" / "sian" / "" = 둘 다
     bool chatFocusPending;
+    float chatActiveAt;
+    const float ChatIdleClose = 40f;
+    const int LogLines = 5;
+    readonly List<(string who, string text)> chatLog = new(); // 최근 대화(나·노이·시안)
+    readonly Dictionary<string, string> streamingText = new();  // 답이 흐르는 중인 말(끝나면 chatLog로)
+
+    static string NameOf(string id) => id == "noi" ? "노이" : id == "sian" ? "시안" : "둘 다";
+
+    void Log(string who, string text)
+    {
+        text = text.Replace("\r", " ").Replace("\n", " ").Trim();
+        if (text.Length == 0) return;
+        chatLog.Add((who, text));
+        if (chatLog.Count > 20) chatLog.RemoveAt(0);
+    }
+
+    void LoadHistory(JObject d)
+    {
+        // 연결하면 서버가 대화 기록을 보낸다. 마지막 몇 개만 최근 대화로
+        chatLog.Clear();
+        if (d?["messages"] is not JArray arr) return;
+        foreach (var m in arr)
+        {
+            var role = (string)m["role"];
+            if (role == "user") Log("나", (string)m["text"] ?? "");
+            else if (role == "assistant")
+            {
+                var text = "";
+                if (m["blocks"] is JArray blocks) foreach (var b in blocks) if ((string)b["type"] == "text") text += (string)b["text"];
+                Log((string)m["agentId"] ?? "", text);
+            }
+        }
+    }
 
     void OpenChat(Body target)
     {
         chatOpen = true;
         chatTarget = target;
+        chatTo = target.Look.Id;
         chatText = "";
         chatFocusPending = true;
+        chatActiveAt = Time.time;
         menuOpen = false;
         Input.imeCompositionMode = IMECompositionMode.On; // 한글 입력
         TransparentWindow.Focus(); // 키보드 입력을 받으려면 이 창이 앞에 있어야 한다
@@ -552,33 +595,67 @@ public sealed class MascotApp : MonoBehaviour
     void SendChat()
     {
         var text = chatText.Trim();
-        CloseChat();
+        chatText = "";
+        chatActiveAt = Time.time;
+        chatFocusPending = true; // 보낸 뒤에도 입력창에 그대로 커서
         if (text.Length == 0 || client == null) return;
-        if (!text.Contains("@")) text = $"@{(chatTarget.Look.Id == "noi" ? "노이" : "시안")} {text}";
+        if (!text.Contains("@") && chatTo != "") text = $"@{NameOf(chatTo)} {text}";
         client.Post("chat.send", new JObject { ["text"] = text });
-        chatTarget.Look.SetExpression("surprised");
+        if (chatTo != "" && bodies.TryGetValue(chatTo, out var b)) b.Look.SetExpression("surprised");
     }
 
     void DrawChat()
     {
-        const float w = 340f, h = 64f;
+        // 답이 오는 동안에는 열어 둔다. 한동안 조용하면 닫는다
+        if (chatText.Length == 0 && streamingText.Count == 0 && Time.time - chatActiveAt > ChatIdleClose) { CloseChat(); return; }
+
+        var lines = new List<(string who, string text)>();
+        var start = Mathf.Max(0, chatLog.Count - LogLines);
+        for (var i = start; i < chatLog.Count; i++) lines.Add(chatLog[i]);
+        foreach (var kv in streamingText) lines.Add((kv.Key, kv.Value + " …"));
+        if (lines.Count > LogLines) lines.RemoveRange(0, lines.Count - LogLines);
+
+        const float w = 380f, lineH = 19f;
+        var h = 64f + (lines.Count > 0 ? lines.Count * lineH + 8 : 0);
         var p = cam.WorldToScreenPoint(chatTarget.Feet);
         var x = Mathf.Clamp(p.x - w / 2, 4, Screen.width - w - 4);
-        var y = Mathf.Clamp(Screen.height - p.y + 6, 4, Screen.height - h - 4); // 발 바로 아래(작업 표시줄 위에 겹쳐도 된다. 화면 밖이면 위로)
+        var y = Mathf.Clamp(Screen.height - p.y + 6, 4, Screen.height - h - 4); // 발 바로 아래(화면 밖이면 위로)
         chatRect = new Rect(x, y, w, h);
         GUI.DrawTexture(chatRect, menuTex);
-        nameStyle.normal.textColor = chatTarget.Look.Id == "noi" ? new Color(1f, 0.55f, 0.75f) : new Color(0.45f, 0.85f, 1f);
-        GUI.Label(new Rect(x + 10, y + 4, w - 20, 18), $"{(chatTarget.Look.Id == "noi" ? "노이" : "시안")}에게 · Enter 보내기 · Esc 닫기", nameStyle);
+
+        // 최근 대화
+        var ly = y + 6;
+        foreach (var (who, text) in lines)
+        {
+            logStyle.normal.textColor = who == "noi" ? new Color(1f, 0.7f, 0.85f) : who == "sian" ? new Color(0.6f, 0.9f, 1f) : new Color(1, 1, 1, 0.75f);
+            var name = who == "noi" || who == "sian" ? NameOf(who) : who;
+            var shown = text.Length > 46 ? text.Substring(0, 45) + "…" : text;
+            GUI.Label(new Rect(x + 10, ly, w - 20, lineH), $"{name}: {shown}", logStyle);
+            ly += lineH;
+        }
+        if (lines.Count > 0) ly += 4;
+
+        // 받는 사람(누르면 바뀐다) · 웹에서 보기
+        nameStyle.normal.textColor = chatTo == "noi" ? new Color(1f, 0.55f, 0.75f) : chatTo == "sian" ? new Color(0.45f, 0.85f, 1f) : Color.white;
+        if (GUI.Button(new Rect(x + 6, ly, 108, 20), $"▸ {NameOf(chatTo)}에게", nameStyle))
+        {
+            chatTo = chatTo == "noi" ? "sian" : chatTo == "sian" ? "" : "noi";
+            chatActiveAt = Time.time;
+            chatFocusPending = true;
+        }
+        GUI.Label(new Rect(x + 120, ly, 150, 20), "Enter 보내기 · Esc 닫기", logStyle);
+        if (GUI.Button(new Rect(x + w - 84, ly, 78, 20), "웹에서 보기", nameStyle)) Application.OpenURL(config.web);
 
         var e = Event.current;
         if (e.type == EventType.KeyDown && GUI.GetNameOfFocusedControl() == "mascot-chat")
         {
+            chatActiveAt = Time.time;
             // 한글 조합 중의 Enter는 글자 확정이라 보내지 않는다
             if ((e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) && string.IsNullOrEmpty(Input.compositionString)) { e.Use(); SendChat(); return; }
             if (e.keyCode == KeyCode.Escape) { e.Use(); CloseChat(); return; }
         }
         GUI.SetNextControlName("mascot-chat");
-        var field = new Rect(x + 8, y + 26, w - 16, 30);
+        var field = new Rect(x + 8, ly + 22, w - 16, 30);
         chatText = GUI.TextField(field, chatText, 500, inputStyle);
         Input.compositionCursorPos = new Vector2(field.x + 8, field.yMax);
         if (chatFocusPending) { GUI.FocusControl("mascot-chat"); chatFocusPending = false; }
@@ -625,6 +702,7 @@ public sealed class MascotApp : MonoBehaviour
         nameStyle = new GUIStyle(textStyle) { fontSize = 12, fontStyle = FontStyle.Bold, wordWrap = false };
         hintStyle = new GUIStyle(textStyle) { fontSize = 12, alignment = TextAnchor.MiddleCenter, wordWrap = false };
         hintStyle.normal.textColor = new Color(1, 1, 1, 0.9f);
+        logStyle = new GUIStyle(textStyle) { fontSize = 12, wordWrap = false, clipping = TextClipping.Clip };
         bubbleTex = Solid(new Color(0.08f, 0.09f, 0.12f, 0.88f));
         menuTex = Solid(new Color(0.1f, 0.11f, 0.15f, 0.96f));
         menuStyle = new GUIStyle(GUI.skin.button) { font = font, fontSize = 14, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(10, 6, 2, 2) };

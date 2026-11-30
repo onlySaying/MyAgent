@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { onServerMessage, sendMascot } from '../../store'
 
 // 웹 화면(아이폰·아이패드 포함)의 캐릭터 띠입니다. PC의 바탕화면 마스코트(Unity)를 휴대폰에서 대신한다.
-// iOS는 다른 앱 위에 캐릭터를 띄울 수 없어서, 채팅 화면과 입력창 사이의 띠 안에서 돌아다닌다.
+// iOS는 다른 앱 위에 캐릭터를 띄울 수 없어서, 대화 목록 맨 아래(입력창 바로 위)에 겹쳐 서서 돌아다닌다.
+//   - 띠는 자리를 차지하지 않는다(투명, 캐릭터와 버튼만 손가락을 받는다). 대화 목록은 띠 높이만큼 아래 여백을 둔다(--stage-h)
+//   - 휴대폰 키보드가 올라오면 잠깐 숨는다(입력할 때 화면이 좁으니까)
+//   - 노이·시안이 대화방에서 답하는 동안 그 캐릭터는 멈춰 서서 들썩인다(말하는 중)
 //   - 그림: PC 마스코트와 같은 SD 동작 프레임(/characters/body/…)과 표정(/characters/{id}_{표정}.png)
 //   - 행동: 서기·걷기·앉기, 노이는 가끔 순간이동. 알림이 오면 노이가 뛰어다닌다
 //   - 손가락: 탭 = 쓰다듬기, 끌기 = 들어 올리기(옷덜미), 휙 놓기 = 던지기, 좌우로 마구 흔들기 = 어지러움
@@ -23,6 +26,7 @@ interface Char {
   next: number // 다음 행동을 고를 시각
   flail: boolean
   alarmUntil: number
+  talkUntil: number // 대화방에서 답을 쓰는 중(chat.delta)이면 멈춰 서서 들썩인다
 }
 interface Bubble {
   text: string
@@ -32,7 +36,7 @@ interface Bubble {
 
 const H = 104 // 캐릭터 그림 높이(px). 프레임 352×400
 const W = (H * 352) / 400
-const STAGE = 132 // 띠 높이
+export const STAGE = 132 // 띠 높이. 대화 목록이 이만큼 아래 여백을 둔다
 const FRAMES = ['stand', 'walk1', 'walk2', 'walk3', 'walk4', 'sit', 'hang', 'flail', 'droop', 'land1', 'land2']
 const NAMES: Record<Id, string> = { noi: '노이', sian: '시안' }
 const COLORS: Record<Id, string> = { noi: '#ff8cc0', sian: '#73d9ff' }
@@ -48,13 +52,28 @@ export function MascotStage() {
   const stage = useRef<HTMLDivElement>(null)
   const els = useRef<Partial<Record<Id, HTMLImageElement>>>({})
   const chars = useRef<Record<Id, Char>>({
-    noi: { id: 'noi', x: 80, y: 60, vx: 0, vy: 0, state: 'fall', facing: 1, since: 0, next: 0, flail: false, alarmUntil: 0 },
-    sian: { id: 'sian', x: 170, y: 60, vx: 0, vy: 0, state: 'fall', facing: -1, since: 0, next: 0, flail: false, alarmUntil: 0 },
+    noi: { id: 'noi', x: 80, y: 60, vx: 0, vy: 0, state: 'fall', facing: 1, since: 0, next: 0, flail: false, alarmUntil: 0, talkUntil: 0 },
+    sian: { id: 'sian', x: 170, y: 60, vx: 0, vy: 0, state: 'fall', facing: -1, since: 0, next: 0, flail: false, alarmUntil: 0, talkUntil: 0 },
   })
   const lines = useRef<Record<string, string[]>>({})
   const lastLine = useRef<Record<string, string>>({})
   const waiting = useRef<Partial<Record<Id, { what: string; at: number }>>>({})
   const lastAsk = useRef<Partial<Record<Id, number>>>({})
+
+  // 휴대폰 키보드가 올라와 있으면(보이는 높이가 확 줄면) 숨는다
+  const [keyboard, setKeyboard] = useState(false)
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv || !matchMedia('(pointer: coarse)').matches) return
+    const check = () => setKeyboard(window.innerHeight - vv.height > 150)
+    vv.addEventListener('resize', check)
+    return () => vv.removeEventListener('resize', check)
+  }, [])
+  const visible = shown && !keyboard
+  useEffect(() => {
+    // 대화 목록의 아래 여백(띠가 마지막 말풍선을 가리지 않게)
+    document.documentElement.style.setProperty('--stage-h', visible ? `${STAGE}px` : '0px')
+  }, [visible])
 
   const toggle = (on: boolean) => {
     setShown(on)
@@ -118,6 +137,10 @@ export function MascotStage() {
           if (i === 0) say(l.agentId, l.text, l.expression)
           else setTimeout(() => say(l.agentId, l.text, l.expression), 1500 + l.text.length * 40)
         })
+      } else if (msg.type === 'chat.delta' || msg.type === 'chat.tool') {
+        // 대화방에서 답하는 중: 그 캐릭터가 하던 걸 멈추고 선다
+        const c = chars.current[d?.agentId as Id]
+        if (c) c.talkUntil = Date.now() + 1500
       } else if (msg.type === 'mascot.alert') {
         // 일정·할 일 알림: 노이가 15초 동안 뛰어다니며 알린다
         const noi = chars.current.noi
@@ -131,7 +154,7 @@ export function MascotStage() {
 
   // ── 움직임(매 프레임) ──
   useEffect(() => {
-    if (!shown) return
+    if (!visible) return
     let raf = 0
     let last = performance.now()
     let nextIdle = Date.now() + 150_000 + Math.random() * 200_000
@@ -189,6 +212,11 @@ export function MascotStage() {
       }
       const alarm = now < c.alarmUntil
       if (c.state === 'land' && now - c.since > 350) c.state = 'idle'
+      if (now < c.talkUntil && !alarm) {
+        if (c.state === 'walk' || c.state === 'sit') c.state = 'idle'
+        c.next = Math.max(c.next, now + 2500) // 말하는 동안은 다른 행동을 고르지 않는다
+        return
+      }
       if (alarm && c.state !== 'walk') c.state = 'walk'
       if (c.state === 'walk') {
         c.x += c.facing * (alarm ? 150 : 42) * dt
@@ -234,7 +262,8 @@ export function MascotStage() {
       else if (c.state === 'walk') frame = `walk${(Math.floor(now / (alarm ? 70 : 140)) % 4) + 1}`
       const want = src(c.id, frame, c.facing)
       if (!el.src.endsWith(want)) el.src = want
-      el.style.transform = `translate(${c.x - W / 2}px, ${-c.y}px)`
+      const bob = now < c.talkUntil && c.state === 'idle' ? Math.abs(Math.sin(now / 110)) * 3 : 0 // 말하는 중: 들썩들썩
+      el.style.transform = `translate(${c.x - W / 2}px, ${-c.y - bob}px)`
     }
 
     raf = requestAnimationFrame(tick)
@@ -244,7 +273,7 @@ export function MascotStage() {
     }
     // react·fallback은 ref만 쓰므로 한 번만 건다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown])
+  }, [visible])
 
   // 말풍선 시간이 지나면 지운다
   useEffect(() => {
@@ -316,56 +345,56 @@ export function MascotStage() {
     if (c.flail) react(t.id, 'thrown')
   }
 
+  if (keyboard) return null
   if (!shown)
     return (
-      <div className="mx-auto flex w-full max-w-3xl justify-end px-3">
-        <button className="rounded-full px-2 py-0.5 text-xs text-gray-500 hover:text-gray-300" onClick={() => toggle(true)}>
-          노이·시안 부르기
-        </button>
-      </div>
+      <button className="absolute bottom-1 right-3 z-20 rounded-full bg-[#0f1115]/80 px-2.5 py-1 text-xs text-gray-400 ring-1 ring-white/10 hover:text-gray-200" onClick={() => toggle(true)}>
+        노이·시안 부르기
+      </button>
     )
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-2">
-      <div ref={stage} className="relative select-none overflow-visible" style={{ height: STAGE, touchAction: 'none' }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
-        <button className="absolute right-1 top-0 z-20 rounded-full px-2 py-0.5 text-xs text-gray-600 hover:text-gray-300" onClick={() => toggle(false)}>
-          숨기기
-        </button>
-        <div className="absolute inset-x-0 bottom-0 h-px bg-white/5" />
-        {(['sian', 'noi'] as Id[]).map((id) => (
-          <img
-            key={id}
-            ref={(el) => { els.current[id] = el ?? undefined }}
-            src={src(id, 'stand', chars.current[id].facing)}
-            alt={NAMES[id]}
-            draggable={false}
-            onPointerDown={onDown(id)}
-            className="absolute bottom-0 left-0 cursor-grab"
-            style={{ width: W, height: H, zIndex: id === 'noi' ? 11 : 10, transform: `translate(${chars.current[id].x - W / 2}px, 0)` }}
-          />
-        ))}
-        {(Object.keys(bubbles) as Id[]).map((id, i) => {
-          const b = bubbles[id]!
-          const c = chars.current[id]
-          const width = Math.min(260, (stage.current?.clientWidth ?? 300) - 8)
-          const left = Math.min(Math.max(4, c.x - width / 2), (stage.current?.clientWidth ?? 300) - width - 4)
-          return (
-            <div
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
+      <div className="mx-auto w-full max-w-3xl px-2">
+        <div ref={stage} className="relative select-none overflow-visible" style={{ height: STAGE }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+          <button className="pointer-events-auto absolute right-1 top-0 z-20 rounded-full px-2 py-0.5 text-xs text-gray-600 hover:text-gray-300" onClick={() => toggle(false)}>
+            숨기기
+          </button>
+          {(['sian', 'noi'] as Id[]).map((id) => (
+            <img
               key={id}
-              className="pointer-events-none absolute z-30 flex items-start gap-2 rounded-xl bg-[#14171f]/95 px-2.5 py-2 text-[13px] leading-snug text-gray-100 shadow-lg ring-1 ring-white/10"
-              style={{ width, left, bottom: H + 6 + c.y + i * 62 }} // 둘이 같이 말하면 위아래로
-            >
-              {b.face && (
-                // 상반신 그림에서 얼굴 부분만(PC 마스코트 말풍선과 같은 자리)
-                <div className="h-9 w-9 shrink-0 rounded-full bg-no-repeat" style={{ backgroundImage: `url(${face(id, b.face)})`, backgroundSize: '180%', backgroundPosition: '50% 22%' }} />
-              )}
-              <div>
-                <div className="text-[11px] font-bold" style={{ color: COLORS[id] }}>{NAMES[id]}</div>
-                {b.text}
+              ref={(el) => { els.current[id] = el ?? undefined }}
+              src={src(id, 'stand', chars.current[id].facing)}
+              alt={NAMES[id]}
+              draggable={false}
+              onPointerDown={onDown(id)}
+              className="pointer-events-auto absolute bottom-0 left-0 cursor-grab"
+              style={{ width: W, height: H, zIndex: id === 'noi' ? 11 : 10, touchAction: 'none', transform: `translate(${chars.current[id].x - W / 2}px, 0)` }}
+            />
+          ))}
+          {(Object.keys(bubbles) as Id[]).map((id, i) => {
+            const b = bubbles[id]!
+            const c = chars.current[id]
+            const width = Math.min(260, (stage.current?.clientWidth ?? 300) - 8)
+            const left = Math.min(Math.max(4, c.x - width / 2), (stage.current?.clientWidth ?? 300) - width - 4)
+            return (
+              <div
+                key={id}
+                className="absolute z-30 flex items-start gap-2 rounded-xl bg-[#14171f]/95 px-2.5 py-2 text-[13px] leading-snug text-gray-100 shadow-lg ring-1 ring-white/10"
+                style={{ width, left, bottom: H + 6 + c.y + i * 62 }} // 둘이 같이 말하면 위아래로
+              >
+                {b.face && (
+                  // 상반신 그림에서 얼굴 부분만(PC 마스코트 말풍선과 같은 자리)
+                  <div className="h-9 w-9 shrink-0 rounded-full bg-no-repeat" style={{ backgroundImage: `url(${face(id, b.face)})`, backgroundSize: '180%', backgroundPosition: '50% 22%' }} />
+                )}
+                <div>
+                  <div className="text-[11px] font-bold" style={{ color: COLORS[id] }}>{NAMES[id]}</div>
+                  {b.text}
+                </div>
               </div>
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
       </div>
     </div>
   )

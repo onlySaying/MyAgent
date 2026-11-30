@@ -35,6 +35,7 @@ import { AgentPaths } from '../core/agent-paths.js';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
 import { instructionPaths } from '../prompt/instruction-files.js';
 import { ClientConnection } from './client-connection.js';
+import { ReminderService } from '../remote/reminder.service.js';
 
 // MessageRouter가 연결에게 바라는 것. 보통 연결(ClientConnection)과 게이트웨이를 거쳐 온 요청(RemoteClient, D단계)이 둘 다 맞춘다
 export type ClientLike = Pick<ClientConnection, 'send' | 'close' | 'local' | 'pairedId' | 'device' | 'teammate'> & { readonly id: string };
@@ -75,6 +76,7 @@ export class MessageRouter {
     private readonly auth: DeviceAuth,
     private readonly repo: MemoryRepository,
     private readonly affinity: AffinityService,
+    private readonly reminders: ReminderService,
     private readonly voice: MascotVoice,
   ) {
     this.team.onUnexpectedExit((name, code) =>
@@ -197,6 +199,12 @@ export class MessageRouter {
         // 마스코트에서 일이 생겼다 → 짧은 한마디를 만들어 그 마스코트에게만 돌려준다. 이 PC의 마스코트만(밖에서 Token을 쓰게 하지 않게)
         if (!(client.local || client.pairedId) || typeof data.agentId !== 'string') return; // 페어링한 기기의 웹 캐릭터도
         this.voice.react((say) => client.send(MessageType.MascotSay, say), data.agentId, data.event, data.where);
+        return;
+
+      case MessageType.ReminderAct:
+        // 알림 카드의 [완료]·[10분 뒤]. 이 PC나 페어링한 기기만
+        if (!(client.local || client.pairedId) || typeof data.id !== 'string' || (data.action !== 'done' && data.action !== 'snooze')) return;
+        void this.reminders.act(data.id, data.action);
         return;
 
       case MessageType.ChatCancel:

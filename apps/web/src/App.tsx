@@ -12,7 +12,7 @@ import { useApp } from './store'
 //   Header
 //   AgentTabBar
 //   ChatMessages (가운데, 스크롤)
-//   MascotStage  (노이·시안이 돌아다니는 띠. 휴대폰에서 바탕화면 마스코트 대신)
+//   MascotStage  (노이·시안이 돌아다니는 띠. 대화 목록 맨 아래에 겹쳐 선다. 휴대폰에서 바탕화면 마스코트 대신)
 //   ChatInput    (아래, 받는 사람 칩 + 한 줄 입력)
 // AgentTabBar(모델·작업 폴더)는 팀이 있거나 개발자 보기일 때만. 평소 대화에는 필요 없다
 
@@ -47,9 +47,11 @@ export default function App() {
         />
       ) : (
         <>
-          <ChatMessages />
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <ChatMessages />
+            <MascotStage />
+          </div>
           <PermissionPrompt />
-          <MascotStage />
           <ChatInput />
         </>
       )}
