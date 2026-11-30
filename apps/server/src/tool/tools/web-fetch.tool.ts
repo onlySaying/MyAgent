@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import TurndownService from 'turndown';
@@ -7,6 +8,7 @@ import type { AgentSession } from '../../agent/agent-session.service.js';
 import { MessageSpan } from '../../conversation/conversation.js';
 import { ProviderRegistry } from '../../provider/provider-registry.service.js';
 import { AgentTool, ToolResult } from '../agent-tool.js';
+import { REDIS, type RedisClient } from '../../realtime/redis-client.js';
 
 const Input = z.object({
   url: z.string().describe('The URL to fetch content from'),
@@ -50,9 +52,14 @@ Usage notes:
   readonly inputSchema = Input;
 
   private readonly cache = new Map<string, { content: string; expiresAt: number }>();
+  // Redis가 없을 때(Teammate 프로세스 등)만 쓰는 메모리 캐시.
+  // 실시간 동기화 E단계: Redis가 있으면 webcache:{URL의 SHA-256} EX 900에 둔다. 서버를 다시 켜도, 노드가 여럿이어도 같은 캐시를 쓴다
   private readonly turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' });
 
-  constructor(private readonly providers: ProviderRegistry) {
+  constructor(
+    private readonly providers: ProviderRegistry,
+    @Inject(REDIS) private readonly redis: RedisClient | null,
+  ) {
     super();
     this.turndown.remove(['script', 'style', 'noscript', 'iframe']);
   }
@@ -64,7 +71,7 @@ Usage notes:
     const url = validateUrl(args.url);
     if ('error' in url) return ToolResult.error(url.error);
 
-    let content = this.getCached(url.href);
+    let content = await this.getCached(url.href);
     if (content === undefined) {
       try {
         content = await this.fetchAsMarkdown(new URL(url.href), signal);
@@ -139,12 +146,24 @@ Usage notes:
     }
   }
 
-  private getCached(url: string): string | undefined {
+  private cacheKey(url: string): string {
+    return `webcache:${createHash('sha256').update(url).digest('hex')}`; // URL은 길 수 있어서 해시로
+  }
+
+  private async getCached(url: string): Promise<string | undefined> {
+    if (this.redis) {
+      const hit = await this.redis.get(this.cacheKey(url)).catch(() => null);
+      if (hit !== null) return hit;
+    }
     const e = this.cache.get(url);
     return e && e.expiresAt > Date.now() ? e.content : undefined;
   }
 
   private setCached(url: string, content: string): void {
+    if (this.redis) {
+      void this.redis.set(this.cacheKey(url), content, { expiration: { type: 'EX', value: CACHE_TTL_MS / 1000 } }).catch(() => undefined);
+      return; // 만료는 Redis가 한다
+    }
     const now = Date.now();
     for (const [k, v] of this.cache) if (v.expiresAt <= now) this.cache.delete(k);
     this.cache.set(url, { content, expiresAt: now + CACHE_TTL_MS });

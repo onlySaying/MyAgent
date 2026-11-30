@@ -1,6 +1,6 @@
 # 설계: 실시간 동기화 + Redis
 
-상태: **A~D단계 구현됨** (2026-11-30). E는 설계
+상태: **A~E단계 모두 구현됨** (2026-11-30)
 
 ## 0. 지금 있는 것과 없는 것
 
@@ -280,3 +280,27 @@ node apps/server/dist/main.js --role gateway --node gw2 --port 55562
 1. **Ctrl-C로 서버가 안 꺼짐(원래부터)**: Nest는 HTTP 서버를 닫은 **뒤에** `onApplicationShutdown`을 부른다. HTTP 서버는 열린 연결이 끝나기를 기다리는데, WebSocket은 그 뒤에야 닫으니 서로 기다렸다(브라우저가 붙어 있을 때만). → `beforeApplicationShutdown`에서 소켓을 먼저 끊음
 2. `XREAD BLOCK` 연결을 `close()`로 닫으면 명령이 끝날 때까지(최대 5초) 기다림 → `destroy()`
 3. 게이트웨이 포트가 MCP Server 포트와 겹침 → 55561/55562
+
+## 14. E단계 결과: 휘발성 데이터에 TTL (2026-11-30)
+
+### 외부 작업 상태 (19장 RemoteTaskStore)
+- `task:{id}` = JSON, `EX 86400`(하루). 바뀔 때마다 덮어쓴다(write-through). 읽기는 그대로 메모리 Map(부르는 곳이 모두 동기 코드라 바꾸지 않았다)
+- 켜질 때 `SCAN task:*` + `MGET`으로 되살린다. **queued/running이던 작업은 서버가 죽으며 끊긴 것** → failed + "서버가 다시 켜져서 중단" (다시 맡길지는 맡긴 쪽이 정한다)
+- SQLite가 아니라 Redis인 이유: 하루 지나면 쓸모없는 데이터. 지울 시점을 TTL이 정해 준다
+
+### 웹 페이지 캐시 (5장 WebFetch)
+- `webcache:{URL의 SHA-256}` = Markdown, `EX 900`(15분). URL은 길 수 있어서 해시로
+- 서버를 다시 켜도, 노드가 여럿이어도 같은 캐시. Redis가 없으면(Teammate 프로세스) 메모리 캐시
+
+### 시험 (`scripts/test-tasks.mjs`, `scripts/test-webcache.mjs`)
+| 시험 | 결과 |
+|---|---|
+| 작업을 끝낸 뒤 core 재시작 → get_task_result | completed + 결과 그대로 (Redis TTL 86400) |
+| 작업이 도는 중에 core 종료 → 다시 켜고 get_task_result | failed + "서버가 다시 켜져서 작업이 중단" |
+| 페이지를 읽고 core 재시작 → 같은 URL 다시 | 캐시 사용(키 TTL이 처음 받은 때부터 계속 줄어듦 = 다시 받지 않음) |
+
+### 측정에서 배운 것
+- 같은 페이지 두 번째(캐시) web_fetch가 871ms → 1009ms로 **빨라지지 않았다**
+- 이유: web_fetch 시간의 대부분은 페이지 받기가 아니라 **Haiku 요약 호출**이다. example.org는 몇 KB라 받는 시간이 거의 없다
+- 캐시가 아끼는 것은 페이지 다운로드(큰 문서 페이지일수록 효과)와 같은 사이트에 반복 요청하지 않는 것. 요약은 질문(prompt)이 매번 달라 캐시하지 않는다
+- "캐시를 넣었으니 빨라졌겠지"를 재 보고 아니라는 걸 확인한 경우. 시간이 어디서 쓰이는지부터 봐야 한다
