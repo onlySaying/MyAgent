@@ -14,13 +14,20 @@ export function redisUrl(settingsUrl: string | undefined): string | undefined {
 }
 
 export async function connectRedis(url: string): Promise<RedisClient> {
+  let connectedOnce = false;
   const client = createClient({
     url,
     disableOfflineQueue: true, // 끊겨 있는 동안의 명령은 쌓아 두지 않고 바로 실패시킨다(기록에 구멍이 났다고 알 수 있게)
-    socket: { connectTimeout: 1500, reconnectStrategy: (n) => Math.min(n * 500, 5000) },
+    socket: {
+      connectTimeout: 1500,
+      // 한 번 붙은 뒤 끊기면 계속 다시 붙는다. 하지만 처음부터 안 붙으면 바로 포기한다(→ 메모리로 대신).
+      // 처음에도 다시 시도하게 두었더니 Docker가 꺼진 채 PC를 켜면 connect()가 끝나지 않아 서버가 아예 켜지지 않았다
+      reconnectStrategy: (n) => (connectedOnce ? Math.min(n * 500, 5000) : new Error('Redis에 처음부터 붙지 못했습니다')),
+    },
   });
   client.on('error', () => undefined); // 오류는 쓰는 쪽(EventBus 등)이 자기 리스너로 기록한다. 리스너가 없으면 Node가 프로세스를 죽인다
   await client.connect();
+  connectedOnce = true;
   return client;
 }
 

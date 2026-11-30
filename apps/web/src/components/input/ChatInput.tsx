@@ -21,7 +21,7 @@ export function ChatInput() {
   const agents = useApp((s) => s.settings?.agents)
   const connected = useApp((s) => s.connection === 'open')
   // ── 이미지 첨부 (교재 17장) ──
-  // 📎 버튼으로 고르거나, 입력창에 붙여넣기(Ctrl+V)합니다. 보내기 전에 긴 변 1568px로 줄입니다(image-prepare.ts).
+  // 📎 버튼으로 고르거나, 입력창에 붙여넣기(Ctrl+V)하거나, 화면에 끌어다 놓습니다. 보내기 전에 긴 변 1568px로 줄입니다(image-prepare.ts).
   const [images, setImages] = useState<PendingImage[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
   const setError = (message: string) => useApp.setState({ lastError: message })
@@ -37,6 +37,52 @@ export function ChatInput() {
       }
     }
   }
+
+  // ── 끌어다 놓기 ──
+  // 탐색기에서 이미지를 화면 아무 데나 끌어다 놓으면 첨부한다. 이게 없으면 브라우저가 기본 동작으로 그 파일을 새 탭에서 열어 버린다.
+  // 창 전체에서 받는다(입력창만 노리기는 어렵다). 파일이 아닌 것(글자 끌기)은 건드리지 않는다.
+  const addRef = useRef(addFiles)
+  addRef.current = addFiles // 리스너는 한 번만 달고, 늘 최신 addFiles(지금 몇 장 있는지)를 부른다
+  const [dragging, setDragging] = useState(false)
+  useEffect(() => {
+    let depth = 0 // dragenter/dragleave는 자식 요소를 지날 때마다 오므로 깊이로 센다
+    const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files')
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth++
+      setDragging(true)
+    }
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault() // 이걸 해야 drop이 온다
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    }
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragging(false)
+    }
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault() // 브라우저가 파일을 열지 않게
+      depth = 0
+      setDragging(false)
+      const files = [...(e.dataTransfer?.files ?? [])]
+      const imgs = files.filter((f) => f.type.startsWith('image/'))
+      if (imgs.length > 0) void addRef.current(imgs)
+      else if (files.length > 0) useApp.setState({ lastError: '이미지 파일(PNG, JPEG, GIF, WebP)만 첨부할 수 있어요.' })
+    }
+    window.addEventListener('dragenter', enter)
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragenter', enter)
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [])
 
   const canSend = connected && (text.trim().length > 0 || images.length > 0)
   // 응답 중에도 보낼 수 있다. 서버 대기열에 들어가 차례가 오면 처리된다(교재 7.3·7.4절).
@@ -165,6 +211,11 @@ export function ChatInput() {
 
   return (
     <div className="border-t border-white/10 px-4 py-3">
+      {dragging && (
+        <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center border-4 border-dashed border-sky-400/70 bg-sky-500/10">
+          <span className="rounded-xl bg-black/70 px-5 py-3 text-lg text-white">여기에 놓으면 이미지를 첨부해요</span>
+        </div>
+      )}
       <div className="mx-auto w-full max-w-3xl">
         <CommandPopup items={matches} selected={Math.min(selected, matches.length - 1)} onPick={(c) => pick(c.name, true)} />
         {mentionOpen && mention && <MentionPopup data={mention} selected={mentionIndex} onPick={(i) => pickMention(i, true)} />}

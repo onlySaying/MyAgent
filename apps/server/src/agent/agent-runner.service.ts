@@ -351,7 +351,10 @@ export class AgentRunner implements OnApplicationBootstrap {
       // @노이, @시안으로 부른 에이전트는 감독에게 묻지 않고 그 순서로 말한다. 그 뒤는 감독이 정한다.
       const pickNext = () => (addressed.length > 0 ? Promise.resolve(addressed.shift()!) : this.director.next(this.room, turns, signal));
       let attachment = msg.attachment; // @파일 내용은 처음 말하는 에이전트에게만
-      let images = msg.images; //         이미지도 처음 말하는 에이전트에게만(한 장에 약 1,600 Token이라 둘 다 주면 두 배)
+      const sawImages = new Set<string>();
+      // 첨부 이미지는 이번 메시지에서 말하는 에이전트마다 한 번씩 준다(노이·시안 둘 다 그림을 본다).
+      // 처음엔 첫 화자에게만 줬는데(17장, 토큰 절약), 두 번째 화자가 "나한텐 글자로만 왔어"라고 해서 바꿨다.
+      // 한 장에 약 1,600 Token이 에이전트마다 들고, 이후 차례에서는 캐시로 읽혀서 1/10 값이다
 
       for (let next = await pickNext(); next !== USER; next = await pickNext()) {
         const agent = this.agents.get(next);
@@ -361,6 +364,8 @@ export class AgentRunner implements OnApplicationBootstrap {
         // 고정 부분(System, 지침, Skill, Tool)의 Token을 잽니다. 지난번과 같으면 아무 요청도 보내지 않습니다(교재 16.1절).
 
         const heard = this.digest(agent, attachment);
+        const images = msg.images && !sawImages.has(agent.id) ? msg.images : undefined;
+        sawImages.add(agent.id);
         const span = agent.beginSpan(heard, this.tools.namesOfKind('edit'), images);
         const character = this.notes.notesFor(agent, heard, this.room.length);
         if (character) span.systemNote = span.systemNote ? `${span.systemNote}
@@ -368,7 +373,6 @@ export class AgentRunner implements OnApplicationBootstrap {
 ${character}` : character;
         // 로어북(키워드가 나왔을 때만 배경 설정)과 작가 노트(몇 차례마다 캐릭터 상기). Mode 안내와 같은 자리라 캐시는 그대로
         attachment = undefined;
-        images = undefined;
         current = { agent, span, messageId: this.store.open(agent.id), ended: false };
 
         let stopReason = 'error';
