@@ -133,8 +133,8 @@ public sealed class Body : MonoBehaviour
         sitting = false;
         Now = State.Idle;
         nextDecision = Time.time + UnityEngine.Random.Range(1.5f, 4f);
-        if (impact > 3f) landUntil = Time.time + (impact > 12f ? 0.55f : 0.35f); // 웅크렸다 일어난다(세게 떨어질수록 오래)
-        if (impact > 12f) { plopUntil = Time.time + 2.2f; OnReaction?.Invoke("landed"); } // 세게 떨어졌다
+        if (impact > 3f) landUntil = Time.time + (impact > 12f ? 0.7f : 0.35f); // 웅크렸다 일어난다(세게 떨어질수록 오래)
+        if (impact > 12f) OnReaction?.Invoke("landed"); // 세게 떨어졌다(말만 한다. 착지 뒤에 앉으면 어색해서 앉기는 뺐다)
     }
 
     void UpdateGrounded(float dt)
