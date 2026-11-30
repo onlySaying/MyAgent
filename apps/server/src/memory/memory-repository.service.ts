@@ -49,6 +49,7 @@ export class MemoryRepository {
 
   constructor(private readonly mem: MemoryDb) {
     if (!mem.db) return;
+    if (mem.readOnly) return; // 게이트웨이: 구간을 만들지 않는다
     const open = mem.db.prepare('SELECT id FROM sessions WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1').get() as { id: number } | undefined;
     this.sessionId = open?.id ?? this.startSession();
   }
@@ -186,6 +187,7 @@ export class MemoryRepository {
   }
 
   touchPairedDevice(id: string): void {
+    if (this.mem.readOnly) return; // 게이트웨이에서는 마지막 접속 시각을 적지 않는다
     this.mem.db?.prepare('UPDATE paired_devices SET last_seen = ? WHERE id = ?').run(Date.now(), id);
   }
 

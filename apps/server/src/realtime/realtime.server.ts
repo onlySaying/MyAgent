@@ -1,4 +1,4 @@
-import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, Logger, type BeforeApplicationShutdown, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import type { Server } from 'node:http';
 import { WebSocketServer } from 'ws';
@@ -13,7 +13,7 @@ import { PresenceService } from '../presence/presence.service.js';
 import { DeviceAuth } from '../auth/device-auth.service.js';
 
 @Injectable()
-export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShutdown {
+export class RealtimeServer implements OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown {
   // HTTP 서버의 /ws 주소에 WebSocket을 붙입니다. 교재의 Blazor(SignalR) 대신 직접 설계한 프로토콜입니다.
 
   private readonly log = new Logger(RealtimeServer.name);
@@ -80,6 +80,13 @@ export class RealtimeServer implements OnApplicationBootstrap, OnApplicationShut
     }, 15_000);
 
     this.log.log('WebSocket 대기 중: /ws');
+  }
+
+  beforeApplicationShutdown(): void {
+    // Nest는 HTTP 서버를 닫은 "뒤에" onApplicationShutdown을 부른다. HTTP 서버는 열린 연결이 끝날 때까지 기다리므로
+    // WebSocket을 거기서 닫으면 서로 기다리다 프로세스가 안 꺼졌다(브라우저가 붙어 있을 때 Ctrl-C가 안 먹던 원인). 그 전에 끊는다
+    for (const c of this.hub.all()) c.terminate();
+    this.wss?.close();
   }
 
   onApplicationShutdown(): void {

@@ -18,6 +18,13 @@ export interface TeammateInfo {
 let teammate: TeammateInfo | undefined;
 let port = 55558;
 
+// 노드 역할(실시간 동기화 D단계). 환경 변수 MYAGENT_ROLE=gateway, MYAGENT_NODE=gw1
+//   core    : 노이·시안이 사는 노드. 하나뿐. 방 이벤트를 Redis에 쓰고, 게이트웨이가 넘긴 요청을 처리한다
+//   gateway : WebSocket 연결만 받는 노드. 여러 개. 방 이벤트를 Redis에서 읽어 자기 기기들에 보내고, 요청은 core로 넘긴다
+export type NodeRole = 'core' | 'gateway';
+let role: NodeRole = 'core';
+let node = 'core';
+
 export const Runtime = {
   get port(): number {
     // 이 서버가 실제로 듣고 있는 포트. Team Lead가 Teammate에게 "여기로 접속하라"고 알려 줄 때 쓴다.
@@ -26,6 +33,21 @@ export const Runtime = {
 
   setPort(p: number): void {
     port = p;
+  },
+
+  get role(): NodeRole {
+    return role;
+  },
+
+  get node(): string {
+    return node; // Redis에서 이 노드를 부르는 이름(접속 상태의 node, 답 Stream replies:{node})
+  },
+
+  setRole(r: string | undefined, n: string | undefined): void {
+    if (r === 'gateway') {
+      role = 'gateway';
+      node = n && /^[a-z0-9-]{1,32}$/.test(n) ? n : 'gw1';
+    }
   },
 
   get teammate(): TeammateInfo | undefined {

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { AppModule } from './app.module.js';
+import { GatewayModule } from './gateway/gateway.module.js';
 import { AgentPaths } from './core/agent-paths.js';
 import { AgentSettings } from './core/agent-settings.js';
 import { Runtime } from './core/runtime.js';
@@ -20,19 +21,21 @@ import { DeviceAuth } from './auth/device-auth.service.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { values: args } = parseArgs({
-  options: { workspace: { type: 'string' }, port: { type: 'string' } },
+  options: { workspace: { type: 'string' }, port: { type: 'string' }, role: { type: 'string' }, node: { type: 'string' } },
   strict: false,
 });
 
 AgentPaths.initialize((args.workspace as string | undefined) ?? process.env.MYAGENT_WORKSPACE ?? path.resolve(here, '../../../Workspace'));
 Runtime.initialize(process.env.MYAGENT_TEAMMATE);
+Runtime.setRole((args.role as string | undefined) ?? process.env.MYAGENT_ROLE, (args.node as string | undefined) ?? process.env.MYAGENT_NODE);
+// 실시간 동기화 D단계: --role gateway --node gw1 --port 55559 이면 노이·시안 없이 연결만 받는 게이트웨이로 켠다
 // Team Lead가 이 프로세스를 Teammate로 띄웠으면 환경 변수에 팀 정보가 있다(교재 18장).
 
 const HOST = process.env.HOST ?? '127.0.0.1';
 // 지금은 이 PC에서만 접속한다. iPad·iPhone을 붙일 때 Tailscale 주소로 넓힌다.
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(Runtime.role === 'gateway' ? GatewayModule : AppModule);
   const settings = app.get(AgentSettings).data;
   const port = Number(args.port ?? process.env.PORT ?? settings.ports.agent);
 
@@ -64,7 +67,7 @@ async function bootstrap() {
   app.enableShutdownHooks();
   Runtime.setPort(port);
   await app.listen(port, HOST);
-  const who = Runtime.teammate ? `Teammate ${Runtime.teammate.name} @ ${Runtime.teammate.team}` : settings.agents.map((a) => a.name).join(', ');
+  const who = Runtime.role === 'gateway' ? `게이트웨이 ${Runtime.node}` : Runtime.teammate ? `Teammate ${Runtime.teammate.name} @ ${Runtime.teammate.team}` : settings.agents.map((a) => a.name).join(', ');
   console.log(`MyAgent 서버 (${who}): http://${HOST}:${port}  (WebSocket: /ws)`);
   console.log(`작업 폴더: ${AgentPaths.rootPath}`); // settings.json과 Skill(.myagent/skills)은 시작할 때 한 번만 읽는다. 고치면 서버를 다시 켠다. 대화는 memory.db에서 되살린다
 }

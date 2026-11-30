@@ -1,6 +1,6 @@
 # 설계: 실시간 동기화 + Redis
 
-상태: **A·B·C단계 구현됨** (2026-11-30, iPhone·iPad 실제 연결 확인). D·E는 설계
+상태: **A~D단계 구현됨** (2026-11-30). E는 설계
 
 ## 0. 지금 있는 것과 없는 것
 
@@ -229,3 +229,54 @@ PC     ─ws─ core(55558) ────┼─ Redis ─────────
 - 시험이 놓친 이유: `/pair`가 **200인지만** 봤다. index.html도 200이다 → 이제 코드 입력 칸과 코드가 들어 있는지까지 본다
 - 교훈: 상태 코드만 보는 시험은 "다른 페이지가 200으로 나오는" 경우를 못 잡는다. 내용을 확인해야 한다
 - 덤: 서버가 Tailscale 설치 전에 켜져 PATH에 `tailscale`이 없어 QR 주소를 못 찾았다 → Windows는 설치 경로를 직접 쓴다
+
+## 13. D단계 결과: 게이트웨이 분리 (2026-11-30)
+
+### 실행
+```
+node apps/server/dist/main.js                                          # core(노이·시안) 55558
+node apps/server/dist/main.js --role gateway --node gw1 --port 55561   # 게이트웨이
+node apps/server/dist/main.js --role gateway --node gw2 --port 55562
+```
+(55560은 notes MCP Server가 쓴다. 처음에 gw2를 55560에 띄워 MCP 연결이 404가 났다)
+
+### 구조
+| | core | gateway |
+|---|---|---|
+| 모듈 | AppModule(전부) | GatewayModule(연결·인증·접속 상태·이미지만. Model·Tool·MCP 없음) |
+| 방 이벤트 | `XADD room:events`(유일한 쓰기) | `XREAD BLOCK`으로 따라 읽어 자기 기기에 전달 |
+| 요청 | `XREADGROUP GROUP core` → `MessageRouter.handle(가짜 연결)` → `XACK` | 기기 메시지를 `XADD room:commands` |
+| 답(그 기기에만) | `XADD replies:<노드>` | `XREAD`로 읽어 연결 id로 전달 |
+| hello | 직접 | 접속 상태·이어받기는 직접(Redis), 처음 붙은 기기만 core에 snapshot 요청 |
+| SQLite | 읽기·쓰기 | 읽기 전용(기기 쿠키, 이미지) |
+
+- **MessageRouter는 요청이 어느 노드에서 왔는지 모른다**: 게이트웨이 요청은 `send()`가 Redis 답 Stream으로 가는 가짜 연결(RemoteClient)로 들어온다
+- **방 Stream에 쓰는 건 core 하나**: 그래서 서버가 만든 번호가 겹치지 않는다. 접속 상태는 방 이벤트가 아니게 바꿨다(노드마다 자기 기기에만 `sendLocal`) + 바뀌면 **Pub/Sub** `presence:changed`로 다른 노드가 바로 다시 읽는다(놓쳐도 15초 확인이 있으니 Pub/Sub가 맞는 자리)
+- 스냅숏 정합성: core가 스냅숏에 그 순간의 번호를 붙이고, 게이트웨이는 기다리는 동안 모은 방송 중 그 번호보다 뒤의 것만 이어서 보낸다
+- 이어받기 정합성: core가 켜질 때 `room:events:boot`에 번호를 적고, 게이트웨이는 그보다 앞의 번호면 거절(상태 전체)
+- 요청은 소비자 그룹: core가 죽었다 살아나면 XACK 안 된 것('0')부터 다시 처리
+
+### 시험 (`scripts/test-nodes.mjs`) — 10개 통과
+- 세 노드(core, gw1, gw2)의 기기가 같은 대화방(말풍선 50/50/50)
+- 다른 노드의 기기까지 접속 목록에 보임(Pub/Sub)
+- gw2에서 보낸 Command → core가 처리 → 세 노드가 **같은 eventId**로 받음
+- 그 요청에만 가는 답(mention.items, pair.devices)은 보낸 기기에만
+- 게이트웨이 기기도 방 이벤트 156/156개를 모두 받음
+- **gw1에서 끊긴 기기가 gw2로 붙어도 이어받기**(replayed=5): Stream을 같이 읽기 때문
+- core만 다시 켜도 게이트웨이 기기는 연결이 유지되고, core가 켜지며 흘린 스냅숏으로 화면을 맞춤
+- 브라우저로 게이트웨이(55561)를 거쳐 실제 대화(답 스트리밍) 확인. 기존 인증 시험 22개도 그대로 통과
+
+### 측정: 노드를 건너는 방송 지연
+같은 방 이벤트가 core 기기보다 게이트웨이 기기에 늦게 도착한 시간(이벤트 156개, 한 PC 안):
+
+| | p50 | p99 | 최대 |
+|---|---|---|---|
+| gw1 | 2.26 ms | 4.16 ms | 6.91 ms |
+| gw2 | 2.28 ms | 3.96 ms | 4.51 ms |
+
+- XADD → XREAD BLOCK → WebSocket 한 홉이 약 2ms. 사람 눈으로는 차이가 없다
+
+### 하다가 찾은 버그
+1. **Ctrl-C로 서버가 안 꺼짐(원래부터)**: Nest는 HTTP 서버를 닫은 **뒤에** `onApplicationShutdown`을 부른다. HTTP 서버는 열린 연결이 끝나기를 기다리는데, WebSocket은 그 뒤에야 닫으니 서로 기다렸다(브라우저가 붙어 있을 때만). → `beforeApplicationShutdown`에서 소켓을 먼저 끊음
+2. `XREAD BLOCK` 연결을 `close()`로 닫으면 명령이 끝날 때까지(최대 5초) 기다림 → `destroy()`
+3. 게이트웨이 포트가 MCP Server 포트와 겹침 → 55561/55562

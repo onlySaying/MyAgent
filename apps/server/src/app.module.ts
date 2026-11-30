@@ -52,6 +52,7 @@ import { PresenceService } from './presence/presence.service.js';
 import { DeviceAuth } from './auth/device-auth.service.js';
 import { PairController } from './auth/pair.controller.js';
 import { CharacterNotes } from './prompt/character-notes.service.js';
+import { CommandConsumer } from './realtime/command-consumer.service.js';
 import { Runtime } from './core/runtime.js';
 
 @Controller()
@@ -159,6 +160,7 @@ class HealthController {
       inject: [REDIS],
     },
     PresenceService,
+    CommandConsumer, // 게이트웨이가 넘긴 요청 처리(실시간 동기화 D단계, Redis가 있을 때만)
     DeviceAuth, //   밖에서 접속하는 기기의 인증(실시간 동기화 C단계)
     ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──
     ChatStore, //    대화방은 하나 (노이와 시안의 말풍선이 함께 쌓인다)

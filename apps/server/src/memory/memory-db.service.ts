@@ -103,11 +103,18 @@ const MIGRATIONS: string[] = [
 export class MemoryDb implements OnApplicationShutdown {
   private readonly log = new Logger(MemoryDb.name);
   readonly db?: DatabaseSync;
+  readonly readOnly: boolean = false;
   // Teammate 프로세스(18장)는 저장하지 않습니다(undefined). 일회용이고, 여러 프로세스가 한 파일에 쓰는 상황을 만들지 않기 위해서.
 
   constructor() {
     if (Runtime.isTeammate) return;
     const file = path.join(AgentPaths.configDir, 'memory.db');
+    if (Runtime.role === 'gateway') {
+      // 게이트웨이(D단계)는 기기 쿠키 확인과 이미지만 읽는다. 쓰는 것은 core 하나뿐(SQLite는 쓰는 프로세스가 하나일 때 제일 안전하다)
+      this.db = new DatabaseSync(file, { readOnly: true });
+      this.readOnly = true;
+      return;
+    }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const db = new DatabaseSync(file);
     db.exec('PRAGMA journal_mode = WAL'); //   쓰는 동안에도 읽기가 막히지 않는다(쓰기 내용은 memory.db-wal에 먼저 쌓였다가 합쳐진다)

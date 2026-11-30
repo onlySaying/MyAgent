@@ -21,6 +21,7 @@ export class ClientConnection {
 
   live = false;
   // 방송을 받을지. hello에 답해 상태를 맞춘 뒤에 켠다. 그 전의 방송은 곧 올 상태 전체(또는 이어받기)에 들어 있다
+  snapshotTimer?: NodeJS.Timeout; // 게이트웨이(D단계): core의 상태 전체를 기다리는 시간 제한
   pending?: { id: string; type: string; data: unknown }[];
   // 이어받기를 준비하는 동안(Redis에서 읽는 중) 온 방송을 모아 둔다. 다 보낸 뒤 이어서 보낸다
   // 마지막으로 메시지를 받은 시각. 하트비트가 끊긴 연결을 정리할 때 쓴다.
@@ -56,6 +57,11 @@ export class ClientConnection {
       /* 무시 */
     }
     return null;
+  }
+
+  terminate(): void {
+    // 닫기 인사 없이 바로 끊는다(서버를 끌 때). 클라이언트는 끊긴 것을 보고 다시 붙는다
+    this.socket.terminate();
   }
 
   close(code = 1000, reason = 'bye'): void {

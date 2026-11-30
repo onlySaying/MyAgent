@@ -34,7 +34,10 @@ import type { Agent } from '../agent/agent.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { McpConnector } from '../mcp/mcp-connector.service.js';
 import { instructionPaths } from '../prompt/instruction-files.js';
-import type { ClientConnection } from './client-connection.js';
+import { ClientConnection } from './client-connection.js';
+
+// MessageRouter가 연결에게 바라는 것. 보통 연결(ClientConnection)과 게이트웨이를 거쳐 온 요청(RemoteClient, D단계)이 둘 다 맞춘다
+export type ClientLike = Pick<ClientConnection, 'send' | 'close' | 'local' | 'pairedId' | 'device' | 'teammate'> & { readonly id: string };
 import { ConnectionHub } from './connection-hub.service.js';
 import { compareIds, forReplay, isEventId } from './event-bus.js';
 import { PresenceService } from '../presence/presence.service.js';
@@ -110,7 +113,7 @@ export class MessageRouter {
     };
   }
 
-  handle(client: ClientConnection, msg: ClientEnvelope): void {
+  handle(client: ClientLike, msg: ClientEnvelope): void {
     const data = (msg.data ?? {}) as Record<string, unknown>;
     const fail = (message: string) => client.send<ErrorData>(MessageType.Error, { message }, msg.id);
 
@@ -122,6 +125,7 @@ export class MessageRouter {
 
     switch (msg.type) {
       case MessageType.Hello:
+        if (!(client instanceof ClientConnection)) return; // hello는 연결을 받은 노드가 직접 처리한다(게이트웨이는 snapshot만 부탁한다)
         if ((data as Partial<HelloData>).client === 'teammate') {
           // Teammate 프로세스가 접속했다(교재 18장). 토큰이 맞으면 팀 연결로 받고, 아니면 끊는다.
           if (!this.team.attach(client, data as unknown as HelloData)) {
@@ -134,7 +138,7 @@ export class MessageRouter {
         return;
 
       case MessageType.Ping:
-        this.presence.touch(client); // 접속 상태 TTL 연장
+        if (client instanceof ClientConnection) this.presence.touch(client); // 접속 상태 TTL 연장(게이트웨이 기기의 ping은 게이트웨이가 받는다)
         client.send(MessageType.Pong, { utc: new Date().toISOString() }, msg.id);
         return;
 
@@ -183,7 +187,7 @@ export class MessageRouter {
 
       case MessageType.TeamReport: {
         // Teammate의 보고. 토큰을 확인한 Teammate 연결에서 온 것만 받는다(화면에서 보낸 가짜 보고는 무시).
-        const name = client.teammate ? this.team.reported(client) : undefined;
+        const name = client.teammate && client instanceof ClientConnection ? this.team.reported(client) : undefined;
         if (!name || typeof data.text !== 'string') return fail('Only teammates can report.');
         this.runner.enqueueTeamReport(name, data.text);
         return;
@@ -208,7 +212,7 @@ export class MessageRouter {
     }
   }
 
-  private async pair(client: ClientConnection, msg: ClientEnvelope, data: Record<string, unknown>, fail: (m: string) => void): Promise<void> {
+  private async pair(client: ClientLike, msg: ClientEnvelope, data: Record<string, unknown>, fail: (m: string) => void): Promise<void> {
     if (msg.type === MessageType.PairCreate) {
       const c = await this.auth.createCode();
       const qrSvg = c.url ? await QRCode.toString(c.url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : undefined;
@@ -220,6 +224,14 @@ export class MessageRouter {
       for (const c of this.hub.all()) if (c.pairedId === data.id) c.close(4401, 'revoked'); // 그 기기의 연결은 바로 끊는다
     }
     client.send<PairDevicesData>(MessageType.PairDevices, { devices: this.repo.pairedDevices() }, msg.id);
+  }
+
+  snapshot(client: ClientLike, replyTo: number | undefined): void {
+    // 게이트웨이에 처음 붙은 기기를 위한 상태 전체(D단계). 접속 상태는 게이트웨이가 직접 보낸다(Redis에서 읽을 수 있다)
+    client.send<WelcomeData>(MessageType.Welcome, { protocol: PROTOCOL_VERSION, server: 'MyAgent', resumed: false, local: client.local }, replyTo);
+    client.send(MessageType.SettingsState, this.settingsState(), replyTo);
+    client.send(MessageType.ChatHistory, this.runner.history(), replyTo, this.hub.events.lastId);
+    // 스냅숏과 같은 순간의 번호. 게이트웨이는 이 번호보다 뒤의 방 이벤트만 이 기기에 이어서 보낸다
   }
 
   private async greet(client: ClientConnection, replyTo: number | undefined, hello: Partial<HelloData>): Promise<void> {

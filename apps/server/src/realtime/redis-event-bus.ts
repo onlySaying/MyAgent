@@ -41,6 +41,7 @@ export class RedisEventBus implements EventBus {
     // 남아 있는 마지막 번호 뒤에서 시작한다. 시계가 그보다 늦어도 번호는 커진다
     if (last.length > 0) bus.ids.seed(last[0].id);
     bus.bootId = bus.ids.next();
+    await client.set(`${key}:boot`, bus.bootId); // 게이트웨이도 "core가 다시 켜졌는지"를 알 수 있게(D단계)
     return bus;
   }
 
