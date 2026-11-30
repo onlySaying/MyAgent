@@ -188,14 +188,15 @@ export class MessageRouter {
 
       case MessageType.MascotPet:
         // 마스코트에서 머리를 쓰다듬었다. 이 PC의 마스코트만(밖의 기기가 점수를 올리지 못하게)
-        if (!client.local || typeof data.agentId !== 'string' || !this.agents.get(data.agentId)) return;
+        // 이 PC의 마스코트나, 페어링한 기기(아이폰·아이패드 웹 화면의 캐릭터)만. 밖의 낯선 기기가 점수를 올리지 못하게
+        if (!(client.local || client.pairedId) || typeof data.agentId !== 'string' || !this.agents.get(data.agentId)) return;
         this.affinity.pet(data.agentId);
         return;
 
       case MessageType.MascotReact:
         // 마스코트에서 일이 생겼다 → 짧은 한마디를 만들어 그 마스코트에게만 돌려준다. 이 PC의 마스코트만(밖에서 Token을 쓰게 하지 않게)
-        if (!client.local || typeof data.agentId !== 'string') return;
-        this.voice.react((say) => client.send(MessageType.MascotSay, say), data.agentId, data.event);
+        if (!(client.local || client.pairedId) || typeof data.agentId !== 'string') return; // 페어링한 기기의 웹 캐릭터도
+        this.voice.react((say) => client.send(MessageType.MascotSay, say), data.agentId, data.event, data.where);
         return;
 
       case MessageType.ChatCancel:

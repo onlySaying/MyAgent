@@ -80,6 +80,18 @@ interface AppState {
 
 let client: RealtimeClient | undefined
 
+// 캐릭터 띠(MascotStage)가 듣는 서버 메시지. 상태(store)에 쌓을 필요가 없는 순간적인 것들(mascot.say, mascot.alert, chat.delta…)이라
+// zustand 상태 대신 구독으로 넘긴다
+type MascotListener = (msg: ServerEnvelope) => void
+const mascotListeners = new Set<MascotListener>()
+export function onServerMessage(listener: MascotListener): () => void {
+  mascotListeners.add(listener)
+  return () => mascotListeners.delete(listener)
+}
+export function sendMascot(type: string, data: Record<string, unknown>): void {
+  client?.send(type, data)
+}
+
 type Assistant = Extract<UiMessage, { role: 'assistant' }>
 
 export const useApp = create<AppState>((set, get) => {
@@ -108,6 +120,7 @@ export const useApp = create<AppState>((set, get) => {
     })
 
   const handle = (msg: ServerEnvelope) => {
+    for (const l of mascotListeners) l(msg)
     switch (msg.type) {
       case MessageType.Welcome: {
         const w = msg.data as WelcomeData

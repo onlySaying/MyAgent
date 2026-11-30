@@ -53,6 +53,12 @@ async function bootstrap() {
 
   // React 빌드 결과(apps/web/dist)가 있으면 같은 주소에서 내보낸다.
   // 화면과 WebSocket이 같은 출처라 CORS가 필요 없다. 개발 중에는 Vite 개발 서버가 /ws를 이 서버로 넘긴다.
+  // 캐릭터 그림(SD 동작 프레임·표정)과 마스코트 대사 파일. 웹 화면의 캐릭터 띠(아이폰·아이패드)가 PC 마스코트와 같은 것을 쓴다
+  const chars = path.resolve(here, '../../../assets/characters');
+  if (fs.existsSync(chars)) app.useStaticAssets(chars, { prefix: '/characters/' });
+  const mascotData = path.resolve(here, '../../mascot/Assets/StreamingAssets');
+  if (fs.existsSync(mascotData)) app.useStaticAssets(mascotData, { prefix: '/mascot-data/' });
+
   const webDist = path.resolve(here, '../../web/dist');
   if (fs.existsSync(webDist)) {
     app.useStaticAssets(webDist);

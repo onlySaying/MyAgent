@@ -191,7 +191,7 @@ export interface ChatExpressionData extends AgentRef { messageId: string; expres
 export interface MascotAlertData { kind: 'event' | 'task'; title: string; at: string; when: 'soon' | 'now'; minutes: number }
 export const MASCOT_EVENTS = ['pet', 'grab', 'dizzy', 'thrown', 'landed', 'climb', 'hang', 'teleport', 'idle', 'greet'] as const;
 export type MascotEvent = (typeof MASCOT_EVENTS)[number];
-export interface MascotReactData extends AgentRef { event: MascotEvent }
+export interface MascotReactData extends AgentRef { event: MascotEvent; where?: 'desktop' | 'web' } // where: PC 바탕화면 마스코트 / 웹 화면(휴대폰)의 캐릭터 띠
 export interface MascotSayLine extends AgentRef { text: string; expression: Expression }
 export interface MascotSayData { event: MascotEvent; lines: MascotSayLine[] }
 export interface MascotAffinityData extends AgentRef { level: number; points: number; leveledUp: boolean }

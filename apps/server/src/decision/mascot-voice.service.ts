@@ -37,6 +37,7 @@ const PERSONA_CHARS = 3_500; // 페르소나 파일 앞부분(누구인가·원�
 
 // 누가 한 일인지 분명히 적는다. 처음엔 "순간이동했다"처럼 주어 없이 적었더니, 노이가 스스로 한 순간이동에
 // "갑자기 왜 순간이동이에요?"처럼 남이 한 일처럼 반응했다. [주인님이 한 일] / [스스로 한 일]로 나눈다
+// [ ]안 주어 표시 다음은 PC 기준 문구다. 웹(휴대폰)에서는 '있는 곳' 줄이 따로 알려 준다
 const SITUATION: Record<MascotEvent, string> = {
   pet: '[주인님이 한 일] 주인님이 마우스로 너의 머리를 쓰다듬었다',
   grab: '[주인님이 한 일] 주인님이 마우스로 너의 옷덜미를 잡아 들어 올렸다(공중에 대롱대롱)',
@@ -88,12 +89,12 @@ export class MascotVoice {
   ) {}
   // AgentRunner는 쓸 때 꺼낸다(생성자로 받으면 Runner → … → Router → 이 서비스로 고리가 생길 수 있다)
 
-  react(send: (data: MascotSayData) => void, agentId: string, event: unknown): void {
+  react(send: (data: MascotSayData) => void, agentId: string, event: unknown, where: unknown = 'desktop'): void {
     if (!this.agents.get(agentId) || !MASCOT_EVENTS.includes(event as MascotEvent)) return;
     const now = Date.now();
     if (now - (this.last.get(agentId) ?? 0) < MIN_GAP_MS) return;
     this.last.set(agentId, now);
-    void this.run(send, agentId, event as MascotEvent);
+    void this.run(send, agentId, event as MascotEvent, where === 'web' ? 'web' : 'desktop');
   }
 
   private persona(agentId: string): string {
@@ -111,7 +112,7 @@ export class MascotVoice {
     return text;
   }
 
-  private async run(send: (data: MascotSayData) => void, agentId: string, event: MascotEvent): Promise<void> {
+  private async run(send: (data: MascotSayData) => void, agentId: string, event: MascotEvent, where: 'desktop' | 'web'): Promise<void> {
     const me = this.agents.get(agentId)!;
     const sisterId = agentId === 'noi' ? 'sian' : 'noi';
     const sister = this.agents.get(sisterId);
@@ -127,6 +128,7 @@ ${this.persona(agentId)}
 </persona>
 
 지금: ${time}
+있는 곳: ${where === 'web' ? '주인님의 휴대폰·태블릿 채팅 화면 아래쪽 띠(주인님은 밖에서 휴대폰으로 보고 있을 수 있다. 바탕화면·창 얘기는 하지 않는다)' : '주인님 PC의 바탕화면(창 위, 작업 표시줄 위)'}
 ${me.profile.name}와 주인님의 사이: ${LEVEL_NAMES[level - 1] ?? LEVEL_NAMES[0]}(${level}단계)
 일어난 일: ${SITUATION[event]}
 

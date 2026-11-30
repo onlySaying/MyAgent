@@ -3,6 +3,7 @@ import { ChatInput } from './components/input/ChatInput'
 import { AgentTabBar } from './components/layout/AgentTabBar'
 import { Header } from './components/layout/Header'
 import { ChatMessages } from './components/messages/ChatMessages'
+import { MascotStage } from './components/mascot/MascotStage'
 import { PermissionPrompt } from './components/permission/PermissionPrompt'
 import { SettingsPanel } from './components/settings/SettingsPanel'
 import { useApp } from './store'
@@ -11,6 +12,7 @@ import { useApp } from './store'
 //   Header
 //   AgentTabBar
 //   ChatMessages (가운데, 스크롤)
+//   MascotStage  (노이·시안이 돌아다니는 띠. 휴대폰에서 바탕화면 마스코트 대신)
 //   ChatInput    (아래, 입력과 설정 선택기)
 
 export default function App() {
@@ -44,6 +46,7 @@ export default function App() {
         <>
           <ChatMessages />
           <PermissionPrompt />
+          <MascotStage />
           <ChatInput />
         </>
       )}

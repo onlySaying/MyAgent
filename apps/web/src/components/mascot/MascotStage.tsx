@@ -1,0 +1,372 @@
+import { useEffect, useRef, useState } from 'react'
+import { onServerMessage, sendMascot } from '../../store'
+
+// 웹 화면(아이폰·아이패드 포함)의 캐릭터 띠입니다. PC의 바탕화면 마스코트(Unity)를 휴대폰에서 대신한다.
+// iOS는 다른 앱 위에 캐릭터를 띄울 수 없어서, 채팅 화면과 입력창 사이의 띠 안에서 돌아다닌다.
+//   - 그림: PC 마스코트와 같은 SD 동작 프레임(/characters/body/…)과 표정(/characters/{id}_{표정}.png)
+//   - 행동: 서기·걷기·앉기, 노이는 가끔 순간이동. 알림이 오면 노이가 뛰어다닌다
+//   - 손가락: 탭 = 쓰다듬기, 끌기 = 들어 올리기(옷덜미), 휙 놓기 = 던지기, 좌우로 마구 흔들기 = 어지러움
+//   - 대사: 서버(Haiku)가 상황에 맞게 만든다(mascot.react → mascot.say). 4초 안에 답이 없으면 대사 파일(/mascot-data/lines.json)
+// 움직임은 매 프레임 React 상태를 바꾸지 않고 요소의 style을 직접 고친다(휴대폰에서 가볍게)
+
+type Id = 'noi' | 'sian'
+type State = 'idle' | 'walk' | 'sit' | 'drag' | 'fall' | 'land' | 'gone'
+interface Char {
+  id: Id
+  x: number // 띠 왼쪽에서 발 가운데까지(px)
+  y: number // 바닥에서 발까지(px)
+  vx: number
+  vy: number
+  state: State
+  facing: 1 | -1
+  since: number // 지금 상태가 시작된 시각(ms)
+  next: number // 다음 행동을 고를 시각
+  flail: boolean
+  alarmUntil: number
+}
+interface Bubble {
+  text: string
+  face?: string
+  until: number
+}
+
+const H = 104 // 캐릭터 그림 높이(px). 프레임 352×400
+const W = (H * 352) / 400
+const STAGE = 132 // 띠 높이
+const FRAMES = ['stand', 'walk1', 'walk2', 'walk3', 'walk4', 'sit', 'hang', 'flail', 'droop', 'land1', 'land2']
+const NAMES: Record<Id, string> = { noi: '노이', sian: '시안' }
+const COLORS: Record<Id, string> = { noi: '#ff8cc0', sian: '#73d9ff' }
+const ASK_TIMEOUT = 4000
+const STORAGE = 'mascotStage'
+
+const src = (id: Id, frame: string, facing: number) => `/characters/body/${id}_${frame}_${facing < 0 ? 'l' : 'r'}.png`
+const face = (id: Id, e: string) => `/characters/${id}_${e}.png`
+
+export function MascotStage() {
+  const [shown, setShown] = useState(() => localStorage.getItem(STORAGE) !== 'off')
+  const [bubbles, setBubbles] = useState<Partial<Record<Id, Bubble>>>({})
+  const stage = useRef<HTMLDivElement>(null)
+  const els = useRef<Partial<Record<Id, HTMLImageElement>>>({})
+  const chars = useRef<Record<Id, Char>>({
+    noi: { id: 'noi', x: 80, y: 60, vx: 0, vy: 0, state: 'fall', facing: 1, since: 0, next: 0, flail: false, alarmUntil: 0 },
+    sian: { id: 'sian', x: 170, y: 60, vx: 0, vy: 0, state: 'fall', facing: -1, since: 0, next: 0, flail: false, alarmUntil: 0 },
+  })
+  const lines = useRef<Record<string, string[]>>({})
+  const lastLine = useRef<Record<string, string>>({})
+  const waiting = useRef<Partial<Record<Id, { what: string; at: number }>>>({})
+  const lastAsk = useRef<Partial<Record<Id, number>>>({})
+
+  const toggle = (on: boolean) => {
+    setShown(on)
+    localStorage.setItem(STORAGE, on ? 'on' : 'off')
+  }
+
+  // ── 말 ──
+  const say = (id: Id, text: string, f?: string) => {
+    const ms = Math.min(7000, Math.max(2800, 2500 + text.length * 80))
+    setBubbles((b) => ({ ...b, [id]: { text, face: f, until: Date.now() + ms } }))
+  }
+
+  const pick = (key: string): string | undefined => {
+    const pool = lines.current[key]
+    if (!pool?.length) return undefined
+    let line = pool[Math.floor(Math.random() * pool.length)]
+    for (let i = 0; i < 8 && line === lastLine.current[key] && pool.length > 1; i++) line = pool[Math.floor(Math.random() * pool.length)]
+    lastLine.current[key] = line
+    return line
+  }
+
+  const fallback = (id: Id, what: string) => {
+    const h = new Date().getHours()
+    const tod = h >= 5 && h < 11 ? 'morning' : h < 17 ? 'afternoon' : h < 22 ? 'evening' : 'night'
+    const line = what === 'greet' ? (pick(`${id}.${tod}`) ?? pick(`${id}.idle`)) : what === 'idle' ? pick(`${id}.idle`) : pick(`${id}.${what}`)
+    if (line) say(id, line)
+  }
+
+  const react = (id: Id, what: string) => {
+    // 서버에 물어본다. 방금 물어봤으면(던지기 → 착지처럼 연달아) 바로 대사 파일로
+    const now = Date.now()
+    if (now - (lastAsk.current[id] ?? 0) > 3000) {
+      lastAsk.current[id] = now
+      waiting.current[id] = { what, at: now }
+      sendMascot('mascot.react', { agentId: id, event: what, where: 'web' })
+    } else fallback(id, what)
+  }
+
+  // 프레임을 미리 받아 둔다(처음 걸을 때 깜빡이지 않게)
+  useEffect(() => {
+    for (const id of ['noi', 'sian'] as Id[]) for (const f of FRAMES) for (const d of [1, -1]) new Image().src = src(id, f, d)
+  }, [])
+
+  // ── 서버 메시지 ──
+  useEffect(() => {
+    fetch('/mascot-data/lines.json')
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((j: Record<string, unknown>) => {
+        for (const [k, v] of Object.entries(j)) if (Array.isArray(v) && typeof v[0] === 'string') lines.current[k] = v as string[]
+      })
+      .catch(() => {})
+    return onServerMessage((msg) => {
+      const d = msg.data as Record<string, unknown> | undefined
+      if (msg.type === 'mascot.say') {
+        const ls = (d?.lines ?? []) as { agentId: Id; text: string; expression: string }[]
+        const asker = (Object.keys(waiting.current) as Id[]).find((k) => waiting.current[k]?.what === d?.event)
+        if (!asker) return // 이미 대사 파일로 말했다(늦은 답은 버린다)
+        delete waiting.current[asker]
+        ls.forEach((l, i) => {
+          if (l.agentId !== 'noi' && l.agentId !== 'sian') return
+          if (i === 0) say(l.agentId, l.text, l.expression)
+          else setTimeout(() => say(l.agentId, l.text, l.expression), 1500 + l.text.length * 40)
+        })
+      } else if (msg.type === 'mascot.alert') {
+        // 일정·할 일 알림: 노이가 15초 동안 뛰어다니며 알린다
+        const noi = chars.current.noi
+        noi.alarmUntil = Date.now() + 15000
+        const title = String(d?.title ?? '')
+        say('noi', d?.when === 'soon' ? `주인님! ${d?.minutes}분 뒤에 '${title}'이에요!` : `'${title}' 시간이에요! 지금이요!`, 'surprised')
+        navigator.vibrate?.(200)
+      }
+    })
+  }, [])
+
+  // ── 움직임(매 프레임) ──
+  useEffect(() => {
+    if (!shown) return
+    let raf = 0
+    let last = performance.now()
+    let nextIdle = Date.now() + 150_000 + Math.random() * 200_000
+    const greet = setTimeout(() => react('noi', 'greet'), 2500)
+
+    const tick = (t: number) => {
+      const dt = Math.min(0.05, (t - last) / 1000)
+      last = t
+      const width = stage.current?.clientWidth ?? 360
+      const now = Date.now()
+      for (const c of Object.values(chars.current)) {
+        step(c, dt, now, width)
+        draw(c, now)
+      }
+      // 늦은 답은 대사 파일로
+      for (const id of Object.keys(waiting.current) as Id[]) {
+        const w = waiting.current[id]
+        if (w && now - w.at > ASK_TIMEOUT) {
+          delete waiting.current[id]
+          fallback(id, w.what)
+        }
+      }
+      // 가끔 혼잣말(화면을 보고 있을 때만)
+      if (now > nextIdle) {
+        nextIdle = now + 150_000 + Math.random() * 210_000
+        if (document.visibilityState === 'visible') react(Math.random() < 0.6 ? 'noi' : 'sian', 'idle')
+      }
+      raf = requestAnimationFrame(tick)
+    }
+
+    const step = (c: Char, dt: number, now: number, width: number) => {
+      const minX = W / 2
+      const maxX = width - W / 2
+      if (c.state === 'drag' || c.state === 'gone') return
+      if (c.state === 'fall' || c.y > 0) {
+        if (c.state !== 'fall') c.state = 'fall'
+        c.vy -= 2200 * dt
+        c.x += c.vx * dt
+        c.y += c.vy * dt
+        if (c.x < minX) { c.x = minX; c.vx = Math.abs(c.vx) * 0.4 }
+        if (c.x > maxX) { c.x = maxX; c.vx = -Math.abs(c.vx) * 0.4 }
+        if (c.y > STAGE - H) { c.y = STAGE - H; c.vy = Math.min(0, c.vy) }
+        if (Math.abs(c.vx) > 30) c.facing = c.vx > 0 ? 1 : -1
+        if (c.y <= 0) {
+          const impact = -c.vy
+          c.y = 0
+          c.vx = c.vy = 0
+          c.flail = false
+          c.state = 'land'
+          c.since = now
+          c.next = now + 1500 + Math.random() * 2500
+          if (impact > 900) react(c.id, 'landed')
+        }
+        return
+      }
+      const alarm = now < c.alarmUntil
+      if (c.state === 'land' && now - c.since > 350) c.state = 'idle'
+      if (alarm && c.state !== 'walk') c.state = 'walk'
+      if (c.state === 'walk') {
+        c.x += c.facing * (alarm ? 150 : 42) * dt
+        if (c.x < minX || c.x > maxX) {
+          c.x = Math.min(maxX, Math.max(minX, c.x))
+          c.facing = c.facing > 0 ? -1 : 1
+        }
+      }
+      if (now >= c.next && !alarm) {
+        c.next = now + 3000 + Math.random() * 5000
+        const r = Math.random()
+        if (c.id === 'noi' && r < 0.1) teleport(c, width)
+        else if (r < 0.5) { c.state = 'walk'; c.facing = Math.random() < 0.5 ? 1 : -1 }
+        else c.state = Math.random() < (c.id === 'sian' ? 0.45 : 0.25) ? 'sit' : 'idle'
+        c.since = now
+      }
+    }
+
+    const teleport = (c: Char, width: number) => {
+      // 노이: 잡음처럼 사라졌다가 다른 자리에 나타난다
+      c.state = 'gone'
+      const el = els.current[c.id]
+      el?.animate([{ opacity: 1, filter: 'none' }, { opacity: 0, filter: 'hue-rotate(90deg) blur(2px)' }], { duration: 350, fill: 'forwards' })
+      setTimeout(() => {
+        c.x = W / 2 + Math.random() * Math.max(10, width - W)
+        c.y = 30
+        c.vy = 0
+        c.state = 'fall'
+        el?.animate([{ opacity: 0, filter: 'hue-rotate(90deg) blur(2px)' }, { opacity: 1, filter: 'none' }], { duration: 300, fill: 'forwards' })
+        react(c.id, 'teleport')
+      }, 500)
+    }
+
+    const draw = (c: Char, now: number) => {
+      const el = els.current[c.id]
+      if (!el) return
+      let frame = 'stand'
+      const alarm = now < c.alarmUntil
+      if (c.state === 'drag') frame = 'droop'
+      else if (c.state === 'fall') frame = c.flail || c.vy < -300 ? 'flail' : 'stand'
+      else if (c.state === 'land') frame = now - c.since < 170 ? 'land1' : 'land2'
+      else if (c.state === 'sit') frame = 'sit'
+      else if (c.state === 'walk') frame = `walk${(Math.floor(now / (alarm ? 70 : 140)) % 4) + 1}`
+      const want = src(c.id, frame, c.facing)
+      if (!el.src.endsWith(want)) el.src = want
+      el.style.transform = `translate(${c.x - W / 2}px, ${-c.y}px)`
+    }
+
+    raf = requestAnimationFrame(tick)
+    return () => {
+      cancelAnimationFrame(raf)
+      clearTimeout(greet)
+    }
+    // react·fallback은 ref만 쓰므로 한 번만 건다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown])
+
+  // 말풍선 시간이 지나면 지운다
+  useEffect(() => {
+    const t = setInterval(() => {
+      setBubbles((b) => {
+        const now = Date.now()
+        let changed = false
+        const next = { ...b }
+        for (const k of Object.keys(next) as Id[]) if (next[k] && next[k]!.until < now) { delete next[k]; changed = true }
+        return changed ? next : b
+      })
+    }, 500)
+    return () => clearInterval(t)
+  }, [])
+
+  // ── 손가락(마우스) ──
+  const touch = useRef<{ id: Id; startX: number; startY: number; lastX: number; lastY: number; lastT: number; vx: number; vy: number; moved: boolean; grabbedAt: number; grabSaid: boolean; flips: number; dir: number } | null>(null)
+
+  const onDown = (id: Id) => (e: React.PointerEvent) => {
+    e.preventDefault()
+    ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+    touch.current = { id, startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, lastT: performance.now(), vx: 0, vy: 0, moved: false, grabbedAt: Date.now(), grabSaid: false, flips: 0, dir: 0 }
+  }
+  const onMove = (e: React.PointerEvent) => {
+    const t = touch.current
+    if (!t) return
+    const c = chars.current[t.id]
+    const rect = stage.current!.getBoundingClientRect()
+    if (!t.moved && Math.hypot(e.clientX - t.startX, e.clientY - t.startY) > 8) {
+      t.moved = true
+      c.state = 'drag'
+      c.since = Date.now()
+    }
+    if (!t.moved) return
+    const now = performance.now()
+    const dt = Math.max(1, now - t.lastT) / 1000
+    const vx = (e.clientX - t.lastX) / dt
+    const vy = -(e.clientY - t.lastY) / dt
+    t.vx = t.vx * 0.5 + vx * 0.5
+    t.vy = t.vy * 0.5 + vy * 0.5
+    // 좌우로 빠르게 흔들면 어지러워한다
+    const dir = Math.sign(vx)
+    if (dir !== 0 && dir !== t.dir && Math.abs(vx) > 500) { t.flips++; t.dir = dir }
+    if (t.flips > 5) { t.flips = 0; react(t.id, 'dizzy') }
+    t.lastX = e.clientX
+    t.lastY = e.clientY
+    t.lastT = now
+    // 손가락이 옷덜미(머리 위쪽)를 잡은 자리
+    c.x = Math.min(rect.width - W / 2, Math.max(W / 2, e.clientX - rect.left))
+    c.y = Math.min(STAGE - H, Math.max(0, rect.bottom - e.clientY - H * 0.8))
+    if (Math.abs(t.vx) > 60) c.facing = t.vx > 0 ? 1 : -1
+    if (!t.grabSaid && Date.now() - t.grabbedAt > 600) { t.grabSaid = true; react(t.id, 'grab') }
+  }
+  const onUp = () => {
+    const t = touch.current
+    touch.current = null
+    if (!t) return
+    const c = chars.current[t.id]
+    if (!t.moved) {
+      // 탭 = 쓰다듬기(호감도 +2)
+      react(t.id, 'pet')
+      sendMascot('mascot.pet', { agentId: t.id })
+      return
+    }
+    c.vx = Math.max(-1500, Math.min(1500, t.vx))
+    c.vy = Math.max(-1500, Math.min(1500, t.vy))
+    c.flail = Math.hypot(c.vx, c.vy) > 700
+    c.state = 'fall'
+    if (c.flail) react(t.id, 'thrown')
+  }
+
+  if (!shown)
+    return (
+      <div className="mx-auto flex w-full max-w-3xl justify-end px-3">
+        <button className="rounded-full px-2 py-0.5 text-xs text-gray-500 hover:text-gray-300" onClick={() => toggle(true)}>
+          노이·시안 부르기
+        </button>
+      </div>
+    )
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-2">
+      <div ref={stage} className="relative select-none overflow-visible" style={{ height: STAGE, touchAction: 'none' }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+        <button className="absolute right-1 top-0 z-20 rounded-full px-2 py-0.5 text-xs text-gray-600 hover:text-gray-300" onClick={() => toggle(false)}>
+          숨기기
+        </button>
+        <div className="absolute inset-x-0 bottom-0 h-px bg-white/5" />
+        {(['sian', 'noi'] as Id[]).map((id) => (
+          <img
+            key={id}
+            ref={(el) => { els.current[id] = el ?? undefined }}
+            src={src(id, 'stand', chars.current[id].facing)}
+            alt={NAMES[id]}
+            draggable={false}
+            onPointerDown={onDown(id)}
+            className="absolute bottom-0 left-0 cursor-grab"
+            style={{ width: W, height: H, zIndex: id === 'noi' ? 11 : 10, transform: `translate(${chars.current[id].x - W / 2}px, 0)` }}
+          />
+        ))}
+        {(Object.keys(bubbles) as Id[]).map((id, i) => {
+          const b = bubbles[id]!
+          const c = chars.current[id]
+          const width = Math.min(260, (stage.current?.clientWidth ?? 300) - 8)
+          const left = Math.min(Math.max(4, c.x - width / 2), (stage.current?.clientWidth ?? 300) - width - 4)
+          return (
+            <div
+              key={id}
+              className="pointer-events-none absolute z-30 flex items-start gap-2 rounded-xl bg-[#14171f]/95 px-2.5 py-2 text-[13px] leading-snug text-gray-100 shadow-lg ring-1 ring-white/10"
+              style={{ width, left, bottom: H + 6 + c.y + i * 62 }} // 둘이 같이 말하면 위아래로
+            >
+              {b.face && (
+                // 상반신 그림에서 얼굴 부분만(PC 마스코트 말풍선과 같은 자리)
+                <div className="h-9 w-9 shrink-0 rounded-full bg-no-repeat" style={{ backgroundImage: `url(${face(id, b.face)})`, backgroundSize: '180%', backgroundPosition: '50% 22%' }} />
+              )}
+              <div>
+                <div className="text-[11px] font-bold" style={{ color: COLORS[id] }}>{NAMES[id]}</div>
+                {b.text}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
