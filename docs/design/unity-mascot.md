@@ -19,7 +19,15 @@ Unity 앱은 지금 서버에 붙는 **또 하나의 기기**다. 서버 프로�
 ## 1. 그림 (2D 스프라이트)
 
 - 캐릭터마다 **표정별 PNG 한 장**. 배경 투명, 같은 캔버스 크기(권장 1024×1536), 발 위치를 맞춰서
-- 파일 이름: `noi_neutral.png`, `noi_happy.png`, `noi_sulky.png`, `noi_surprised.png`, `noi_flustered.png`, `noi_worried.png`, `noi_shocked.png` (시안도 `sian_…`). 표정 7개, 두 캐릭터가 같은 목록
+- 파일 이름: `noi_neutral.png`, `noi_happy.png`, `noi_sulky.png`, `noi_surprised.png`, `noi_flustered.png`, `noi_worried.png`, `noi_shocked.png`, `noi_mischief.png`, `noi_proud.png`, `noi_sleepy.png` (시안도 `sian_…`). 표정 10개, 두 캐릭터가 같은 목록
+- 이름은 **상황** 기준이고 그림은 캐릭터마다 다르다:
+
+  | 이름 | 상황 | 노이 | 시안 |
+  |---|---|---|---|
+  | mischief | 장난이 들켰을 때 | 딴청(눈동자 옆으로, 입술 오므림) | 다 알고 있음(한쪽 눈썹 올리고 노이 보기) |
+  | proud | 일이 잘 풀렸을 때 | 으쓱(눈 가늘게, 입꼬리 한쪽 씩) | 조용히 뿌듯(눈매 풀리고 입꼬리 살짝) |
+  | sleepy | 새벽까지 켜져 있을 때 | 졸린 하품 | 꾸벅 직전 |
+- `sleepy`는 표정 판정과 별개로 시간으로도 쓴다(새벽 2시 넘어 주인님이 있으면)
 - 노이의 노이즈(글리치 픽셀)는 그림에 넣지 않고 Unity 파티클로 준다. 표정에 따라 세기를 바꾼다
 - 선택: `noi_neutral_blink.png`(눈 감음) → 깜빡임, `noi_neutral_talk.png`(입 벌림) → 말할 때 입
 - 오리지널 그림만(에네 원작 그림은 쓰지 않는다). 노이는 분홍, 시안은 하늘색
