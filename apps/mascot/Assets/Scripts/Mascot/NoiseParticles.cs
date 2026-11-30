@@ -77,6 +77,22 @@ public sealed class NoiseParticles : MonoBehaviour
         if (strong) burstUntil = Time.time + 1.8f;
     }
 
+    public void Burst(int count)
+    {
+        // 순간이동할 때 몸이 조각으로 흩어지는(또는 모이는) 연출
+        var shape = ps.shape;
+        var old = shape.scale;
+        shape.scale = new Vector3(3.2f, 4.6f, 0.1f); // 몸 전체
+        ps.Emit(new ParticleSystem.EmitParams { startLifetime = 0.7f }, count);
+        shape.scale = old;
+    }
+
+    public void SetVisible(bool on)
+    {
+        var r = GetComponent<ParticleSystemRenderer>();
+        if (r.enabled != on) r.enabled = on;
+    }
+
     void Update()
     {
         if (ps == null) return;

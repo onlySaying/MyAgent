@@ -101,11 +101,40 @@ public sealed class Character : MonoBehaviour
         if (front.sprite == null || !textures.TryGetValue(Expression, out var tex)) return false;
         var local = front.transform.InverseTransformPoint(world);
         var px = local.x * 100f + tex.width * 0.5f;
+        if (front.flipX) px = tex.width - px; // 뒤집혀 있으면 그림의 반대쪽 픽셀
         var py = local.y * 100f;
         if (px < 0 || py < 0 || px >= tex.width || py >= tex.height) return false;
         return tex.GetPixel((int)px, (int)py).a > 0.3f;
     }
 
     // 말풍선을 띄울 머리 위 위치(월드)
-    public Vector3 HeadTop => transform.position + new Vector3(0, 5.0f * transform.lossyScale.y, 0);
+    public Vector3 HeadTop => transform.position + new Vector3(0, Height * 0.98f, 0);
+    public float Height => 5.12f * transform.lossyScale.y; // 그림 512px = 5.12유닛
+    public float Width => 5.12f * transform.lossyScale.x;
+
+    // 바라보는 방향(-1 왼쪽, 1 오른쪽). 그림은 정면이라 살짝 뒤집기만 한다
+    public void Face(int dir)
+    {
+        var flip = dir < 0;
+        front.flipX = back.flipX = flip;
+    }
+
+    // 순간이동: 흩어지면(true) 안 보이고, 모이면(false) 다시 보인다. 노이는 잡음 조각이 터진다
+    public void Glitch(bool vanish)
+    {
+        noise?.Burst(vanish ? 60 : 45);
+        hidden = vanish;
+        if (!vanish) fade = 1f;
+    }
+
+    bool hidden, suppressed;
+    // 전체화면 앱 앞에서는 통째로 숨는다
+    public void SetSuppressed(bool on) => suppressed = on;
+
+    void LateUpdate()
+    {
+        var show = !hidden && !suppressed;
+        front.enabled = back.enabled = show;
+        noise?.SetVisible(!suppressed);
+    }
 }
