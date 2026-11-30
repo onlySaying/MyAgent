@@ -98,6 +98,11 @@ export class ClaudeProvider implements ModelProvider {
     return results;
   }
 
+  // 대화 말고 다른 API(Files API, Agent Skills 등)를 쓰는 Tool이 같은 인증으로 부를 때(office Tool)
+  get anthropic(): Anthropic {
+    return this.getClient();
+  }
+
   private getClient(): Anthropic {
     const key = this.usesApiKey ? this.auth.getKey(this.keyName) : undefined;
     if (!this.client || this.clientKey !== key) {

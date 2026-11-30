@@ -13,6 +13,7 @@ import { AuthConfig } from './auth/auth-config.service.js';
 import { AgentSettings } from './core/agent-settings.js';
 import { ModelRegistry } from './model/model-registry.service.js';
 import { PromptBuilder } from './prompt/prompt-builder.service.js';
+import { OfficeTool } from './tool/tools/office.tool.js';
 import { ClaudeProvider } from './provider/claude/claude-provider.service.js';
 import { MODEL_PROVIDERS } from './provider/model-provider.js';
 import { ProviderRegistry } from './provider/provider-registry.service.js';
@@ -116,10 +117,11 @@ class HealthController {
     TeamTool, //     교재 18장: 팀 만들기·Teammate 띄우기
     RecallTool, //   장기 기억: 지난 대화 검색
     MemoryNoteTool, // 장기 기억: 주인님에 대한 노트
+    OfficeTool, // PPT·Excel·Word·PDF 읽기·고치기(Claude API Agent Skills)
     {
       provide: AGENT_TOOLS,
       useFactory: (...tools) => tools,
-      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool],
+      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool, OfficeTool],
     },
     // "모든 Tool" 목록입니다. 새 Tool은 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다.
     ToolRegistry,

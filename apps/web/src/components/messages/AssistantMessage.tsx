@@ -4,6 +4,7 @@ import { useAgent, useApp, type UiMessage } from '../../store'
 import { Face } from '../Face'
 import { agentStyle } from '../agent-style'
 import { ThinkingBlock } from './ThinkingBlock'
+import { OfficeResult } from './tools/OfficeResult'
 import { ToolBlock } from './tools/ToolBlock'
 
 // Model의 답 하나입니다. (교재 7.6절 AssistantMessage)
@@ -42,7 +43,15 @@ export function AssistantMessage({ message, continued = false }: { message: Assi
             case 'thinking':
               return <ThinkingBlock key={i} block={b} />
             case 'tool':
-              return <ToolBlock key={i} block={b} />
+              // office(PPT·Excel 등)는 결과 카드(미리보기·받기)를 칩 아래에 바로 보여 준다
+              return b.name === 'office' ? (
+                <div key={i} className="flex w-full flex-col items-start gap-1.5">
+                  <ToolBlock block={b} />
+                  <OfficeResult block={b} />
+                </div>
+              ) : (
+                <ToolBlock key={i} block={b} />
+              )
             case 'text':
               return (
                 <div key={i} data-platform className="markdown max-w-full rounded-2xl rounded-tl-sm bg-white/[0.07] px-3.5 py-2 leading-relaxed">
