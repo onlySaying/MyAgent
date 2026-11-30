@@ -28,6 +28,8 @@ public sealed class VoicePlayer : MonoBehaviour
     public void Init(string web)
     {
         baseUrl = web.TrimEnd('/') + "/";
+        // 소리를 들으려면 장면에 AudioListener(귀)가 하나 있어야 한다. 장면을 코드로 만들어서 카메라에 없었다(그래서 처음엔 아무 소리도 안 났다)
+        if (FindAnyObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
         source = gameObject.AddComponent<AudioSource>();
         source.playOnAwake = false;
         source.spatialBlend = 0f;
@@ -65,6 +67,7 @@ public sealed class VoicePlayer : MonoBehaviour
         {
             source.clip = current.clip;
             source.Play();
+            Debug.Log($"[Voice] {current.agentId} {current.clip.length:0.0}초");
             return;
         }
         if (current?.clip != null) Destroy(current.clip);
