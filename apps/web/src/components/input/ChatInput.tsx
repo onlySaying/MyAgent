@@ -7,12 +7,14 @@ import { MAX_IMAGES, prepareImage, type PendingImage } from './image-prepare'
 import { MentionPopup, mentionQuery } from './MentionPopup'
 import { ModeSwitcher } from './ModeSwitcher'
 import { ModelSelector } from './ModelSelector'
+import { speechSupported, useSpeech } from './speech'
 
 // 입력 영역입니다. (교재 6.4·6.7~6.9절 ChatInput)
 // 메신저처럼 평소엔 한 줄: [+] [입력칸] [보내기/멈추기]. 위에 받는 사람 칩(둘 다 / 노이 / 시안).
 //   - 받는 사람: 고르면 보낼 때 앞에 "@노이 "를 붙인다(서버 MentionMiddleware가 그 에이전트를 먼저 말하게 한다). 직접 @를 쳐도 된다
 //   - [+]: 사진 첨부, Permission Mode, 에이전트마다의 Model·Context. 예전엔 늘 펼쳐져 있어 휴대폰 화면의 1/5을 차지했다
 //   - PC는 Enter로 보내고 Shift+Enter로 줄바꿈. 휴대폰(터치)은 Enter가 줄바꿈이고 보내기는 버튼
+//   - 마이크: 쓸 글이 없으면 보내기 자리가 마이크. 누르고 말하면 글로 바뀌어 바로 보낸다(speech.ts)
 //   - 글자 16px: iOS Safari는 16px보다 작은 입력칸을 누르면 화면을 확대한다
 
 export function ChatInput() {
@@ -231,12 +233,18 @@ export function ChatInput() {
     el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden' // 한 줄일 때 스크롤바 조각이 보이지 않게
   }, [text])
 
+  const speech = useSpeech(
+    (heard) => send(heard),
+    (message) => setError(message),
+  )
+
   const pickTarget = (id: string) => {
     setTarget(id)
     localStorage.setItem('myagent.target', id)
   }
   const targetName = agents?.find((a) => a.id === target)?.name
-  const showStop = busy && !canSend // 쓸 게 없으면 멈추기, 쓰고 있으면 보내기(대기열에 들어간다)
+  const showStop = busy && !canSend && !speech.listening // 쓸 게 없으면 멈추기, 쓰고 있으면 보내기(대기열에 들어간다)
+  const showMic = speechSupported && connected && !canSend && !busy
 
   return (
     <div className="border-t border-white/10 px-3 pt-2" style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
@@ -339,10 +347,11 @@ export function ChatInput() {
             }}
             ref={area}
             className="min-h-[44px] min-w-0 flex-1 resize-none rounded-3xl border border-white/15 bg-white/5 px-4 py-2.5 text-base leading-6 outline-none placeholder:text-white/30 focus:border-white/30"
-            placeholder={connected ? `${targetName ?? agents?.map((a) => a.name).join('·') ?? ''}에게 말 걸기` : '서버에 연결하는 중…'}
+            placeholder={speech.listening ? '듣고 있어요… 말씀하세요' : connected ? `${targetName ?? agents?.map((a) => a.name).join('·') ?? ''}에게 말 걸기` : '서버에 연결하는 중…'}
+            readOnly={speech.listening}
             rows={1}
             enterKeyHint={touch ? 'enter' : 'send'}
-            value={text}
+            value={speech.listening ? speech.interim : text}
             onChange={(e) => {
               setText(e.target.value)
               setPopupClosed(false)
@@ -351,7 +360,25 @@ export function ChatInput() {
             }}
             onKeyDown={onKeyDown}
           />
-          {showStop ? (
+          {speech.listening ? (
+            <button
+              className="mb-0.5 flex h-10 w-10 shrink-0 animate-pulse items-center justify-center rounded-full bg-red-500 text-white"
+              title="그만 듣고 보내기"
+              aria-label="그만 듣고 보내기"
+              onClick={speech.stop}
+            >
+              <MicIcon />
+            </button>
+          ) : showMic ? (
+            <button
+              className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-600 text-white"
+              title="말로 하기"
+              aria-label="말로 하기"
+              onClick={speech.start}
+            >
+              <MicIcon />
+            </button>
+          ) : showStop ? (
             <button
               className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/25 hover:bg-white/10"
               title={queued > 0 ? `지금 응답을 멈추고 대기 중인 ${queued}개도 취소합니다` : '지금 응답을 멈춥니다'}
@@ -384,5 +411,14 @@ export function ChatInput() {
         )}
       </div>
     </div>
+  )
+}
+
+function MicIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
   )
 }

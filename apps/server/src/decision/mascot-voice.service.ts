@@ -36,7 +36,9 @@ const MIN_GAP_MS = 3_000; // 캐릭터마다 이 간격보다 자주는 만들�
 const PERSONA_CHARS = 3_500; // 페르소나 파일 앞부분(누구인가·원하는 것·관계)만. 도구 사용법 같은 뒷부분은 필요 없다
 
 // 누가 한 일인지 분명히 적는다. 처음엔 "순간이동했다"처럼 주어 없이 적었더니, 노이가 스스로 한 순간이동에
-// "갑자기 왜 순간이동이에요?"처럼 남이 한 일처럼 반응했다. [주인님이 한 일] / [스스로 한 일]로 나눈다
+// "갑자기 왜 순간이동이에요?"처럼 남이 한 일처럼 반응했다. [주인님이 한 일] / [스스로 한 일]로 나눈다.
+// 그래도 벽 타기에 "올라가면서 올라가면 안 돼"처럼 자기 행동을 말리는 말이 나왔다. 그래서 스스로 한 일은
+// "지금 하고 있는 중, 하고 싶어서"를 분명히 적고, 좋은 예·나쁜 예(EXAMPLES)를 같이 준다
 // [ ]안 주어 표시 다음은 PC 기준 문구다. 웹(휴대폰)에서는 '있는 곳' 줄이 따로 알려 준다
 const SITUATION: Record<MascotEvent, string> = {
   pet: '[주인님이 한 일] 주인님이 마우스로 너의 머리를 쓰다듬었다',
@@ -44,11 +46,18 @@ const SITUATION: Record<MascotEvent, string> = {
   dizzy: '[주인님이 한 일] 주인님이 너를 든 채로 좌우로 마구 흔들어서 어지럽다',
   thrown: '[주인님이 한 일] 주인님이 너를 던졌다. 지금 화면 위를 날아가는 중',
   landed: '[주인님이 한 일의 결과] 주인님이 던지거나 떨어뜨려서, 높은 곳에서 떨어져 세게 착지했다',
-  climb: '[스스로 한 일] 네가 심심해서 스스로 화면 끝 벽을 기어오르기 시작했다',
-  hang: '[스스로 한 일] 네가 창 위를 걷다가 장난삼아 스스로 창 끝에 두 손으로 매달렸다',
-  teleport: '[스스로 한 일] 네가 장난삼아 스스로 노이즈로 흩어졌다가 화면의 다른 곳에 나타났다(너의 능력. 놀란 건 네가 아니라 보는 주인님 쪽)',
-  idle: '[스스로 하는 말] 한동안 조용하다. 주인님은 컴퓨터로 뭔가 하고 있다. 혼잣말을 하거나, 주인님이나 자매에게 가볍게 말을 건다',
-  greet: '[스스로 하는 말] 마스코트가 방금 켜져서 네가 바탕화면에 나타났다. 주인님에게 인사한다',
+  climb: '[스스로 하는 중] {me} 본인이 지금 화면 끝 벽을 기어오르는 중이다(다른 사람이 아니라 {me}의 몸이 벽에 붙어 있다). 심심해서 {me}가 하고 싶어서 오르는 것이다',
+  hang: '[스스로 하는 중] {me} 본인이 지금 창 끝에 두 손으로 매달려 대롱대롱하는 중이다(다른 사람이 아니라 {me}가 매달려 있다). {me}가 일부러 매달린 것이다',
+  teleport: '[스스로 한 일] {me} 본인이 장난삼아 스스로 노이즈로 흩어졌다가 화면의 다른 곳에 나타났다(너의 능력. 놀란 건 네가 아니라 보는 주인님 쪽)',
+  idle: '[스스로 하는 말] 한동안 조용하다. 혼잣말을 하거나, 주인님이나 자매에게 가볍게 말을 건다',
+  greet: '[스스로 하는 말] 주인님이 방금 화면을 열어서 네가 나타났다. 주인님에게 인사한다',
+};
+
+// 스스로 한 일에 대한 좋은 말·나쁜 말(말투는 페르소나를 따르고, 이 문장을 그대로 쓰지는 않는다)
+const EXAMPLES: Partial<Record<MascotEvent, { good: string; bad: string }>> = {
+  climb: { good: '영차, 꼭대기에서 주인님 화면 내려다볼 거예요! / …위가 조용해서 좋아.', bad: '올라가면 안 돼 / 조심해 / 떨어지면 위험해 / 왜 올라가?(자기가 오르는 중인데 남에게 하듯 말림)' },
+  hang: { good: '대롱대롱~ 여기 경치 꽤 좋은데요? / …생각보다 팔이 버티네.', bad: '내려와 / 떨어지기 전에 조심해 / 매달리면 위험해(자기가 매달려 있는데 남에게 하듯 말림)' },
+  teleport: { good: '짠, 여기 있지롱! 못 따라오겠죠?', bad: '어? 갑자기 왜 여기로 왔지? / 순간이동 하지 마요!' },
 };
 
 const SCHEMA = {
@@ -120,8 +129,9 @@ export class MascotVoice {
     const level = this.affinity.get(agentId).level;
     const time = new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', weekday: 'short', hour: 'numeric', minute: '2-digit' });
     const mine = this.said.get(agentId) ?? [];
-    const prompt = `너는 ${me.profile.name}의 목소리를 대신 쓴다. ${me.profile.name}와 ${sister?.profile.name ?? '자매'}는 주인님 PC 바탕화면에 사는 자매 캐릭터다.
-지금 바탕화면에서 일이 하나 생겼다. ${me.profile.name}가 그 순간 할 법한 짧은 한마디를 쓴다.
+    const place = where === 'web' ? '주인님 휴대폰의 채팅 화면' : '주인님 PC 바탕화면'; // 휴대폰에서 "바탕화면" 얘기를 하지 않게
+    const prompt = `너는 ${me.profile.name}의 목소리를 대신 쓴다. ${me.profile.name}와 ${sister?.profile.name ?? '자매'}는 주인님의 PC와 휴대폰에 사는 자매 캐릭터다.
+지금 ${place}에서 일이 하나 생겼다. ${me.profile.name}가 그 순간 할 법한 짧은 한마디를 쓴다.
 
 <persona name="${me.profile.name}">
 ${this.persona(agentId)}
@@ -130,14 +140,16 @@ ${this.persona(agentId)}
 지금: ${time}
 있는 곳: ${where === 'web' ? '주인님의 휴대폰·태블릿 채팅 화면 아래쪽 띠(주인님은 밖에서 휴대폰으로 보고 있을 수 있다. 바탕화면·창 얘기는 하지 않는다)' : '주인님 PC의 바탕화면(창 위, 작업 표시줄 위)'}
 ${me.profile.name}와 주인님의 사이: ${LEVEL_NAMES[level - 1] ?? LEVEL_NAMES[0]}(${level}단계)
-일어난 일: ${SITUATION[event]}
+일어난 일: ${SITUATION[event].replaceAll('{me}', me.profile.name)}${EXAMPLES[event] ? `
+이런 말이 맞다(분위기만 참고, 그대로 쓰지 말 것): ${EXAMPLES[event]!.good}
+이런 말은 틀렸다(자기가 하는 일을 말리거나 남 일처럼 묻는 말): ${EXAMPLES[event]!.bad}` : ''}
 
 최근 단톡방 대화(분위기 참고만. 이어서 답하지 말 것):
 <recent>
 ${recent.join('\n').slice(-1500) || '(없음)'}
 </recent>
 
-${me.profile.name}가 최근에 바탕화면에서 한 말(이것과 겹치지 않게, 표현도 새로):
+${me.profile.name}가 최근에 혼잣말로 한 말(이것과 겹치지 않게, 표현도 새로):
 <said>
 ${mine.slice(-8).join('\n') || '(없음)'}
 </said>
@@ -145,7 +157,7 @@ ${mine.slice(-8).join('\n') || '(없음)'}
 규칙:
 - 한국어 한 문장, 길어도 40자 안쪽. 말풍선에 들어갈 혼잣말 같은 말. 이모지·괄호 지문 없이
 - 페르소나의 말투와 성격 그대로(주인님 호칭, 존댓말/반말 습관)
-- 상황에 바로 반응한다. [스스로 한 일]은 네가 일부러 한 행동이니 놀라지 말고 한 사람의 입장에서 말한다(자랑, 장난, 이유 등). [주인님이 한 일]은 당한 입장에서 반응한다
+- 상황에 바로 반응한다. [스스로 한 일]·[스스로 하는 중]은 네가 하고 싶어서 하는 행동이다. 그 행동을 하는 사람으로서 즐기거나 자랑하거나 이유를 말한다. 그 행동을 말리거나("~하면 안 돼"), 놀라거나, 누가 했냐고 묻지 않는다. [주인님이 한 일]은 당한 입장에서 반응한다
 - 최근 대화나 시간과 자연스럽게 엮을 수 있으면 엮는다
 - 최근에 한 말과 첫마디(잠깐만요, 주인님, …뭐 해 등)도 겹치지 않게 시작을 바꾼다
 - lines는 보통 ${me.profile.name}의 한 줄. 일이 "idle"이고 어울리면 ${sister?.profile.name ?? '자매'}가 받아치는 두 번째 줄을 붙여도 된다(speaker: "${sisterId}")
@@ -174,6 +186,7 @@ ${mine.slice(-8).join('\n') || '(없음)'}
       // 최근에 한 말과 똑같으면 버린다(마스코트가 대사 파일로 대신한다). Model이 지시를 어기고 되풀이할 때가 있었다
       if (lines.length === 0 || lines.some((l) => (this.said.get(l.agentId) ?? []).includes(l.text))) return;
       for (const l of lines) this.said.set(l.agentId, [...(this.said.get(l.agentId) ?? []), l.text].slice(-12));
+      this.log.log(`대사(${agentId}, ${event}, ${where}): ${lines.map((l) => `${l.agentId}: ${l.text}`).join(' / ')}`); // 이상한 말이 나오면 여기서 찾는다
       send({ event, lines });
     } catch (e) {
       this.log.warn(`마스코트 대사 실패(${agentId}, ${event}): ${e instanceof Error ? e.message : String(e)}`);

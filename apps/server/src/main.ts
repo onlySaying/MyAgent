@@ -61,11 +61,18 @@ async function bootstrap() {
 
   const webDist = path.resolve(here, '../../web/dist');
   if (fs.existsSync(webDist)) {
-    app.useStaticAssets(webDist);
-    app.use((req: { method: string; path: string }, res: { sendFile: (p: string) => void }, next: () => void) => {
-      if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !req.path.startsWith('/images') && !req.path.startsWith('/mcp') && req.path !== '/pair' && !req.path.startsWith('/oauth') && !path.extname(req.path))
-        // /pair는 서버가 직접 만드는 코드 입력 페이지(PairController). React 화면으로 가로채면 쿠키 없는 기기는 JS가 401이라 흰 화면이 된다
+    // index.html은 늘 새로 확인하게(no-cache). 아이폰 홈 화면 앱·Safari가 예전 화면을 계속 보여 주던 문제.
+    // assets/ 아래는 이름에 내용 해시가 붙어 바뀌면 이름도 바뀌므로 오래 둬도 된다
+    app.useStaticAssets(webDist, {
+      setHeaders: (res: { setHeader: (k: string, v: string) => void }, file: string) =>
+        res.setHeader('Cache-Control', file.endsWith('.html') || file.endsWith('.webmanifest') ? 'no-cache' : file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache'),
+    });
+    app.use((req: { method: string; path: string }, res: { sendFile: (p: string) => void; setHeader: (k: string, v: string) => void }, next: () => void) => {
+      // /pair는 서버가 직접 만드는 코드 입력 페이지(PairController). React 화면으로 가로채면 쿠키 없는 기기는 JS가 401이라 흰 화면이 된다
+      if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !req.path.startsWith('/images') && !req.path.startsWith('/mcp') && req.path !== '/pair' && !req.path.startsWith('/oauth') && !path.extname(req.path)) {
+        res.setHeader('Cache-Control', 'no-cache');
         return res.sendFile(path.join(webDist, 'index.html'));
+      }
       next();
     });
   }

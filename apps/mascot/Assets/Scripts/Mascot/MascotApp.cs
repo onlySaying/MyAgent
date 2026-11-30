@@ -14,7 +14,7 @@ public sealed class MascotApp : MonoBehaviour
 {
     [Serializable] class Config { public string server = "ws://127.0.0.1:55558/ws"; public string web = "http://localhost:55558/"; public float scale = 0.5f; }
 
-    class Bubble { public string text = ""; public float until; public bool streaming; }
+    class Bubble { public string text = ""; public float until; public bool streaming; public bool fromChat; }
 
     Config config;
     Camera cam;
@@ -39,8 +39,8 @@ public sealed class MascotApp : MonoBehaviour
     bool pomodoroWork;
     const float WorkMin = 25f, BreakMin = 5f;
 
-    GUIStyle textStyle, nameStyle, hintStyle, menuStyle, inputStyle, logStyle;
-    Texture2D bubbleTex, menuTex;
+    GUIStyle textStyle, nameStyle, hintStyle, menuStyle, inputStyle, logStyle, chatTextStyle, micStyle, micOnStyle;
+    Texture2D bubbleTex, menuTex, mineTex, theirsTex;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot() => new GameObject("Mascot").AddComponent<MascotApp>();
@@ -152,7 +152,7 @@ public sealed class MascotApp : MonoBehaviour
                 if ((string)d?["kind"] != "text") break;
                 if (bubbles.TryGetValue((string)d["agentId"] ?? "", out var bub))
                 {
-                    if (!bub.streaming) { bub.text = ""; bub.streaming = true; }
+                    if (!bub.streaming) { bub.text = ""; bub.streaming = true; bub.fromChat = true; }
                     bub.text += (string)d["text"];
                     var sid = (string)d["agentId"];
                     streamingText[sid] = (streamingText.TryGetValue(sid, out var st) ? st : "") + (string)d["text"];
@@ -444,6 +444,7 @@ public sealed class MascotApp : MonoBehaviour
     {
         var bub = bubbles[id];
         bub.streaming = false;
+        bub.fromChat = false; // 마스코트 혼잣말·반응은 대화창이 열려 있어도 머리 위에
         bub.text = text;
         bub.until = Time.time + seconds;
     }
@@ -484,6 +485,7 @@ public sealed class MascotApp : MonoBehaviour
         foreach (var (id, b) in bubbles)
         {
             if (string.IsNullOrEmpty(b.text) || Time.time > b.until) continue;
+            if (chatOpen && b.fromChat) continue; // 대화창이 열려 있으면 답은 대화창 안에 나온다
             var body = bodies[id];
             if (body.Now == Body.State.Teleport) continue;
             var p = cam.WorldToScreenPoint(body.Look.HeadTop);
@@ -528,11 +530,14 @@ public sealed class MascotApp : MonoBehaviour
         if (chatOpen) DrawChat();
     }
 
-    // ── 말 걸기(마스코트에서 바로 입력) ──
-    // 웹 화면을 열지 않고 캐릭터 옆 입력창에 써서 보낸다. 웹 채팅과 같은 대화방(chat.send)으로 들어가고, 답은 말풍선으로 나온다.
-    //   - 받는 사람: 더블클릭한 캐릭터. 위쪽 이름을 누르면 노이 → 시안 → 둘 다로 바뀐다(@이름을 붙여 보낸다. 직접 @를 쓰면 그대로)
-    //   - 입력창 위에 최근 대화 몇 줄. 앞에서 무슨 말 했는지 웹을 열지 않고 본다
-    //   - 보낸 뒤에도 닫지 않는다(이어서 말하기 쉽게). 바깥 클릭·Esc로 닫고, 아무것도 안 하고 40초 지나면 닫힌다
+    // ── 말 걸기(마스코트에서 바로 대화) ──
+    // 웹 화면을 열지 않고 캐릭터 머리 옆에 뜨는 대화창에서 주고받는다. 웹 채팅과 같은 대화방(chat.send)이다.
+    //   - 위치: 캐릭터 머리 옆(화면 왼쪽 절반에 있으면 오른쪽에, 오른쪽 절반이면 왼쪽에). 예전엔 발 아래(작업 표시줄 쪽)에 떠서 보기 힘들었다
+    //   - 안: 최근 대화(말풍선 모양)와 지금 흐르는 답. 대화창이 열려 있는 동안 답은 머리 위 말풍선 대신 여기 나온다(같은 말이 두 번 보이지 않게)
+    //   - 받는 사람: 위쪽 "▸ 노이에게"를 누르면 노이 → 시안 → 둘 다(@이름을 붙여 보낸다. 직접 @를 쓰면 그대로)
+    //   - 말하기: Windows 받아쓰기(DictationRecognizer). 말을 멈추면 글로 바뀌어 바로 보낸다
+    //     (Windows 설정 → 개인 정보 → 음성 → "온라인 음성 인식"이 켜져 있어야 한다. 소리는 Microsoft 서버로 간다)
+    //   - 보낸 뒤에도 열어 둔다. Esc·✕·바깥 클릭으로 닫고, 아무것도 안 하고 60초 지나면 닫힌다
     bool chatOpen;
     Rect chatRect;
     string chatText = "";
@@ -540,24 +545,27 @@ public sealed class MascotApp : MonoBehaviour
     string chatTo = ""; // "noi" / "sian" / "" = 둘 다
     bool chatFocusPending;
     float chatActiveAt;
-    const float ChatIdleClose = 40f;
-    const int LogLines = 5;
-    readonly List<(string who, string text)> chatLog = new(); // 최근 대화(나·노이·시안)
+    string chatNotice = ""; // 음성 인식 안내·오류
+    const float ChatIdleClose = 60f, PanelW = 380f, ConvMaxH = 300f;
+    readonly List<(string who, string text)> chatLog = new(); // 최근 대화(나·noi·sian)
     readonly Dictionary<string, string> streamingText = new();  // 답이 흐르는 중인 말(끝나면 chatLog로)
+    UnityEngine.Windows.Speech.DictationRecognizer dictation;
+    string dictationHeard = "";
 
     static string NameOf(string id) => id == "noi" ? "노이" : id == "sian" ? "시안" : "둘 다";
+    static Color ColorOf(string id) => id == "noi" ? new Color(1f, 0.55f, 0.75f) : id == "sian" ? new Color(0.45f, 0.85f, 1f) : Color.white;
 
     void Log(string who, string text)
     {
-        text = text.Replace("\r", " ").Replace("\n", " ").Trim();
+        text = text.Trim();
         if (text.Length == 0) return;
         chatLog.Add((who, text));
-        if (chatLog.Count > 20) chatLog.RemoveAt(0);
+        if (chatLog.Count > 30) chatLog.RemoveAt(0);
     }
 
     void LoadHistory(JObject d)
     {
-        // 연결하면 서버가 대화 기록을 보낸다. 마지막 몇 개만 최근 대화로
+        // 연결하면 서버가 대화 기록을 보낸다. 마지막 것들을 대화창의 최근 대화로
         chatLog.Clear();
         if (d?["messages"] is not JArray arr) return;
         foreach (var m in arr)
@@ -579,6 +587,7 @@ public sealed class MascotApp : MonoBehaviour
         chatTarget = target;
         chatTo = target.Look.Id;
         chatText = "";
+        chatNotice = "";
         chatFocusPending = true;
         chatActiveAt = Time.time;
         menuOpen = false;
@@ -589,6 +598,7 @@ public sealed class MascotApp : MonoBehaviour
     void CloseChat()
     {
         chatOpen = false;
+        StopDictation(false);
         Input.imeCompositionMode = IMECompositionMode.Auto;
     }
 
@@ -604,48 +614,121 @@ public sealed class MascotApp : MonoBehaviour
         if (chatTo != "" && bodies.TryGetValue(chatTo, out var b)) b.Look.SetExpression("surprised");
     }
 
+    // ── 음성(Windows 받아쓰기) ──
+    void StartDictation()
+    {
+        if (dictation != null) return;
+        try
+        {
+            dictation = new UnityEngine.Windows.Speech.DictationRecognizer { InitialSilenceTimeoutSeconds = 6f, AutoSilenceTimeoutSeconds = 1.6f };
+            dictationHeard = "";
+            dictation.DictationHypothesis += t => { chatNotice = $"듣는 중: {t}"; chatActiveAt = Time.time; };
+            dictation.DictationResult += (t, _) => { dictationHeard = (dictationHeard + " " + t).Trim(); chatNotice = $"듣는 중: {dictationHeard}"; };
+            dictation.DictationComplete += cause =>
+            {
+                var heard = dictationHeard;
+                StopDictation(false);
+                if (heard.Length > 0) { chatText = heard; SendChat(); chatNotice = ""; }
+                else if (cause == UnityEngine.Windows.Speech.DictationCompletionCause.TimeoutExceeded) chatNotice = "아무 말도 못 들었어요.";
+                else if (cause != UnityEngine.Windows.Speech.DictationCompletionCause.Complete) chatNotice = $"음성 인식이 멈췄어요({cause}).";
+                else chatNotice = "";
+            };
+            dictation.DictationError += (error, hresult) =>
+            {
+                chatNotice = "음성 인식을 쓸 수 없어요. Windows 설정 → 개인 정보 → 음성에서 '온라인 음성 인식'을 켜 주세요.";
+                Debug.LogWarning($"받아쓰기 오류: {error} ({hresult})");
+                StopDictation(false);
+            };
+            dictation.Start();
+            chatNotice = "듣는 중… 말씀하세요";
+        }
+        catch (Exception e)
+        {
+            chatNotice = "음성 인식을 시작하지 못했어요.";
+            Debug.LogWarning($"받아쓰기 시작 실패: {e.Message}");
+            StopDictation(false);
+        }
+    }
+
+    void StopDictation(bool keep)
+    {
+        if (dictation == null) return;
+        if (keep) { try { dictation.Stop(); } catch { /* 이미 멈췄다 */ } return; } // 지금까지 들은 것으로 끝낸다(Complete에서 보낸다)
+        var d = dictation;
+        dictation = null;
+        try { d.Dispose(); } catch { /* 이미 멈췄다 */ }
+    }
+
     void DrawChat()
     {
-        // 답이 오는 동안에는 열어 둔다. 한동안 조용하면 닫는다
-        if (chatText.Length == 0 && streamingText.Count == 0 && Time.time - chatActiveAt > ChatIdleClose) { CloseChat(); return; }
+        if (chatText.Length == 0 && streamingText.Count == 0 && dictation == null && Time.time - chatActiveAt > ChatIdleClose) { CloseChat(); return; }
 
-        var lines = new List<(string who, string text)>();
-        var start = Mathf.Max(0, chatLog.Count - LogLines);
-        for (var i = start; i < chatLog.Count; i++) lines.Add(chatLog[i]);
-        foreach (var kv in streamingText) lines.Add((kv.Key, kv.Value + " …"));
-        if (lines.Count > LogLines) lines.RemoveRange(0, lines.Count - LogLines);
+        // 대화 내용: 끝에서부터 높이가 찰 때까지
+        var items = new List<(string who, string text, bool live)>();
+        foreach (var (who, text) in chatLog) items.Add((who, text, false));
+        foreach (var kv in streamingText) items.Add((kv.Key, kv.Value, true));
+        const float pad = 10f, bubbleMaxW = PanelW - 2 * pad - 40;
+        var layout = new List<(string who, string text, bool live, float w, float h)>();
+        var total = 0f;
+        for (var i = items.Count - 1; i >= 0 && total < ConvMaxH; i--)
+        {
+            var (who, text, live) = items[i];
+            var shown = text.Length > 400 ? (live ? "…" + text.Substring(text.Length - 400) : text.Substring(0, 400) + "…") : text;
+            if (live) shown += " ▍";
+            var c = new GUIContent(shown);
+            var w = Mathf.Min(bubbleMaxW, chatTextStyle.CalcSize(c).x + 20);
+            var h = chatTextStyle.CalcHeight(c, w - 20) + 12 + (who == "나" ? 0 : 16);
+            if (total + h > ConvMaxH && layout.Count > 0) break;
+            layout.Insert(0, (who, shown, live, w, h));
+            total += h + 6;
+        }
 
-        const float w = 380f, lineH = 19f;
-        var h = 64f + (lines.Count > 0 ? lines.Count * lineH + 8 : 0);
-        var p = cam.WorldToScreenPoint(chatTarget.Feet);
-        var x = Mathf.Clamp(p.x - w / 2, 4, Screen.width - w - 4);
-        var y = Mathf.Clamp(Screen.height - p.y + 6, 4, Screen.height - h - 4); // 발 바로 아래(화면 밖이면 위로)
-        chatRect = new Rect(x, y, w, h);
+        var noticeH = chatNotice.Length > 0 ? 34f : 0f;
+        var h0 = 30f + total + noticeH + 46f;
+        var head = cam.WorldToScreenPoint(chatTarget.Look.HeadTop);
+        var right = head.x < Screen.width / 2f; // 화면 왼쪽에 있으면 오른쪽에 연다
+        var x = right ? head.x + 70 : head.x - 70 - PanelW;
+        x = Mathf.Clamp(x, 4, Screen.width - PanelW - 4);
+        var y = Mathf.Clamp(Screen.height - head.y - 20, 4, Screen.height - h0 - 48); // 머리 높이에서 아래로. 작업 표시줄에 가리지 않게
+        chatRect = new Rect(x, y, PanelW, h0);
         GUI.DrawTexture(chatRect, menuTex);
 
-        // 최근 대화
-        var ly = y + 6;
-        foreach (var (who, text) in lines)
-        {
-            logStyle.normal.textColor = who == "noi" ? new Color(1f, 0.7f, 0.85f) : who == "sian" ? new Color(0.6f, 0.9f, 1f) : new Color(1, 1, 1, 0.75f);
-            var name = who == "noi" || who == "sian" ? NameOf(who) : who;
-            var shown = text.Length > 46 ? text.Substring(0, 45) + "…" : text;
-            GUI.Label(new Rect(x + 10, ly, w - 20, lineH), $"{name}: {shown}", logStyle);
-            ly += lineH;
-        }
-        if (lines.Count > 0) ly += 4;
-
-        // 받는 사람(누르면 바뀐다) · 웹에서 보기
-        nameStyle.normal.textColor = chatTo == "noi" ? new Color(1f, 0.55f, 0.75f) : chatTo == "sian" ? new Color(0.45f, 0.85f, 1f) : Color.white;
-        if (GUI.Button(new Rect(x + 6, ly, 108, 20), $"▸ {NameOf(chatTo)}에게", nameStyle))
+        // 위쪽: 받는 사람 · 웹 · 닫기
+        nameStyle.normal.textColor = ColorOf(chatTo);
+        if (GUI.Button(new Rect(x + 8, y + 5, 140, 20), $"▸ {NameOf(chatTo)}에게", nameStyle))
         {
             chatTo = chatTo == "noi" ? "sian" : chatTo == "sian" ? "" : "noi";
             chatActiveAt = Time.time;
             chatFocusPending = true;
         }
-        GUI.Label(new Rect(x + 120, ly, 150, 20), "Enter 보내기 · Esc 닫기", logStyle);
-        if (GUI.Button(new Rect(x + w - 84, ly, 78, 20), "웹에서 보기", nameStyle)) Application.OpenURL(config.web);
+        nameStyle.normal.textColor = new Color(1, 1, 1, 0.6f);
+        if (GUI.Button(new Rect(x + PanelW - 92, y + 5, 52, 20), "웹에서", nameStyle)) Application.OpenURL(config.web);
+        if (GUI.Button(new Rect(x + PanelW - 30, y + 5, 22, 20), "✕", nameStyle)) { CloseChat(); return; }
 
+        // 대화
+        var cy = y + 30;
+        foreach (var (who, text, live, w, h) in layout)
+        {
+            var mine = who == "나";
+            var bx = mine ? x + PanelW - pad - w : x + pad;
+            var r = new Rect(bx, cy, w, h);
+            GUI.DrawTexture(r, mine ? mineTex : theirsTex);
+            var ty = r.y + 6;
+            if (!mine)
+            {
+                nameStyle.normal.textColor = ColorOf(who);
+                GUI.Label(new Rect(r.x + 10, ty - 2, w - 20, 16), who == "noi" || who == "sian" ? NameOf(who) : who, nameStyle);
+                ty += 16;
+            }
+            GUI.Label(new Rect(r.x + 10, ty, w - 20, h - (ty - r.y) - 4), text, chatTextStyle);
+            cy += h + 6;
+        }
+        if (layout.Count == 0) GUI.Label(new Rect(x + pad, cy, PanelW - 2 * pad, 20), "무슨 얘기 할까요?", logStyle);
+
+        // 안내(음성 인식)
+        if (noticeH > 0) GUI.Label(new Rect(x + pad, y + h0 - 46 - noticeH + 4, PanelW - 2 * pad, noticeH - 6), chatNotice, logStyle);
+
+        // 입력 줄: [입력칸] [말하기]
         var e = Event.current;
         if (e.type == EventType.KeyDown && GUI.GetNameOfFocusedControl() == "mascot-chat")
         {
@@ -654,10 +737,17 @@ public sealed class MascotApp : MonoBehaviour
             if ((e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) && string.IsNullOrEmpty(Input.compositionString)) { e.Use(); SendChat(); return; }
             if (e.keyCode == KeyCode.Escape) { e.Use(); CloseChat(); return; }
         }
+        var iy = y + h0 - 40;
         GUI.SetNextControlName("mascot-chat");
-        var field = new Rect(x + 8, ly + 22, w - 16, 30);
+        var field = new Rect(x + 8, iy, PanelW - 16 - 70, 32);
         chatText = GUI.TextField(field, chatText, 500, inputStyle);
         Input.compositionCursorPos = new Vector2(field.x + 8, field.yMax);
+        var listening = dictation != null;
+        if (GUI.Button(new Rect(x + PanelW - 74, iy, 66, 32), listening ? "■ 그만" : "말하기", listening ? micOnStyle : micStyle))
+        {
+            chatActiveAt = Time.time;
+            if (listening) StopDictation(true); else StartDictation();
+        }
         if (chatFocusPending) { GUI.FocusControl("mascot-chat"); chatFocusPending = false; }
     }
 
@@ -702,7 +792,17 @@ public sealed class MascotApp : MonoBehaviour
         nameStyle = new GUIStyle(textStyle) { fontSize = 12, fontStyle = FontStyle.Bold, wordWrap = false };
         hintStyle = new GUIStyle(textStyle) { fontSize = 12, alignment = TextAnchor.MiddleCenter, wordWrap = false };
         hintStyle.normal.textColor = new Color(1, 1, 1, 0.9f);
-        logStyle = new GUIStyle(textStyle) { fontSize = 12, wordWrap = false, clipping = TextClipping.Clip };
+        logStyle = new GUIStyle(textStyle) { fontSize = 12, wordWrap = true };
+        logStyle.normal.textColor = new Color(1, 1, 1, 0.7f);
+        chatTextStyle = new GUIStyle(textStyle) { fontSize = 14, wordWrap = true };
+        mineTex = Solid(new Color(0.16f, 0.4f, 0.62f, 0.95f));
+        theirsTex = Solid(new Color(1f, 1f, 1f, 0.08f));
+        micStyle = new GUIStyle(GUI.skin.button) { font = font, fontSize = 13, alignment = TextAnchor.MiddleCenter };
+        micStyle.normal.background = micStyle.hover.background = Solid(new Color(0.16f, 0.45f, 0.75f, 1f));
+        micStyle.active.background = Solid(new Color(0.12f, 0.35f, 0.6f, 1f));
+        micStyle.normal.textColor = micStyle.hover.textColor = micStyle.active.textColor = Color.white;
+        micOnStyle = new GUIStyle(micStyle);
+        micOnStyle.normal.background = micOnStyle.hover.background = Solid(new Color(0.85f, 0.25f, 0.3f, 1f));
         bubbleTex = Solid(new Color(0.08f, 0.09f, 0.12f, 0.88f));
         menuTex = Solid(new Color(0.1f, 0.11f, 0.15f, 0.96f));
         menuStyle = new GUIStyle(GUI.skin.button) { font = font, fontSize = 14, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(10, 6, 2, 2) };
@@ -723,5 +823,9 @@ public sealed class MascotApp : MonoBehaviour
         return t;
     }
 
-    void OnDestroy() => client?.Dispose();
+    void OnDestroy()
+    {
+        StopDictation(false);
+        client?.Dispose();
+    }
 }
