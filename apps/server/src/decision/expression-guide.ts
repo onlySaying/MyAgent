@@ -45,9 +45,11 @@ export const EVENT_FACES: Record<MascotEvent, { noi: Expression[]; sian: Express
   dizzy: { noi: ['worried', 'surprised', 'sulky'], sian: ['sulky', 'worried'] },
   thrown: { noi: ['surprised', 'happy', 'worried'], sian: ['surprised', 'sulky'] },
   landed: { noi: ['worried', 'sulky', 'proud', 'happy'], sian: ['neutral', 'sulky', 'worried'] },
+  fell: { noi: ['flustered', 'worried', 'proud', 'mischief'], sian: ['neutral', 'flustered', 'worried'] },
   climb: { noi: ['proud', 'happy', 'mischief'], sian: ['neutral', 'proud'] },
   hang: { noi: ['happy', 'mischief', 'proud'], sian: ['neutral', 'proud', 'worried'] },
   teleport: { noi: ['mischief', 'proud', 'happy'], sian: ['neutral', 'mischief'] },
   idle: { noi: ['neutral', 'happy', 'mischief', 'proud', 'sulky', 'sleepy'], sian: ['neutral', 'proud', 'mischief', 'worried', 'sleepy'] },
   greet: { noi: ['happy', 'proud', 'neutral'], sian: ['neutral', 'proud', 'happy'] },
+  banter: { noi: ['happy', 'mischief', 'proud', 'sulky', 'surprised', 'neutral'], sian: ['neutral', 'mischief', 'proud', 'sulky', 'worried'] },
 };

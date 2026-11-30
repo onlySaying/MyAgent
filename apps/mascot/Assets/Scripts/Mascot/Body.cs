@@ -31,6 +31,7 @@ public sealed class Body : MonoBehaviour
     IntPtr hangOn;
     float hangX, hangUntil;
     bool flailing;     // 던져져서 날아가는 중
+    bool fromHand;     // 지금 떨어지는 게 주인님이 놓거나 던져서인지(아니면 스스로 뛰어내리거나 미끄러진 것)
     // 벽 타기
     float wallX, wallTop, climbTo, clingUntil;
     int wallSide;      // 1 = 오른쪽 벽, -1 = 왼쪽 벽
@@ -41,7 +42,7 @@ public sealed class Body : MonoBehaviour
     // 순간이동
     float teleportUntil;
     Vector2 teleportTo;
-    public event Action<string> OnReaction; // "dizzy", "thrown", "landed", "climb", "hang", "teleport"
+    public event Action<string> OnReaction; // "dizzy", "thrown", "landed"(주인님이 떨어뜨림), "fell"(스스로 떨어짐), "climb", "hang", "teleport"
 
     public static Body Create(string id, Vector2 at, float scale, int order)
     {
@@ -134,7 +135,10 @@ public sealed class Body : MonoBehaviour
         Now = State.Idle;
         nextDecision = Time.time + UnityEngine.Random.Range(1.5f, 4f);
         if (impact > 3f) landUntil = Time.time + (impact > 12f ? 0.7f : 0.35f); // 웅크렸다 일어난다(세게 떨어질수록 오래)
-        if (impact > 12f) OnReaction?.Invoke("landed"); // 세게 떨어졌다(말만 한다. 착지 뒤에 앉으면 어색해서 앉기는 뺐다)
+        // 세게 떨어졌다(말만 한다. 착지 뒤에 앉으면 어색해서 앉기는 뺐다).
+        // 주인님이 놓거나 던진 거면 landed, 창에서 손을 놓거나 뛰어내린 거면 fell. 예전엔 둘 다 landed라서 혼자 떨어져 놓고 "주인님 왜 떨어뜨려요"라고 했다
+        if (impact > 12f) OnReaction?.Invoke(fromHand ? "landed" : "fell");
+        fromHand = false;
     }
 
     void UpdateGrounded(float dt)
@@ -378,6 +382,7 @@ public sealed class Body : MonoBehaviour
     {
         vel = Vector2.ClampMagnitude(dragVel, 40f); // 던지기: 놓기 직전 속도로 날아간다
         flailing = vel.magnitude > 10f;
+        fromHand = true;
         if (flailing) OnReaction?.Invoke("thrown");
         Now = State.Fall;
     }

@@ -30,6 +30,7 @@ interface Char {
   next: number // 다음 행동을 고를 시각
   flail: boolean
   alarmUntil: number
+  fromHand?: boolean // 지금 떨어지는 게 주인님이 놓거나 던져서인지(아니면 스스로 뛰어내린 것). 착지 대사가 달라진다
   talkUntil: number // 대화방에서 답을 쓰는 중(chat.delta)이면 멈춰 서서 들썩인다
   plat?: Element // 서 있는 말풍선(없으면 바닥)
 }
@@ -57,7 +58,7 @@ const ASK_TIMEOUT = 4000
 const FALLBACK_FACE: Record<string, string> = {
   'noi.pet': 'happy', 'sian.pet': 'flustered', 'noi.grab': 'surprised', 'sian.grab': 'surprised',
   'noi.dizzy': 'worried', 'sian.dizzy': 'sulky', 'noi.thrown': 'surprised', 'sian.thrown': 'surprised',
-  'noi.landed': 'worried', 'sian.landed': 'neutral', 'noi.teleport': 'mischief', 'noi.greet': 'happy',
+  'noi.landed': 'worried', 'sian.landed': 'neutral', 'noi.fell': 'flustered', 'sian.fell': 'neutral', 'noi.teleport': 'mischief', 'noi.greet': 'happy',
 }
 const STORAGE = 'mascotStage'
 
@@ -75,6 +76,7 @@ export function MascotStage() {
   })
   const lines = useRef<Record<string, string[]>>({})
   const lastLine = useRef<Record<string, string>>({})
+  const duets = useRef<string[][]>([])
   const waiting = useRef<Partial<Record<Id, { what: string; at: number }>>>({})
   const lastAsk = useRef<Partial<Record<Id, number>>>({})
 
@@ -114,6 +116,12 @@ export function MascotStage() {
   }
 
   const fallback = (id: Id, what: string) => {
+    if (what === 'banter' && duets.current.length) {
+      const d = duets.current[Math.floor(Math.random() * duets.current.length)]
+      say('noi', d[0], 'happy')
+      if (d[1]) setTimeout(() => say('sian', d[1], 'neutral'), 2400)
+      return
+    }
     const h = new Date().getHours()
     const tod = h >= 5 && h < 11 ? 'morning' : h < 17 ? 'afternoon' : h < 22 ? 'evening' : 'night'
     const line = what === 'greet' ? (pick(`${id}.${tod}`) ?? pick(`${id}.idle`)) : what === 'idle' ? pick(`${id}.idle`) : pick(`${id}.${what}`)
@@ -141,6 +149,7 @@ export function MascotStage() {
       .then((r) => (r.ok ? r.json() : {}))
       .then((j: Record<string, unknown>) => {
         for (const [k, v] of Object.entries(j)) if (Array.isArray(v) && typeof v[0] === 'string') lines.current[k] = v as string[]
+        if (Array.isArray(j.duet)) duets.current = (j.duet as unknown[]).filter((d): d is string[] => Array.isArray(d))
       })
       .catch(() => {})
     return onServerMessage((msg) => {
@@ -150,10 +159,13 @@ export function MascotStage() {
         const asker = (Object.keys(waiting.current) as Id[]).find((k) => waiting.current[k]?.what === d?.event)
         if (!asker) return // 이미 대사 파일로 말했다(늦은 답은 버린다)
         delete waiting.current[asker]
+        // 만담은 3~4줄. 앞 줄을 읽을 시간만큼 기다렸다가 다음 줄
+        let at = 0
         ls.forEach((l, i) => {
           if (l.agentId !== 'noi' && l.agentId !== 'sian') return
           if (i === 0) say(l.agentId, l.text, l.expression)
-          else setTimeout(() => say(l.agentId, l.text, l.expression), 1500 + l.text.length * 40)
+          else setTimeout(() => say(l.agentId, l.text, l.expression), at)
+          at += Math.min(5500, Math.max(2200, 1600 + l.text.length * 120))
         })
       } else if (msg.type === 'mascot.audio') {
         // 방금 이 화면이 물어본 한마디의 목소리(서버가 물어본 기기에만 보낸다)
@@ -219,7 +231,7 @@ export function MascotStage() {
       // 가끔 혼잣말(화면을 보고 있을 때만)
       if (now > nextIdle) {
         nextIdle = now + 150_000 + Math.random() * 210_000
-        if (document.visibilityState === 'visible') react(Math.random() < 0.6 ? 'noi' : 'sian', 'idle')
+        if (document.visibilityState === 'visible') react(Math.random() < 0.6 ? 'noi' : 'sian', Math.random() < 0.5 ? 'banter' : 'idle') // 절반은 둘이 만담
       }
       raf = requestAnimationFrame(tick)
     }
@@ -256,7 +268,8 @@ export function MascotStage() {
       c.state = 'land'
       c.since = now
       c.next = now + 1500 + Math.random() * 2500
-      if (impact > 1100) react(c.id, 'landed')
+      if (impact > 1100) react(c.id, c.fromHand ? 'landed' : 'fell') // 스스로 뛰어내렸으면 주인님 탓을 하지 않는다
+      c.fromHand = false
     }
 
     const jump = (c: Char, p: Plat, now: number) => {
@@ -448,6 +461,7 @@ export function MascotStage() {
     c.vx = Math.max(-1500, Math.min(1500, t.vx))
     c.vy = Math.max(-1500, Math.min(1500, t.vy))
     c.flail = Math.hypot(c.vx, c.vy) > 700
+    c.fromHand = true
     c.state = 'fall'
     if (c.flail) react(t.id, 'thrown')
   }

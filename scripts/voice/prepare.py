@@ -49,7 +49,7 @@ def run_uvr(src_dir: str, out_dir: str) -> None:
         starts = [s * CHUNK for s in range(max(1, int(dur // CHUNK) + (1 if dur % CHUNK > 30 else 0)))]
         if len(starts) > LONG_CHUNKS:
             starts = [starts[round(i * (len(starts) - 1) / (LONG_CHUNKS - 1))] for i in range(LONG_CHUNKS)]
-            print(f"  {name}: {dur / 3600:.1f}시간 → 고르게 10분 조각 {LONG_CHUNKS}개만")
+            print(f"  {name}: {dur / 3600:.1f}시간 → 고르게 {CHUNK // 60}분 조각 {LONG_CHUNKS}개만")
         for k, st in enumerate(starts):
             # UVR은 44.1kHz 스테레오를 받는다
             tmp = os.path.join(os.path.dirname(out_dir), f"_in_{os.path.splitext(name)[0]}_{k:02d}.wav")

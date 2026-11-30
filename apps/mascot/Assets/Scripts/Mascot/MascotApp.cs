@@ -333,6 +333,8 @@ public sealed class MascotApp : MonoBehaviour
         ["noi.teleport"] = "mischief", ["sian.teleport"] = "neutral",
         ["noi.greet"] = "happy", ["sian.greet"] = "neutral",
         ["noi.idle"] = "neutral", ["sian.idle"] = "neutral",
+        ["noi.fell"] = "flustered", ["sian.fell"] = "neutral", // 스스로 떨어짐(주인님 탓 아님)
+        ["noi.banter"] = "happy", ["sian.banter"] = "neutral",
     };
 
     void React(Body b, string what)
@@ -356,7 +358,7 @@ public sealed class MascotApp : MonoBehaviour
     // 서버 답이 없을 때: 대사 파일에서
     void Fallback(string id, string what)
     {
-        if (what == "idle" && duets.Count > 0 && UnityEngine.Random.value < 0.3f)
+        if ((what == "banter" || (what == "idle" && UnityEngine.Random.value < 0.3f)) && duets.Count > 0)
         {
             var d = duets[UnityEngine.Random.Range(0, duets.Count)];
             Say("noi", d[0], 4f);
@@ -385,15 +387,19 @@ public sealed class MascotApp : MonoBehaviour
             if (asker == null) return;
         }
         waiting.Remove(asker);
-        var first = true;
+        // 만담(banter)은 3~4줄. 앞 줄을 다 읽을 시간만큼 기다렸다가 다음 줄(목소리도 앞 줄이 끝나야 나온다)
+        var at = Time.time;
+        string prev = null;
         foreach (var l in arr)
         {
             var id = (string)l["agentId"];
             if (id == null || !bubbles.ContainsKey(id)) continue;
             var text = (string)l["text"] ?? "";
             var face = (string)l["expression"];
-            if (first) { ShowLine(id, text, face); first = false; }
-            else queued.Enqueue((id, text, face, Time.time + Mathf.Clamp(1.2f + text.Length / 15f, 1.5f, 3.5f)));
+            if (prev == null) ShowLine(id, text, face);
+            else queued.Enqueue((id, text, face, at));
+            prev = text;
+            at += Mathf.Clamp(1.6f + text.Length / 8f, 2.2f, 5.5f);
         }
     }
 
@@ -415,7 +421,8 @@ public sealed class MascotApp : MonoBehaviour
         if (focus || chatOpen) return;
         foreach (var bub in bubbles.Values) if (bub.streaming || Time.time < bub.until) return; // 누가 말하는 중이면 다음에
         var who = UnityEngine.Random.value < 0.6f ? bodies["noi"] : bodies["sian"]; // 노이가 더 수다스럽다
-        React(who, "idle");
+        // 절반은 둘이 주고받는 만담, 절반은 혼잣말
+        React(who, UnityEngine.Random.value < 0.5f ? "banter" : "idle");
     }
 
     void Alert(JObject d)

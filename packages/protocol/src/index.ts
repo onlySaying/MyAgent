@@ -196,7 +196,8 @@ export interface MascotAlertData { id: string; kind: 'event' | 'task'; title: st
 export type ReminderAction = 'done' | 'snooze';
 export interface ReminderActData { id: string; action: ReminderAction }
 export interface ReminderResolvedData { id: string; action: ReminderAction; ok: boolean; message?: string }
-export const MASCOT_EVENTS = ['pet', 'grab', 'dizzy', 'thrown', 'landed', 'climb', 'hang', 'teleport', 'idle', 'greet'] as const;
+export const MASCOT_EVENTS = ['pet', 'grab', 'dizzy', 'thrown', 'landed', 'fell', 'climb', 'hang', 'teleport', 'idle', 'banter', 'greet'] as const;
+// landed: 주인님이 놓거나 던져서 세게 떨어짐 / fell: 스스로 뛰어내리거나 미끄러져 떨어짐 / banter: 둘이 주고받는 만담(3~4줄)
 export type MascotEvent = (typeof MASCOT_EVENTS)[number];
 export interface MascotReactData extends AgentRef { event: MascotEvent; where?: 'desktop' | 'web' } // where: PC 바탕화면 마스코트 / 웹 화면(휴대폰)의 캐릭터 띠
 export interface MascotSayLine extends AgentRef { text: string; expression: Expression }
