@@ -8,11 +8,11 @@ public sealed class NoiseParticles : MonoBehaviour
     ParticleSystem ps;
     float burstUntil;
 
-    public static NoiseParticles Create(Transform parent, int order)
+    public static NoiseParticles Create(Transform parent, int order, float headY = 3.0f)
     {
         var go = new GameObject("noise");
         go.transform.SetParent(parent, false);
-        go.transform.localPosition = new Vector3(0, 3.0f, 0); // 어깨~머리 높이(그림 512px = 5.12유닛)
+        go.transform.localPosition = new Vector3(0, headY, 0); // 어깨~머리 높이(상반신 그림 3.0, SD 몸 그림 2.7유닛)
         var n = go.AddComponent<NoiseParticles>();
         n.Build(order);
         return n;

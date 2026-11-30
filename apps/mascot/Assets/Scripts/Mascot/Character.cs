@@ -2,25 +2,50 @@ using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
-// 캐릭터 한 명(노이 또는 시안)입니다.
-//   - 표정 그림은 실행할 때 StreamingAssets/characters/{id}_{표정}.png에서 읽는다(그림을 바꿔도 다시 빌드할 필요 없음)
-//   - 표정을 바꿀 때 0.18초 겹쳐 바꾼다(그림끼리 얼굴 주변만 달라서 거의 안 튄다)
+// 캐릭터 한 명(노이 또는 시안)의 그림입니다. 그림은 실행할 때 StreamingAssets/characters에서 읽는다(바꿔도 다시 빌드할 필요 없음).
+//   - 몸: SD 전신 동작 프레임 body/{id}_{동작}_{r|l}.png (scripts/cut-sprites.py가 시트에서 자른다)
+//       서기·걷기 4장·앉기·매달리기·버둥·축 처짐·벽 붙기 2장·벽 오르기 2장. 오른쪽/왼쪽을 따로 그린 그림이라 뒤집지 않고 골라 쓴다
+//       (뒤집으면 머리핀·단추 위치가 반대로 간다)
+//   - 표정: 상반신 10장 {id}_{표정}.png. 몸 그림의 얼굴은 하나뿐이라, 표정은 말풍선 옆 얼굴 그림(Portrait)으로 보여 준다
+//   - 몸 프레임이 없으면 예전처럼 상반신 그림을 몸으로 쓴다
 //   - 숨쉬기(아주 살짝 위아래), 말하는 동안 통통 튀기
 //   - 클릭 판정은 그림의 투명도로 한다. 캐릭터 옆 빈 곳은 뒤의 창으로 클릭이 통과해야 하기 때문
 public sealed class Character : MonoBehaviour
 {
     public static readonly string[] Expressions =
         { "neutral", "happy", "sulky", "surprised", "flustered", "worried", "shocked", "mischief", "proud", "sleepy" };
+    static readonly string[] BodyFrames =
+        { "stand", "walk1", "walk2", "walk3", "walk4", "sit", "hang", "flail", "droop", "cling1", "cling2", "climb1", "climb2" };
+    // 동작 → (프레임들, 초당 프레임)
+    static readonly Dictionary<string, (string[] frames, float fps)> Poses = new()
+    {
+        ["stand"] = (new[] { "stand" }, 0),
+        ["walk"] = (new[] { "walk1", "walk2", "walk3", "walk4" }, 7),
+        ["run"] = (new[] { "walk1", "walk2", "walk3", "walk4" }, 14),
+        ["sit"] = (new[] { "sit" }, 0),
+        ["hang"] = (new[] { "hang" }, 0),
+        ["flail"] = (new[] { "flail" }, 0),
+        ["droop"] = (new[] { "droop" }, 0),
+        ["cling"] = (new[] { "cling1", "cling2" }, 1.5f),
+        ["climb"] = (new[] { "climb1", "climb2" }, 4),
+    };
+    // 벽 프레임은 칸의 한쪽(벽)에 붙어 그려져 있다: 피벗에서 벽까지 약 145px(cut-sprites.py의 결과)
+    const float WallOffsetPx = 145f;
 
     public string Id { get; private set; }
     public string Expression { get; private set; } = "neutral";
+    public string Pose { get; private set; } = "stand";
+    public bool HasBody { get; private set; }
 
-    readonly Dictionary<string, Sprite> sprites = new();
-    readonly Dictionary<string, Texture2D> textures = new();
-    SpriteRenderer front, back; // back: 바뀌기 전 표정(사라지는 중), front: 새 표정
+    readonly Dictionary<string, Sprite> faces = new();
+    readonly Dictionary<string, Texture2D> faceTex = new();
+    readonly Dictionary<string, Sprite> body = new(); // "walk1_r" 같은 키
+    SpriteRenderer front, back; // 상반신 모드: back = 바뀌기 전 표정(사라지는 중), front = 새 표정. 몸 모드: front만
     float fade = 1f;
     float talkUntil;
     float breathPhase;
+    float poseStarted;
+    int facing = 1;
     Vector3 baseScale;
     NoiseParticles noise;
     public float LastExpressionAt { get; private set; }
@@ -39,7 +64,8 @@ public sealed class Character : MonoBehaviour
         c.front = c.MakeRenderer("front", order + 1);
         c.Load();
         c.SetExpression("neutral", instant: true);
-        if (id == "noi") c.noise = NoiseParticles.Create(go.transform, order + 2); // 노이의 잡음(글리치 픽셀)
+        c.ShowPose();
+        if (id == "noi") c.noise = NoiseParticles.Create(go.transform, order + 2, c.HasBody ? 2.9f : 3.0f); // 노이의 잡음(글리치 픽셀)
         return c;
     }
 
@@ -52,6 +78,13 @@ public sealed class Character : MonoBehaviour
         return r;
     }
 
+    static Texture2D ReadPng(string path)
+    {
+        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+        tex.LoadImage(File.ReadAllBytes(path)); // 읽을 수 있는 텍스처라 클릭 판정에 픽셀을 쓸 수 있다
+        return tex;
+    }
+
     void Load()
     {
         var dir = Path.Combine(Application.streamingAssetsPath, "characters");
@@ -59,24 +92,56 @@ public sealed class Character : MonoBehaviour
         {
             var path = Path.Combine(dir, $"{Id}_{e}.png");
             if (!File.Exists(path)) { Debug.LogWarning($"[Mascot] 그림 없음: {path}"); continue; }
-            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-            tex.LoadImage(File.ReadAllBytes(path)); // 읽을 수 있는 텍스처라 클릭 판정에 픽셀을 쓸 수 있다
-            textures[e] = tex;
-            // 피벗은 아래 가운데: 발(허리 아래 잘린 곳)을 기준으로 놓는다. 100픽셀 = 1유닛
-            sprites[e] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f);
+            var tex = ReadPng(path);
+            faceTex[e] = tex;
+            // 피벗은 아래 가운데. 100픽셀 = 1유닛
+            faces[e] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f);
         }
+        var missing = 0;
+        foreach (var f in BodyFrames)
+            foreach (var d in new[] { "r", "l" })
+            {
+                var path = Path.Combine(dir, "body", $"{Id}_{f}_{d}.png");
+                if (!File.Exists(path)) { missing++; continue; }
+                var tex = ReadPng(path);
+                body[$"{f}_{d}"] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f); // 피벗 = 발
+            }
+        HasBody = missing == 0;
+        if (!HasBody) Debug.LogWarning($"[Mascot] {Id}: 몸 프레임 {missing}장 없음 → 상반신 그림으로 표시");
     }
 
     public void SetExpression(string e, bool instant = false)
     {
-        if (!sprites.ContainsKey(e)) e = "neutral";
+        if (!faces.ContainsKey(e)) e = "neutral";
         LastExpressionAt = Time.time;
         if (e == Expression && !instant) return;
-        back.sprite = front.sprite;
-        front.sprite = sprites.TryGetValue(e, out var s) ? s : null;
         Expression = e;
-        fade = instant ? 1f : 0f;
         noise?.SetMood(e);
+        if (HasBody) return; // 몸 모드: 표정은 Portrait로(말풍선 옆)
+        back.sprite = front.sprite;
+        front.sprite = faces.TryGetValue(e, out var s) ? s : null;
+        fade = instant ? 1f : 0f;
+    }
+
+    // 말풍선 옆에 그릴 지금 표정의 상반신 그림(몸 모드에서만 의미가 있다)
+    public Texture2D Portrait => HasBody && faceTex.TryGetValue(Expression, out var t) ? t : null;
+
+    // 동작을 바꾼다(같은 동작이면 프레임을 이어서)
+    public void SetPose(string pose)
+    {
+        if (!Poses.ContainsKey(pose)) pose = "stand";
+        if (pose == Pose) return;
+        var keepStep = (Pose is "walk" or "run") && (pose is "walk" or "run"); // 걷기 ↔ 뛰기는 발 순서를 이어서
+        if (!keepStep) poseStarted = Time.time;
+        Pose = pose;
+    }
+
+    void ShowPose()
+    {
+        if (!HasBody) return;
+        var (frames, fps) = Poses[Pose];
+        var i = fps <= 0 ? 0 : (int)((Time.time - poseStarted) * fps) % frames.Length;
+        front.sprite = body.TryGetValue($"{frames[i]}_{(facing < 0 ? "l" : "r")}", out var s) ? s : null;
     }
 
     public void Talk(float seconds = 0.35f) => talkUntil = Mathf.Max(talkUntil, Time.time + seconds);
@@ -84,21 +149,33 @@ public sealed class Character : MonoBehaviour
 
     void Update()
     {
-        if (fade < 1f) fade = Mathf.Min(1f, fade + Time.deltaTime / 0.18f);
-        front.color = new Color(1, 1, 1, fade);
-        back.color = new Color(1, 1, 1, 1f - fade);
+        if (HasBody)
+        {
+            ShowPose();
+            front.color = Color.white;
+            back.sprite = null;
+        }
+        else
+        {
+            if (fade < 1f) fade = Mathf.Min(1f, fade + Time.deltaTime / 0.18f);
+            front.color = new Color(1, 1, 1, fade);
+            back.color = new Color(1, 1, 1, 1f - fade);
+        }
 
         var t = Time.time;
-        var breath = 1f + 0.008f * Mathf.Sin(t * 1.6f + breathPhase); // 숨쉬기
+        var still = Pose is "stand" or "sit";
+        var breath = still ? 1f + 0.008f * Mathf.Sin(t * 1.6f + breathPhase) : 1f; // 숨쉬기(움직일 때는 프레임이 대신한다)
         transform.localScale = new Vector3(baseScale.x, baseScale.y * breath, baseScale.z);
-        var bounce = IsTalking ? Mathf.Abs(Mathf.Sin(t * 14f)) * 0.06f : 0f; // 말하는 동안 통통
+        var bounce = IsTalking && still ? Mathf.Abs(Mathf.Sin(t * 14f)) * 0.06f : 0f; // 말하는 동안 통통
         front.transform.localPosition = back.transform.localPosition = new Vector3(0, bounce, 0);
     }
 
     // 화면(월드) 좌표의 점이 그림의 불투명한 부분 위인지
     public bool HitTest(Vector2 world)
     {
-        if (front.sprite == null || !textures.TryGetValue(Expression, out var tex)) return false;
+        var sprite = front.sprite;
+        if (sprite == null) return false;
+        var tex = sprite.texture;
         var local = front.transform.InverseTransformPoint(world);
         var px = local.x * 100f + tex.width * 0.5f;
         if (front.flipX) px = tex.width - px; // 뒤집혀 있으면 그림의 반대쪽 픽셀
@@ -107,17 +184,22 @@ public sealed class Character : MonoBehaviour
         return tex.GetPixel((int)px, (int)py).a > 0.3f;
     }
 
+    // 그림 크기(월드). 몸 프레임 320×400px, 상반신 512px. 100px = 1유닛
+    public float Height => (HasBody ? 4f : 5.12f) * baseScale.y;
+    public float Width => (HasBody ? 3.2f : 5.12f) * baseScale.x;
+    // 피벗(발)에서 벽 프레임의 벽까지 거리(월드). 상반신 모드에서는 몸 폭의 절반쯤
+    public float WallOffset => HasBody ? WallOffsetPx / 100f * baseScale.x : Width * 0.3f;
     // 말풍선을 띄울 머리 위 위치(월드)
-    public Vector3 HeadTop => transform.position + new Vector3(0, Height * 0.98f, 0);
-    public float Height => 5.12f * transform.lossyScale.y; // 그림 512px = 5.12유닛
-    public float Width => 5.12f * transform.lossyScale.x;
+    public Vector3 HeadTop => transform.position + new Vector3(0, Height * (Pose == "sit" ? 0.9f : 0.98f), 0);
 
-    // 바라보는 방향(-1 왼쪽, 1 오른쪽). 그림은 정면이라 살짝 뒤집기만 한다
+    // 바라보는 방향(-1 왼쪽, 1 오른쪽). 몸 프레임은 방향별 그림을 고르고, 상반신은 정면이라 뒤집기만 한다
     public void Face(int dir)
     {
-        var flip = dir < 0;
-        front.flipX = back.flipX = flip;
+        if (dir == 0) return;
+        facing = dir;
+        front.flipX = back.flipX = !HasBody && dir < 0;
     }
+    public int Facing => facing;
 
     // 순간이동: 흩어지면(true) 안 보이고, 모이면(false) 다시 보인다. 노이는 잡음 조각이 터진다
     public void Glitch(bool vanish)

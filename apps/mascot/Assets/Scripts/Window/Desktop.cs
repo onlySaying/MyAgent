@@ -19,7 +19,7 @@ public static class Desktop
 
     public struct Floor
     {
-        public float x1, x2, y; // 모니터 하나의 작업 영역 아래쪽(월드)
+        public float x1, x2, y, top; // 모니터 하나의 작업 영역 아래쪽(월드), top = 그 모니터 작업 영역의 위쪽(벽을 어디까지 오를 수 있는지)
     }
 
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
@@ -88,7 +88,7 @@ public static class Desktop
         return best;
     }
 
-    public static Floor MainFloor() => Floors.Count > 0 ? Floors[0] : new Floor { x1 = Left, x2 = Right, y = -Screen.height / 200f };
+    public static Floor MainFloor() => Floors.Count > 0 ? Floors[0] : new Floor { x1 = Left, x2 = Right, y = -Screen.height / 200f, top = Top };
 
     public static void Refresh(IntPtr self, bool force = false)
     {
@@ -105,7 +105,8 @@ public static class Desktop
             if (!GetMonitorInfo(mon, ref info)) return true;
             var a = ScreenPxToWorld(info.work.left * scale, info.work.bottom * scale);
             var b = ScreenPxToWorld(info.work.right * scale, info.work.bottom * scale);
-            var f = new Floor { x1 = a.x, x2 = b.x, y = a.y };
+            var t = ScreenPxToWorld(info.work.left * scale, info.work.top * scale);
+            var f = new Floor { x1 = a.x, x2 = b.x, y = a.y, top = t.y };
             if ((info.flags & 1) != 0) Floors.Insert(0, f); else Floors.Add(f);
             return true;
         }, IntPtr.Zero);
@@ -142,7 +143,7 @@ public static class Desktop
         }, IntPtr.Zero);
         FullscreenAppInFront = IsFullscreen(GetForegroundWindow(), self);
 #else
-        Floors.Add(new Floor { x1 = Left, x2 = Right, y = -Screen.height / 200f });
+        Floors.Add(new Floor { x1 = Left, x2 = Right, y = -Screen.height / 200f, top = Top });
 #endif
     }
 
@@ -176,3 +177,4 @@ public static class Desktop
         return false;
     }
 }
+

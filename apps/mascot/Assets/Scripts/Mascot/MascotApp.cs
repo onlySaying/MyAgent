@@ -74,8 +74,8 @@ public sealed class MascotApp : MonoBehaviour
         cam.orthographicSize = Screen.height / 200f;
         Desktop.Refresh(TransparentWindow.Hwnd, force: true);
         var main = Desktop.MainFloor(); // 주 모니터 오른쪽 아래에서 시작
-        bodies["noi"] = Body.Create("noi", new Vector2(main.x2 - 4.2f, main.y + 3f), config.scale, 10);
-        bodies["sian"] = Body.Create("sian", new Vector2(main.x2 - 1.8f, main.y + 3f), config.scale, 0);
+        bodies["noi"] = Body.Create("noi", new Vector2(main.x2 - 4.2f, main.y + 2f), config.scale, 10);
+        bodies["sian"] = Body.Create("sian", new Vector2(main.x2 - 1.8f, main.y + 2f), config.scale, 0);
         TransparentWindow.OnDisplaysChanged += () => StartCoroutine(Relocate());
         foreach (var b in bodies.Values)
         {
@@ -264,6 +264,7 @@ public sealed class MascotApp : MonoBehaviour
     {
         var key = $"{b.Look.Id}.{what}";
         if (Faces.TryGetValue(key, out var face)) b.Look.SetExpression(face);
+        if (what == "dizzy") b.Droop(1.8f); // 내려놓으면 잠깐 축 처져 있다
         if (focus || !Lines.TryGetValue(key, out var lines)) return;
         var bub = bubbles[b.Look.Id];
         if (bub.streaming) return; // 서버 답을 말하는 중이면 끼어들지 않는다
@@ -355,6 +356,7 @@ public sealed class MascotApp : MonoBehaviour
     {
         if (textStyle == null) MakeStyles();
         if (!Ready || Desktop.FullscreenAppInFront) return;
+        var drawn = new List<Rect>(); // 둘이 가까이 있으면 말풍선이 겹친다 → 나중 것을 위로 올린다
         foreach (var (id, b) in bubbles)
         {
             if (string.IsNullOrEmpty(b.text) || Time.time > b.until) continue;
@@ -366,10 +368,25 @@ public sealed class MascotApp : MonoBehaviour
             var width = 270f;
             var height = textStyle.CalcHeight(content, width - 24) + 32;
             var rect = new Rect(Mathf.Clamp(p.x - width / 2, 4, Screen.width - width - 4), Mathf.Max(4, Screen.height - p.y - height - 4), width, height);
+            // 몸 그림(SD)의 얼굴은 하나뿐이라, 지금 표정은 말풍선 왼쪽의 얼굴 그림으로 보여 준다
+            var portrait = body.Look.Portrait;
+            var face = portrait != null ? 64f : 0f;
+            if (portrait != null)
+            {
+                height = Mathf.Max(height, face + 8);
+                rect = new Rect(Mathf.Clamp(p.x - (width + face) / 2, 4, Screen.width - width - face - 4), Mathf.Max(4, Screen.height - p.y - height - 4), width + face, height);
+            }
+            foreach (var other in drawn)
+                if (rect.Overlaps(other)) rect.y = other.y - rect.height - 6;
+            rect.y = Mathf.Max(4, rect.y);
+            drawn.Add(rect);
             GUI.DrawTexture(rect, bubbleTex);
+            if (portrait != null) // 상반신 그림에서 얼굴 부분만(위쪽 가운데)
+                GUI.DrawTextureWithTexCoords(new Rect(rect.x + 4, rect.y + 4, face, face), portrait, new Rect(0.22f, 0.42f, 0.56f, 0.56f));
+            var tx = rect.x + 12 + face;
             nameStyle.normal.textColor = id == "noi" ? new Color(1f, 0.55f, 0.75f) : new Color(0.45f, 0.85f, 1f);
-            GUI.Label(new Rect(rect.x + 12, rect.y + 6, width - 24, 18), id == "noi" ? "노이" : "시안", nameStyle);
-            GUI.Label(new Rect(rect.x + 12, rect.y + 24, width - 24, height - 28), content, textStyle);
+            GUI.Label(new Rect(tx, rect.y + 6, width - 24, 18), id == "noi" ? "노이" : "시안", nameStyle);
+            GUI.Label(new Rect(tx, rect.y + 24, width - 24, height - 28), content, textStyle);
         }
 
         if (pomodoroEnd > 0)

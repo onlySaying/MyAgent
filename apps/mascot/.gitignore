@@ -11,3 +11,4 @@
 # 빌드 때 assets/characters에서 복사해 넣는 그림(원본은 저장소 assets/characters)
 /Assets/StreamingAssets/characters/
 /Assets/StreamingAssets/characters.meta
+build.log

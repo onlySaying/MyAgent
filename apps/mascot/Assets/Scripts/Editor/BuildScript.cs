@@ -6,7 +6,7 @@ using UnityEngine;
 // 명령줄 빌드입니다. 에디터를 열지 않고:
 //   Unity.exe -batchmode -quit -projectPath apps/mascot -executeMethod BuildScript.Build -logFile build.log
 // 하는 일:
-//   1. 저장소 assets/characters의 표정 PNG를 StreamingAssets/characters로 복사(원본은 한 곳에만)
+//   1. 저장소 assets/characters의 표정 PNG와 body/ 동작 프레임을 StreamingAssets/characters로 복사(원본은 한 곳에만)
 //   2. 빈 장면 하나(코드가 다 만든다) 확인
 //   3. 투명 창에 필요한 Player 설정(DXGI flip model 끄기 등) 후 Windows 64비트로 빌드 → Build/NoiSian.exe
 public static class BuildScript
@@ -22,6 +22,18 @@ public static class BuildScript
         {
             File.Copy(f, Path.Combine(target, Path.GetFileName(f)), true);
             n++;
+        }
+        // SD 몸 동작 프레임(scripts/cut-sprites.py가 만든다)
+        var repoBody = Path.Combine(repoChars, "body");
+        if (Directory.Exists(repoBody))
+        {
+            var bodyTarget = Path.Combine(target, "body");
+            Directory.CreateDirectory(bodyTarget);
+            foreach (var f in Directory.GetFiles(repoBody, "*.png"))
+            {
+                File.Copy(f, Path.Combine(bodyTarget, Path.GetFileName(f)), true);
+                n++;
+            }
         }
         Debug.Log($"[Build] 그림 {n}장 복사: {repoChars} → {target}");
 
