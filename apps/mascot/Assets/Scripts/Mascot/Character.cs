@@ -4,7 +4,7 @@ using UnityEngine;
 
 // 캐릭터 한 명(노이 또는 시안)의 그림입니다. 그림은 실행할 때 StreamingAssets/characters에서 읽는다(바꿔도 다시 빌드할 필요 없음).
 //   - 몸: SD 전신 동작 프레임 body/{id}_{동작}_{r|l}.png (scripts/cut-sprites.py가 시트에서 자른다)
-//       서기·걷기 4장·앉기·창에 매달리기·버둥·들림(옷덜미 잡힘)·벽 붙기 2장·벽 오르기 2장. 오른쪽/왼쪽을 따로 그린 그림이라 뒤집지 않고 골라 쓴다
+//       서기·걷기 4장·앉기·창에 매달리기·버둥·들림(옷덜미 잡힘)·벽 붙기 2장·벽 오르기 2장·착지 2장. 오른쪽/왼쪽을 따로 그린 그림이라 뒤집지 않고 골라 쓴다
 //       (뒤집으면 머리핀·단추 위치가 반대로 간다)
 //   - 표정: 상반신 10장 {id}_{표정}.png. 몸 그림의 얼굴은 하나뿐이라, 표정은 말풍선 옆 얼굴 그림(Portrait)으로 보여 준다
 //   - 몸 프레임이 없으면 예전처럼 상반신 그림을 몸으로 쓴다
@@ -15,7 +15,7 @@ public sealed class Character : MonoBehaviour
     public static readonly string[] Expressions =
         { "neutral", "happy", "sulky", "surprised", "flustered", "worried", "shocked", "mischief", "proud", "sleepy" };
     static readonly string[] BodyFrames =
-        { "stand", "walk1", "walk2", "walk3", "walk4", "sit", "hang", "flail", "droop", "cling1", "cling2", "climb1", "climb2" };
+        { "stand", "walk1", "walk2", "walk3", "walk4", "sit", "hang", "flail", "droop", "cling1", "cling2", "climb1", "climb2", "land1", "land2" };
     // 동작 → (프레임들, 초당 프레임)
     static readonly Dictionary<string, (string[] frames, float fps)> Poses = new()
     {
@@ -28,7 +28,9 @@ public sealed class Character : MonoBehaviour
         ["lifted"] = (new[] { "droop" }, 0), // 옷덜미가 잡혀 들린 그림(파일 이름은 droop으로 잘랐다)
         ["cling"] = (new[] { "cling1", "cling2" }, 1.5f),
         ["climb"] = (new[] { "climb1", "climb2" }, 4),
+        ["land"] = (new[] { "land1", "land2" }, 6), // 한 번만 재생(마지막 장에서 멈춘다)
     };
+    static readonly HashSet<string> Once = new() { "land" };
     // 벽 프레임은 칸의 한쪽(벽)에 붙어 그려져 있다: 피벗에서 벽까지 약 145px(cut-sprites.py의 결과)
     const float WallOffsetPx = 145f;
 
@@ -140,7 +142,8 @@ public sealed class Character : MonoBehaviour
     {
         if (!HasBody) return;
         var (frames, fps) = Poses[Pose];
-        var i = fps <= 0 ? 0 : (int)((Time.time - poseStarted) * fps) % frames.Length;
+        var step = fps <= 0 ? 0 : (int)((Time.time - poseStarted) * fps);
+        var i = Once.Contains(Pose) ? Mathf.Min(step, frames.Length - 1) : step % frames.Length;
         front.sprite = body.TryGetValue($"{frames[i]}_{(facing < 0 ? "l" : "r")}", out var s) ? s : null;
     }
 
@@ -184,9 +187,9 @@ public sealed class Character : MonoBehaviour
         return tex.GetPixel((int)px, (int)py).a > 0.3f;
     }
 
-    // 그림 크기(월드). 몸 프레임 320×400px, 상반신 512px. 100px = 1유닛
+    // 그림 크기(월드). 몸 프레임 352×400px, 상반신 512px. 100px = 1유닛
     public float Height => (HasBody ? 4f : 5.12f) * baseScale.y;
-    public float Width => (HasBody ? 3.2f : 5.12f) * baseScale.x;
+    public float Width => (HasBody ? 3.52f : 5.12f) * baseScale.x;
     // 피벗(발)에서 벽 프레임의 벽까지 거리(월드). 상반신 모드에서는 몸 폭의 절반쯤
     // 매달렸을 때 발에서 손끝까지 높이(월드). 매달린 그림의 손이 그림 아래에서 약 355px
     public float HangReach => HasBody ? 3.55f * baseScale.y : Height * 0.9f;

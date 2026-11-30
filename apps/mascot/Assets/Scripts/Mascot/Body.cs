@@ -25,6 +25,7 @@ public sealed class Body : MonoBehaviour
     float nextDecision;
     int walkDir = 1;
     bool sitting;      // 가만히 있을 때 앉아 있는지
+    float landUntil;   // 착지 직후 웅크렸다 일어나는 동안
     float plopUntil;   // 세게 떨어졌거나 어지러울 때 잠깐 털썩 주저앉아 있다
     // 창 끝에 매달리기
     IntPtr hangOn;
@@ -91,6 +92,7 @@ public sealed class Body : MonoBehaviour
             case State.Teleport:
                 return Look.Pose;
             default:
+                if (Time.time < landUntil) return "land";
                 if (Time.time < plopUntil) return "sit";
                 return sitting || Look.Expression == "sleepy" ? "sit" : "stand";
         }
@@ -131,7 +133,8 @@ public sealed class Body : MonoBehaviour
         sitting = false;
         Now = State.Idle;
         nextDecision = Time.time + UnityEngine.Random.Range(1.5f, 4f);
-        if (impact > 12f) { plopUntil = Time.time + 1.6f; OnReaction?.Invoke("landed"); } // 세게 떨어졌다
+        if (impact > 3f) landUntil = Time.time + (impact > 12f ? 0.55f : 0.35f); // 웅크렸다 일어난다(세게 떨어질수록 오래)
+        if (impact > 12f) { plopUntil = Time.time + 2.2f; OnReaction?.Invoke("landed"); } // 세게 떨어졌다
     }
 
     void UpdateGrounded(float dt)
