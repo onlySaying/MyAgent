@@ -4,7 +4,7 @@ using UnityEngine;
 
 // 캐릭터 한 명(노이 또는 시안)의 그림입니다. 그림은 실행할 때 StreamingAssets/characters에서 읽는다(바꿔도 다시 빌드할 필요 없음).
 //   - 몸: SD 전신 동작 프레임 body/{id}_{동작}_{r|l}.png (scripts/cut-sprites.py가 시트에서 자른다)
-//       서기·걷기 4장·앉기·매달리기·버둥·축 처짐·벽 붙기 2장·벽 오르기 2장. 오른쪽/왼쪽을 따로 그린 그림이라 뒤집지 않고 골라 쓴다
+//       서기·걷기 4장·앉기·창에 매달리기·버둥·들림(옷덜미 잡힘)·벽 붙기 2장·벽 오르기 2장. 오른쪽/왼쪽을 따로 그린 그림이라 뒤집지 않고 골라 쓴다
 //       (뒤집으면 머리핀·단추 위치가 반대로 간다)
 //   - 표정: 상반신 10장 {id}_{표정}.png. 몸 그림의 얼굴은 하나뿐이라, 표정은 말풍선 옆 얼굴 그림(Portrait)으로 보여 준다
 //   - 몸 프레임이 없으면 예전처럼 상반신 그림을 몸으로 쓴다
@@ -23,9 +23,9 @@ public sealed class Character : MonoBehaviour
         ["walk"] = (new[] { "walk1", "walk2", "walk3", "walk4" }, 7),
         ["run"] = (new[] { "walk1", "walk2", "walk3", "walk4" }, 14),
         ["sit"] = (new[] { "sit" }, 0),
-        ["hang"] = (new[] { "hang" }, 0),
+        ["hang"] = (new[] { "hang" }, 0), // 두 손으로 창 끝에 매달린 그림
         ["flail"] = (new[] { "flail" }, 0),
-        ["droop"] = (new[] { "droop" }, 0),
+        ["lifted"] = (new[] { "droop" }, 0), // 옷덜미가 잡혀 들린 그림(파일 이름은 droop으로 잘랐다)
         ["cling"] = (new[] { "cling1", "cling2" }, 1.5f),
         ["climb"] = (new[] { "climb1", "climb2" }, 4),
     };
@@ -188,6 +188,8 @@ public sealed class Character : MonoBehaviour
     public float Height => (HasBody ? 4f : 5.12f) * baseScale.y;
     public float Width => (HasBody ? 3.2f : 5.12f) * baseScale.x;
     // 피벗(발)에서 벽 프레임의 벽까지 거리(월드). 상반신 모드에서는 몸 폭의 절반쯤
+    // 매달렸을 때 발에서 손끝까지 높이(월드). 매달린 그림의 손이 그림 아래에서 약 355px
+    public float HangReach => HasBody ? 3.55f * baseScale.y : Height * 0.9f;
     public float WallOffset => HasBody ? WallOffsetPx / 100f * baseScale.x : Width * 0.3f;
     // 말풍선을 띄울 머리 위 위치(월드)
     public Vector3 HeadTop => transform.position + new Vector3(0, Height * (Pose == "sit" ? 0.9f : 0.98f), 0);

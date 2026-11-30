@@ -264,7 +264,7 @@ public sealed class MascotApp : MonoBehaviour
     {
         var key = $"{b.Look.Id}.{what}";
         if (Faces.TryGetValue(key, out var face)) b.Look.SetExpression(face);
-        if (what == "dizzy") b.Droop(1.8f); // 내려놓으면 잠깐 축 처져 있다
+        if (what == "dizzy") b.Plop(1.8f); // 내려놓으면 잠깐 털썩 주저앉아 있다
         if (focus || !Lines.TryGetValue(key, out var lines)) return;
         var bub = bubbles[b.Look.Id];
         if (bub.streaming) return; // 서버 답을 말하는 중이면 끼어들지 않는다
