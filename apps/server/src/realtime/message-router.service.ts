@@ -45,6 +45,7 @@ import { DeviceAuth } from '../auth/device-auth.service.js';
 import { MemoryRepository } from '../memory/memory-repository.service.js';
 import QRCode from 'qrcode';
 import { AffinityService } from '../memory/affinity.service.js';
+import { MascotVoice } from '../decision/mascot-voice.service.js';
 
 const MODE_LABEL: Record<PermissionModeName, string> = { manual: '수동(매번 묻기)', acceptEdits: '편집 자동 허용', plan: '계획' };
 
@@ -74,6 +75,7 @@ export class MessageRouter {
     private readonly auth: DeviceAuth,
     private readonly repo: MemoryRepository,
     private readonly affinity: AffinityService,
+    private readonly voice: MascotVoice,
   ) {
     this.team.onUnexpectedExit((name, code) =>
       // Teammate가 보고 없이 죽으면 그 사실을 보고처럼 방에 넣는다. 시안이 계속 기다리지 않고 판단할 수 있게.
@@ -188,6 +190,12 @@ export class MessageRouter {
         // 마스코트에서 머리를 쓰다듬었다. 이 PC의 마스코트만(밖의 기기가 점수를 올리지 못하게)
         if (!client.local || typeof data.agentId !== 'string' || !this.agents.get(data.agentId)) return;
         this.affinity.pet(data.agentId);
+        return;
+
+      case MessageType.MascotReact:
+        // 마스코트에서 일이 생겼다 → 짧은 한마디를 만들어 그 마스코트에게만 돌려준다. 이 PC의 마스코트만(밖에서 Token을 쓰게 하지 않게)
+        if (!client.local || typeof data.agentId !== 'string') return;
+        this.voice.react((say) => client.send(MessageType.MascotSay, say), data.agentId, data.event);
         return;
 
       case MessageType.ChatCancel:

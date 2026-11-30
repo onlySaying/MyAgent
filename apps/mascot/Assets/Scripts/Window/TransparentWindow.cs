@@ -18,6 +18,7 @@ public static class TransparentWindow
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int x, y; }
 
     [DllImport("user32.dll")] static extern IntPtr GetActiveWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hWnd, int nIndex, uint dwNewLong);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref Margins m);
@@ -91,6 +92,15 @@ public static class TransparentWindow
         OriginX = x; OriginY = y; Width = w; Height = h;
         SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW);
         return true;
+    }
+
+    // 키보드 입력을 받으려고 이 창을 앞으로(말 걸기 입력창을 열 때). 평소에는 다른 창의 입력을 뺏지 않는다
+    public static void Focus()
+    {
+#if !UNITY_EDITOR && UNITY_STANDALONE_WIN
+        SetClickThrough(false);
+        SetForegroundWindow(hwnd);
+#endif
     }
 
     public static void SetClickThrough(bool through)

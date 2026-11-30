@@ -41,7 +41,7 @@ public sealed class Body : MonoBehaviour
     // 순간이동
     float teleportUntil;
     Vector2 teleportTo;
-    public event Action<string> OnReaction; // "dizzy", "pet", "thrown", "landed"
+    public event Action<string> OnReaction; // "dizzy", "thrown", "landed", "climb", "hang", "teleport"
 
     public static Body Create(string id, Vector2 at, float scale, int order)
     {
@@ -215,7 +215,7 @@ public sealed class Body : MonoBehaviour
         sitting = false;
         if (Quiet) { Now = State.Idle; sitting = UnityEngine.Random.value < 0.6f; return; } // 집중 모드: 대개 앉아서 기다린다
         var r = UnityEngine.Random.value;
-        if (Look.Id == "noi" && r < 0.12f) { TeleportTo(RandomSpot()); return; } // 노이: 가끔 순간이동
+        if (Look.Id == "noi" && r < 0.12f) { TeleportTo(RandomSpot()); OnReaction?.Invoke("teleport"); return; } // 노이: 가끔 순간이동
         if (r < 0.55f) { Now = State.Walk; walkDir = UnityEngine.Random.value < 0.5f ? -1 : 1; }
         else { Now = State.Idle; sitting = UnityEngine.Random.value < (Look.Id == "sian" ? 0.5f : 0.3f); } // 시안이 더 자주 앉는다
     }
@@ -227,6 +227,7 @@ public sealed class Body : MonoBehaviour
         var maxY = top - Look.Height - 0.2f;
         if (maxY < floorY + 1.5f) { walkDir = -walkDir; return; } // 오를 높이가 없다
         Now = State.Climb;
+        OnReaction?.Invoke("climb");
         wallSide = side;
         wallX = wall;
         wallTop = top;
@@ -264,6 +265,7 @@ public sealed class Body : MonoBehaviour
         hangUntil = Time.time + UnityEngine.Random.Range(2f, 5f);
         standingOn = IntPtr.Zero;
         Now = State.Hang;
+        OnReaction?.Invoke("hang");
         return true;
     }
 

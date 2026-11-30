@@ -72,6 +72,10 @@ export class AgentRunner implements OnApplicationBootstrap {
   private abort?: AbortController;
   private pending?: { data: PermissionRequestData; decide: (d: PermissionDecision) => void };
   private readonly room: RoomLine[] = [];
+  // 최근 방 대화 n줄("이름: 말"). 마스코트 대사(MascotVoice)가 분위기를 참고할 때 쓴다
+  recentLines(n: number): string[] {
+    return this.room.slice(-n).map((l) => `${l.speaker}: ${l.text.slice(0, 300)}`);
+  }
   private readonly converseListeners = new Set<(text: string) => void>();
   // 방에서 오간 말(글만). 감독이 차례를 정할 때와 에이전트에게 새 대화를 넘길 때 씁니다.
   // 답을 기다리는 Permission 질문입니다. 화면이 아니라 서버에 두므로 페이지를 새로 고쳐도 사라지지 않습니다.

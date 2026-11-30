@@ -82,6 +82,8 @@ export const MessageType = {
   // 마스코트 (Unity)
   MascotAlert: 'mascot.alert', //       S→C  { kind, title, at, when, minutes } 일정·할 일 알림. 마스코트가 뛰어다니며 알린다
   MascotPet: 'mascot.pet', //           C→S  { agentId } 마스코트에서 머리를 쓰다듬었다(호감도 +2)
+  MascotReact: 'mascot.react', //       C→S  { agentId, event } 마스코트에서 일이 생겼다(쓰다듬기·던지기·혼잣말 차례 등). 이 PC의 마스코트만
+  MascotSay: 'mascot.say', //           S→C  { event, lines: [{ agentId, text, expression }] } 그 일에 대한 짧은 말(Haiku가 만든다). 물어본 마스코트에게만
   MascotAffinity: 'mascot.affinity', // S→C  { agentId, level, points, leveledUp } 호감도가 바뀌었다
   ChatExpression: 'chat.expression', // S→C  { agentId, messageId, expression } 그 말을 할 때의 표정. 마스코트가 붙어 있을 때만 판정한다
 
@@ -187,6 +189,11 @@ export const EXPRESSIONS = ['neutral', 'happy', 'sulky', 'surprised', 'flustered
 export type Expression = (typeof EXPRESSIONS)[number];
 export interface ChatExpressionData extends AgentRef { messageId: string; expression: Expression }
 export interface MascotAlertData { kind: 'event' | 'task'; title: string; at: string; when: 'soon' | 'now'; minutes: number }
+export const MASCOT_EVENTS = ['pet', 'grab', 'dizzy', 'thrown', 'landed', 'climb', 'hang', 'teleport', 'idle', 'greet'] as const;
+export type MascotEvent = (typeof MASCOT_EVENTS)[number];
+export interface MascotReactData extends AgentRef { event: MascotEvent }
+export interface MascotSayLine extends AgentRef { text: string; expression: Expression }
+export interface MascotSayData { event: MascotEvent; lines: MascotSayLine[] }
 export interface MascotAffinityData extends AgentRef { level: number; points: number; leveledUp: boolean }
 
 // ── 밖에서 접속하는 기기 (실시간 동기화 C단계) ──
@@ -358,7 +365,7 @@ export interface ChatUsageData extends UsageLine, AgentRef {
 }
 
 export interface HelperUsageData extends UsageLine {
-  purpose: 'director' | 'risk' | 'expression'; // 무엇에 쓴 호출인지 (대화방 차례 감독, 위험도 판정)
+  purpose: 'director' | 'risk' | 'expression' | 'mascot'; // 무엇에 쓴 호출인지 (대화방 차례 감독, 위험도 판정, 표정, 마스코트 대사)
 }
 
 export interface ChatSystemData { id: string; level: SystemLevel; text: string }

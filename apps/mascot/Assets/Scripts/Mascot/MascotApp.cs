@@ -28,6 +28,7 @@ public sealed class MascotApp : MonoBehaviour
     float lastClickAt = -10f;
     Vector2 lastCursor;
     float petMeter, petCooldown;
+    float grabbedAt;
     // 메뉴
     bool menuOpen;
     Rect menuRect;
@@ -38,7 +39,7 @@ public sealed class MascotApp : MonoBehaviour
     bool pomodoroWork;
     const float WorkMin = 25f, BreakMin = 5f;
 
-    GUIStyle textStyle, nameStyle, hintStyle, menuStyle;
+    GUIStyle textStyle, nameStyle, hintStyle, menuStyle, inputStyle;
     Texture2D bubbleTex, menuTex;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -82,6 +83,10 @@ public sealed class MascotApp : MonoBehaviour
             var body = b;
             body.OnReaction += r => React(body, r);
         }
+        LoadLines();
+        nextIdle = Time.time + UnityEngine.Random.Range(90f, 180f);
+        yield return new WaitForSeconds(2.5f); // 내려앉은 뒤 인사(서버 연결도 이때쯤 끝난다)
+        React(bodies["noi"], "greet");
     }
 
     System.Collections.IEnumerator Relocate()
@@ -159,6 +164,7 @@ public sealed class MascotApp : MonoBehaviour
                 }
                 break;
             case "mascot.alert": Alert(d); break;
+            case "mascot.say": OnSay(d); break;
             case "mascot.affinity":
                 if ((bool?)d?["leveledUp"] == true && bodies.TryGetValue((string)d["agentId"] ?? "", out var lv))
                 {
@@ -184,10 +190,11 @@ public sealed class MascotApp : MonoBehaviour
         Desktop.Refresh(TransparentWindow.Hwnd);
         var hide = Desktop.FullscreenAppInFront; // 게임·영상·화면 공유 중이면 숨는다
         foreach (var b in bodies.Values) { b.Look.SetSuppressed(hide); b.Quiet = focus; }
-        if (hide) { TransparentWindow.SetClickThrough(true); menuOpen = false; wasLeft = wasRight = false; return; }
+        if (hide) { TransparentWindow.SetClickThrough(true); menuOpen = false; if (chatOpen) CloseChat(); wasLeft = wasRight = false; return; }
         HandleMouse();
         Pomodoro();
         IdleExpressions();
+        Chatter();
     }
 
     void HandleMouse()
@@ -198,23 +205,31 @@ public sealed class MascotApp : MonoBehaviour
         Body over = null;
         foreach (var b in bodies.Values) if (b.HitTest(cursor)) over = b;
         var overMenu = menuOpen && menuRect.Contains(guiPos);
-        TransparentWindow.SetClickThrough(over == null && dragging == null && !overMenu); // 캐릭터·메뉴 밖은 뒤 창으로
+        var overChat = chatOpen && chatRect.Contains(guiPos);
+        TransparentWindow.SetClickThrough(over == null && dragging == null && !overMenu && !overChat); // 캐릭터·메뉴·입력창 밖은 뒤 창으로
 
         var left = TransparentWindow.LeftDown();
         var right = TransparentWindow.RightDown();
 
         if (menuOpen && left && !wasLeft && !overMenu) menuOpen = false; // 메뉴 밖을 누르면 닫는다
+        if (chatOpen && left && !wasLeft && !overChat && over == null) CloseChat(); // 입력창 밖을 누르면 닫는다
 
-        if (left && !wasLeft && over != null && !overMenu)
+        if (left && !wasLeft && over != null && !overMenu && !overChat)
         {
-            if (over == lastClicked && Time.time - lastClickAt < 0.35f) Application.OpenURL(config.web); // 더블클릭: 웹 채팅
+            if (over == lastClicked && Time.time - lastClickAt < 0.35f) OpenChat(over); // 더블클릭: 말 걸기
             lastClicked = over;
             lastClickAt = Time.time;
             dragging = over;
             over.BeginDrag(cursor);
             over.Look.SetExpression("surprised");
+            grabbedAt = Time.time; // 잠깐 누르고 있으면 "들렸다"고 말한다(그냥 클릭·더블클릭엔 말 안 함)
         }
-        if (dragging != null && left) dragging.DragTo(cursor, Time.deltaTime);
+        if (dragging != null && left)
+        {
+            dragging.DragTo(cursor, Time.deltaTime);
+            if (grabbedAt > 0 && Time.time - grabbedAt > 0.6f) { grabbedAt = 0; React(dragging, "grab"); }
+        }
+        if (!left) grabbedAt = 0;
         if (dragging != null && !left) { dragging.EndDrag(); dragging = null; }
 
         if (right && !wasRight && over != null)
@@ -243,17 +258,50 @@ public sealed class MascotApp : MonoBehaviour
 
     // ── 반응(서버를 거치지 않는 짧은 말) ──
 
-    static readonly Dictionary<string, string[]> Lines = new()
+    // 대사: 서버(Haiku)가 그 순간에 맞게 만든다(mascot.react → mascot.say). 서버가 꺼져 있거나 답이 늦으면
+    // StreamingAssets/lines.json의 대사로 대신한다(같은 말이 연달아 나오지 않게)
+    readonly Dictionary<string, string[]> lines = new();
+    readonly List<string[]> duets = new();
+    readonly Dictionary<string, string> lastLine = new();
+    readonly Dictionary<string, (string what, float at)> waiting = new(); // 서버 답을 기다리는 중(캐릭터별)
+    readonly Dictionary<string, float> lastAsk = new();
+    readonly Queue<(string id, string text, string face, float at)> queued = new(); // 두 번째 줄(받아치기)은 조금 뒤에
+    const float AskTimeout = 4f; // 이 안에 서버 답이 없으면 대사 파일로(Haiku 답은 보통 1~2초, 길면 4초)
+    float nextIdle;
+
+    void LoadLines()
     {
-        ["noi.pet"] = new[] { "헤헤… 한 번 더요.", "어, 어? 갑자기 쓰다듬으면… 좋잖아요.", "머리 쓰다듬는 거, 기억 노트에 적어 둘 거예요." },
-        ["sian.pet"] = new[] { "…응.", "그만해. …아니, 조금만.", "노이한테도 해 줘." },
-        ["noi.dizzy"] = new[] { "으아아 그만그만! 픽셀 다 빠져요!", "세상이 빙글빙글… 주인님 미워요." },
-        ["sian.dizzy"] = new[] { "…내려 줘.", "흔들지 마. 파일 정리하다 말았어." },
-        ["noi.thrown"] = new[] { "꺄아아—!", "던지는 게 어딨어요!" },
-        ["sian.thrown"] = new[] { "……", "주인님." },
-        ["noi.landed"] = new[] { "아야… 착지 10점 만점에 3점.", "괜찮아요! 아마도요." },
-        ["sian.landed"] = new[] { "괜찮아.", "…착지는 했어." },
-    };
+        var path = Path.Combine(Application.streamingAssetsPath, "lines.json");
+        try
+        {
+            if (!File.Exists(path)) return;
+            var j = JObject.Parse(File.ReadAllText(path));
+            foreach (var p in j)
+            {
+                if (p.Key == "duet" && p.Value is JArray ds) { foreach (var d in ds) duets.Add(d.ToObject<string[]>()); continue; }
+                if (p.Value is JArray arr) lines[p.Key] = arr.ToObject<string[]>();
+            }
+        }
+        catch (Exception e) { Debug.LogWarning($"[Mascot] lines.json을 못 읽음: {e.Message}"); }
+    }
+
+    string Pick(string key)
+    {
+        if (!lines.TryGetValue(key, out var pool) || pool.Length == 0) return null;
+        lastLine.TryGetValue(key, out var prev);
+        string line;
+        var tries = 0;
+        do line = pool[UnityEngine.Random.Range(0, pool.Length)]; while (line == prev && pool.Length > 1 && ++tries < 8);
+        lastLine[key] = line;
+        return line;
+    }
+
+    static string TimeKey()
+    {
+        var h = DateTime.Now.Hour;
+        return h >= 5 && h < 11 ? "morning" : h < 17 ? "afternoon" : h < 22 ? "evening" : "night";
+    }
+
     static readonly Dictionary<string, string> Faces = new()
     {
         ["noi.pet"] = "flustered", ["sian.pet"] = "proud", ["noi.dizzy"] = "shocked", ["sian.dizzy"] = "sulky",
@@ -262,14 +310,85 @@ public sealed class MascotApp : MonoBehaviour
 
     void React(Body b, string what)
     {
-        var key = $"{b.Look.Id}.{what}";
+        var id = b.Look.Id;
+        var key = $"{id}.{what}";
         if (Faces.TryGetValue(key, out var face)) b.Look.SetExpression(face);
         if (what == "dizzy") b.Plop(1.8f); // 내려놓으면 잠깐 털썩 주저앉아 있다
-        if (focus || !Lines.TryGetValue(key, out var lines)) return;
-        var bub = bubbles[b.Look.Id];
-        if (bub.streaming) return; // 서버 답을 말하는 중이면 끼어들지 않는다
-        bub.text = lines[UnityEngine.Random.Range(0, lines.Length)];
-        bub.until = Time.time + 2.8f;
+        if (focus || bubbles[id].streaming) return; // 집중 모드거나 서버 답을 말하는 중이면 끼어들지 않는다
+        // 서버에 물어본다. 방금 물어봤으면(던지기 → 착지처럼 연달아) 기다리지 않고 바로 대사 파일로
+        if (client != null && client.Connected && Time.time - lastAsk.GetValueOrDefault(id, -10f) > 3f)
+        {
+            lastAsk[id] = Time.time;
+            waiting[id] = (what, Time.time);
+            client.Post("mascot.react", new JObject { ["agentId"] = id, ["event"] = what });
+            return;
+        }
+        Fallback(id, what);
+    }
+
+    // 서버 답이 없을 때: 대사 파일에서
+    void Fallback(string id, string what)
+    {
+        if (what == "idle" && duets.Count > 0 && UnityEngine.Random.value < 0.3f)
+        {
+            var d = duets[UnityEngine.Random.Range(0, duets.Count)];
+            Say("noi", d[0], 4f);
+            if (d.Length > 1) queued.Enqueue(("sian", d[1], null, Time.time + 1.8f));
+            return;
+        }
+        string line;
+        if (what == "greet") line = Pick($"{id}.{TimeKey()}") ?? Pick($"{id}.idle");                                       // 시간대 인사
+        else if (what == "idle") line = (UnityEngine.Random.value < 0.3f ? Pick($"{id}.{TimeKey()}") : null) ?? Pick($"{id}.idle"); // 가끔 시간대 말
+        else line = Pick($"{id}.{what}");
+        if (line != null) Say(id, line, Mathf.Clamp(2.5f + line.Length / 12f, 2.8f, 7f));
+    }
+
+    // 서버가 만든 한마디(mascot.say). 두 번째 줄이 있으면 조금 뒤에 자매가 받아친다
+    void OnSay(JObject d)
+    {
+        if (d?["lines"] is not JArray arr) return;
+        // 기다리다 지쳐 이미 대사 파일로 말했으면 늦게 온 답은 버린다(두 번 말하지 않게)
+        var asker = (string)arr.First?["agentId"];
+        var evt = (string)d["event"];
+        if (asker == null || !waiting.TryGetValue(asker, out var w) || w.what != evt)
+        {
+            // 받아치기(두 번째 줄)는 자매가 먼저 나올 수도 있다. 물어본 캐릭터 기준으로 다시 찾는다
+            asker = null;
+            foreach (var kv in waiting) if (kv.Value.what == evt) asker = kv.Key;
+            if (asker == null) return;
+        }
+        waiting.Remove(asker);
+        var first = true;
+        foreach (var l in arr)
+        {
+            var id = (string)l["agentId"];
+            if (id == null || !bubbles.ContainsKey(id)) continue;
+            var text = (string)l["text"] ?? "";
+            var face = (string)l["expression"];
+            if (first) { ShowLine(id, text, face); first = false; }
+            else queued.Enqueue((id, text, face, Time.time + Mathf.Clamp(1.2f + text.Length / 15f, 1.5f, 3.5f)));
+        }
+    }
+
+    void ShowLine(string id, string text, string face)
+    {
+        if (bubbles[id].streaming || focus) return;
+        if (face != null && bodies.TryGetValue(id, out var b)) b.Look.SetExpression(face);
+        Say(id, text, Mathf.Clamp(2.5f + text.Length / 12f, 2.8f, 7f));
+    }
+
+    // 매 프레임: 늦은 답은 대사 파일로, 줄 서 있는 두 번째 줄, 가끔 혼잣말
+    void Chatter()
+    {
+        foreach (var id in new List<string>(waiting.Keys))
+            if (Time.time - waiting[id].at > AskTimeout) { var w = waiting[id]; waiting.Remove(id); Fallback(id, w.what); }
+        while (queued.Count > 0 && Time.time >= queued.Peek().at) { var q = queued.Dequeue(); ShowLine(q.id, q.text, q.face); }
+        if (Time.time < nextIdle) return;
+        nextIdle = Time.time + UnityEngine.Random.Range(150f, 360f); // 2.5~6분에 한 번
+        if (focus || chatOpen) return;
+        foreach (var bub in bubbles.Values) if (bub.streaming || Time.time < bub.until) return; // 누가 말하는 중이면 다음에
+        var who = UnityEngine.Random.value < 0.6f ? bodies["noi"] : bodies["sian"]; // 노이가 더 수다스럽다
+        React(who, "idle");
     }
 
     void Alert(JObject d)
@@ -363,9 +482,9 @@ public sealed class MascotApp : MonoBehaviour
             var body = bodies[id];
             if (body.Now == Body.State.Teleport) continue;
             var p = cam.WorldToScreenPoint(body.Look.HeadTop);
-            var shown = b.text.Length > 160 ? "…" + b.text.Substring(b.text.Length - 160) : b.text;
+            var shown = b.text.Length > 320 ? "…" + b.text.Substring(b.text.Length - 320) : b.text; // 긴 답은 끝부분(지금 말하는 곳)
             var content = new GUIContent(shown);
-            var width = 270f;
+            var width = Mathf.Clamp(textStyle.CalcSize(content).x + 28, 160f, 380f); // 짧은 말은 좁게, 긴 말은 넓게
             var height = textStyle.CalcHeight(content, width - 24) + 32;
             var rect = new Rect(Mathf.Clamp(p.x - width / 2, 4, Screen.width - width - 4), Mathf.Max(4, Screen.height - p.y - height - 4), width, height);
             // 몸 그림(SD)의 얼굴은 하나뿐이라, 지금 표정은 말풍선 왼쪽의 얼굴 그림으로 보여 준다
@@ -401,13 +520,76 @@ public sealed class MascotApp : MonoBehaviour
             GUI.Label(new Rect(anchor.x - 160, Screen.height - anchor.y + 2, 320, 20), "노이·시안 서버에 연결하는 중…", hintStyle);
         }
         if (menuOpen) DrawMenu();
+        if (chatOpen) DrawChat();
+    }
+
+    // ── 말 걸기(마스코트에서 바로 입력) ──
+    // 웹 화면을 열지 않고 캐릭터 옆 입력창에 써서 보낸다. 웹 채팅과 같은 대화방(chat.send)으로 들어가고, 답은 말풍선으로 나온다.
+    // 연 캐릭터에게 말하는 것으로 보낸다(@이름). 직접 @를 쓰면 그대로
+    bool chatOpen;
+    Rect chatRect;
+    string chatText = "";
+    Body chatTarget;
+    bool chatFocusPending;
+
+    void OpenChat(Body target)
+    {
+        chatOpen = true;
+        chatTarget = target;
+        chatText = "";
+        chatFocusPending = true;
+        menuOpen = false;
+        Input.imeCompositionMode = IMECompositionMode.On; // 한글 입력
+        TransparentWindow.Focus(); // 키보드 입력을 받으려면 이 창이 앞에 있어야 한다
+    }
+
+    void CloseChat()
+    {
+        chatOpen = false;
+        Input.imeCompositionMode = IMECompositionMode.Auto;
+    }
+
+    void SendChat()
+    {
+        var text = chatText.Trim();
+        CloseChat();
+        if (text.Length == 0 || client == null) return;
+        if (!text.Contains("@")) text = $"@{(chatTarget.Look.Id == "noi" ? "노이" : "시안")} {text}";
+        client.Post("chat.send", new JObject { ["text"] = text });
+        chatTarget.Look.SetExpression("surprised");
+    }
+
+    void DrawChat()
+    {
+        const float w = 340f, h = 64f;
+        var p = cam.WorldToScreenPoint(chatTarget.Feet);
+        var x = Mathf.Clamp(p.x - w / 2, 4, Screen.width - w - 4);
+        var y = Mathf.Clamp(Screen.height - p.y + 6, 4, Screen.height - h - 4); // 발 바로 아래(작업 표시줄 위에 겹쳐도 된다. 화면 밖이면 위로)
+        chatRect = new Rect(x, y, w, h);
+        GUI.DrawTexture(chatRect, menuTex);
+        nameStyle.normal.textColor = chatTarget.Look.Id == "noi" ? new Color(1f, 0.55f, 0.75f) : new Color(0.45f, 0.85f, 1f);
+        GUI.Label(new Rect(x + 10, y + 4, w - 20, 18), $"{(chatTarget.Look.Id == "noi" ? "노이" : "시안")}에게 · Enter 보내기 · Esc 닫기", nameStyle);
+
+        var e = Event.current;
+        if (e.type == EventType.KeyDown && GUI.GetNameOfFocusedControl() == "mascot-chat")
+        {
+            // 한글 조합 중의 Enter는 글자 확정이라 보내지 않는다
+            if ((e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) && string.IsNullOrEmpty(Input.compositionString)) { e.Use(); SendChat(); return; }
+            if (e.keyCode == KeyCode.Escape) { e.Use(); CloseChat(); return; }
+        }
+        GUI.SetNextControlName("mascot-chat");
+        var field = new Rect(x + 8, y + 26, w - 16, 30);
+        chatText = GUI.TextField(field, chatText, 500, inputStyle);
+        Input.compositionCursorPos = new Vector2(field.x + 8, field.yMax);
+        if (chatFocusPending) { GUI.FocusControl("mascot-chat"); chatFocusPending = false; }
     }
 
     void DrawMenu()
     {
         var items = new List<(string, Action)>
         {
-            ("채팅 열기", () => Application.OpenURL(config.web)),
+            ("말 걸기", () => OpenChat(menuTarget)),
+            ("웹 채팅 열기", () => Application.OpenURL(config.web)),
             ("여기로 와", () => { var at = menuRect.position; foreach (var b in bodies.Values) b.TeleportTo(SpotNear(at, b == bodies["sian"] ? 1.6f : -1.2f)); }),
             (menuTarget.Look.Id == "noi" ? "노이 순간이동" : "시안 순간이동", () => menuTarget.TeleportTo(menuTarget.RandomSpot())),
             (focus && pomodoroEnd < 0 ? "집중 모드 끄기" : "집중 모드 켜기", () => { focus = !(focus && pomodoroEnd < 0); pomodoroEnd = -1; Say(focus ? "sian" : "noi", focus ? "조용히 있을게." : "이제 떠들어도 되죠?"); }),
@@ -450,6 +632,9 @@ public sealed class MascotApp : MonoBehaviour
         menuStyle.hover.background = Solid(new Color(1, 1, 1, 0.12f));
         menuStyle.active.background = Solid(new Color(1, 1, 1, 0.2f));
         menuStyle.normal.textColor = menuStyle.hover.textColor = menuStyle.active.textColor = Color.white;
+        inputStyle = new GUIStyle(GUI.skin.textField) { font = font, fontSize = 15, padding = new RectOffset(8, 8, 5, 5) };
+        inputStyle.normal.background = inputStyle.focused.background = inputStyle.hover.background = Solid(new Color(1, 1, 1, 0.1f));
+        inputStyle.normal.textColor = inputStyle.focused.textColor = inputStyle.hover.textColor = Color.white;
     }
 
     static Texture2D Solid(Color c)
