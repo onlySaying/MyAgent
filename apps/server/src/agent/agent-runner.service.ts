@@ -40,6 +40,7 @@ import { RiskAssessor } from '../decision/risk-assessor.service.js';
 import { MemoryRepository } from '../memory/memory-repository.service.js';
 import { fromStored } from '../conversation/conversation.js';
 import { Compactor } from './compactor.service.js';
+import { CharacterNotes } from '../prompt/character-notes.service.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -91,6 +92,7 @@ export class AgentRunner implements OnApplicationBootstrap {
     private readonly risk: RiskAssessor,
     private readonly repo: MemoryRepository,
     private readonly compactor: Compactor,
+    private readonly notes: CharacterNotes,
   ) {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
@@ -358,7 +360,13 @@ export class AgentRunner implements OnApplicationBootstrap {
         await this.tracker.measure(agent, signal);
         // 고정 부분(System, 지침, Skill, Tool)의 Token을 잽니다. 지난번과 같으면 아무 요청도 보내지 않습니다(교재 16.1절).
 
-        const span = agent.beginSpan(this.digest(agent, attachment), this.tools.namesOfKind('edit'), images);
+        const heard = this.digest(agent, attachment);
+        const span = agent.beginSpan(heard, this.tools.namesOfKind('edit'), images);
+        const character = this.notes.notesFor(agent, heard, this.room.length);
+        if (character) span.systemNote = span.systemNote ? `${span.systemNote}
+
+${character}` : character;
+        // 로어북(키워드가 나왔을 때만 배경 설정)과 작가 노트(몇 차례마다 캐릭터 상기). Mode 안내와 같은 자리라 캐시는 그대로
         attachment = undefined;
         images = undefined;
         current = { agent, span, messageId: this.store.open(agent.id), ended: false };

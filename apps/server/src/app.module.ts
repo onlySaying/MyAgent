@@ -51,6 +51,7 @@ import { MemoryPresenceStore, PRESENCE_STORE, RedisPresenceStore } from './prese
 import { PresenceService } from './presence/presence.service.js';
 import { DeviceAuth } from './auth/device-auth.service.js';
 import { PairController } from './auth/pair.controller.js';
+import { CharacterNotes } from './prompt/character-notes.service.js';
 import { Runtime } from './core/runtime.js';
 
 @Controller()
@@ -78,6 +79,7 @@ class HealthController {
     // 노이·시안처럼 에이전트마다 따로 가지는 상태(AgentSession, ModelSettings)는
     // DI에 등록하지 않고 AgentHub가 settings.json의 agents 수만큼 만든다(교재 12장 확장).
     AgenticLoop,
+    CharacterNotes, // 로어북 + 작가 노트(캐릭터 챗 기법)
     Compactor, //    대화 요약: 수동 /compact와 자동 요약이 같이 쓴다
     TurnDirector, // 대화방의 다음 화자를 정한다(보조 Model)
 
