@@ -63,8 +63,6 @@ public sealed class Body : MonoBehaviour
             case State.Drag: break; // MascotApp이 위치를 정한다
             case State.Teleport: UpdateTeleport(); break;
             case State.Fall: UpdateFall(dt); break;
-            case State.Hang:
-                return "hang";
             case State.Climb: UpdateClimb(dt); break;
             case State.Hang: UpdateHang(); break;
             default: UpdateGrounded(dt); break;
