@@ -6,6 +6,7 @@ import { AgentPaths } from '../core/agent-paths.js';
 import { AgentSettings, type McpServerSettings } from '../core/agent-settings.js';
 import { ToolRegistry } from '../tool/tool-registry.service.js';
 import { McpProxyTool, mcpToolName } from './mcp-proxy.tool.js';
+import { GoogleOAuth } from '../auth/google-oauth.service.js';
 
 @Injectable()
 export class McpConnector implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -24,6 +25,7 @@ export class McpConnector implements OnApplicationBootstrap, OnApplicationShutdo
   constructor(
     private readonly settings: AgentSettings,
     private readonly registry: ToolRegistry,
+    private readonly google: GoogleOAuth,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -51,6 +53,23 @@ export class McpConnector implements OnApplicationBootstrap, OnApplicationShutdo
     let loggedWaiting = false;
 
     while (!this.stopped) {
+      if (server.oauth === 'google' && !this.google.loggedIn) {
+        // 로그인 전에는 붙어 봐야 거절당한다. 설정 화면에 로그인 버튼을 띄우고, 로그인이 끝날 때까지 기다린다(3초마다 두드리지 않는다)
+        this.setStatus(name, {
+          name, state: 'connecting', tools: 0, transport: 'http',
+          detail: this.google.configured ? 'Google 로그인이 필요합니다' : '~/.myagent/google-oauth.json이 없습니다',
+          loginUrl: this.google.configured ? this.google.loginUrl : undefined,
+        });
+        if (!loggedWaiting) this.log.log(`[MCP] ${name}: Google 로그인을 기다립니다 (${this.google.loginUrl})`);
+        loggedWaiting = true;
+        await new Promise<void>((resolve) => {
+          const off = this.google.onLogin(() => {
+            off();
+            resolve();
+          });
+        });
+        continue;
+      }
       const client = new Client(
         { name: 'myagent', version: '0.1.0' },
         {
@@ -84,6 +103,11 @@ export class McpConnector implements OnApplicationBootstrap, OnApplicationShutdo
   }
 
   private transport(server: McpServerSettings): Transport {
+    if (server.url && server.oauth === 'google')
+      // 요청마다 토큰을 붙이고, 401이면 한 번 갱신해서 다시 보낸다(MCP SDK의 AuthProvider)
+      return new StreamableHTTPClientTransport(new URL(server.url), {
+        authProvider: { token: () => this.google.token(), onUnauthorized: async () => void (await this.google.refresh()) },
+      });
     if (server.url) return new StreamableHTTPClientTransport(new URL(server.url));
     return new StdioClientTransport({
       command: server.command!,

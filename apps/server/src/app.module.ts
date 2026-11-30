@@ -51,6 +51,8 @@ import { MemoryPresenceStore, PRESENCE_STORE, RedisPresenceStore } from './prese
 import { PresenceService } from './presence/presence.service.js';
 import { DeviceAuth } from './auth/device-auth.service.js';
 import { PairController } from './auth/pair.controller.js';
+import { GoogleOAuth } from './auth/google-oauth.service.js';
+import { GoogleOAuthController } from './auth/google-oauth.controller.js';
 import { CharacterNotes } from './prompt/character-notes.service.js';
 import { CommandConsumer } from './realtime/command-consumer.service.js';
 import { Runtime } from './core/runtime.js';
@@ -67,7 +69,7 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, ImageController, AgentMcpController, PairController],
+  controllers: [HealthController, ImageController, AgentMcpController, PairController, GoogleOAuthController],
   providers: [
     // 서비스 등록입니다. 교재 Program.cs의 Builder.Services.AddSingleton<...>()에 해당합니다.
     // Nest는 @Injectable() 클래스를 기본으로 하나만 만들어 함께 씁니다(Singleton).
@@ -161,6 +163,7 @@ class HealthController {
     },
     PresenceService,
     CommandConsumer, // 게이트웨이가 넘긴 요청 처리(실시간 동기화 D단계, Redis가 있을 때만)
+    GoogleOAuth, //  Google 로그인(캘린더·Tasks MCP)
     DeviceAuth, //   밖에서 접속하는 기기의 인증(실시간 동기화 C단계)
     ConnectionHub, //                                      ── Realtime Module (교재의 Blazor 대신) ──
     ChatStore, //    대화방은 하나 (노이와 시안의 말풍선이 함께 쌓인다)

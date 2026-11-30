@@ -58,7 +58,22 @@ export class CharacterNotes {
     const note = this.authorNote(agent);
     if (note) parts.push(`## Author's note (stay in character)\n\n${note}`);
 
+    const clock = this.clock(agent);
+    if (clock) parts.push(clock);
+
     return parts.length > 0 ? parts.join('\n\n') : undefined;
+  }
+
+  private readonly lastClock = new Map<string, number>();
+
+  private clock(agent: Agent): string | undefined {
+    // 지금 시각. 캘린더·할 일(Google MCP)에 "내일 3시"를 넣으려면 오늘이 며칠인지 알아야 한다.
+    // 10분 넘게 지났을 때만 다시 알려 준다(대화 기록에 덧붙는 글이라 앞부분 캐시는 그대로)
+    const now = Date.now();
+    if (now - (this.lastClock.get(agent.id) ?? 0) < 10 * 60_000) return undefined;
+    this.lastClock.set(agent.id, now);
+    const fmt = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Seoul' }).format(now);
+    return `## Current time\n\n${fmt} (Asia/Seoul). Use this for dates like "내일", "다음 주".`;
   }
 
   private matchLore(agentId: string, heard: string, roomLength: number): LoreEntry[] {

@@ -15,6 +15,7 @@ const McpServerSchema = z
     command: z.string().optional(), //                   stdio: "npx"
     args: z.array(z.string()).optional(), //             stdio: ["-y", "@modelcontextprotocol/server-filesystem", "C:/Notes"]
     env: z.record(z.string(), z.string()).optional(), // stdio: 환경 변수
+    oauth: z.enum(['google']).optional(), //               HTTP: 로그인이 필요한 서버. "google"이면 ~/.myagent/google-oauth.json으로 Google 로그인(캘린더·Tasks)
     toolKinds: z.record(z.string(), z.enum(['read', 'edit', 'other'])).default({}),
     // Tool 분류(Tool 이름 → read, edit, other). 적지 않은 Tool은 other(늘 묻는다).
     // MCP Server가 스스로 밝히는 정보는 믿을 수 없으므로, Permission 판정에는 사용자가 여기 적은 분류만 씁니다.

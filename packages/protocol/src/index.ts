@@ -233,6 +233,7 @@ export interface McpServerStatus {
   tools: number;
   transport: 'http' | 'stdio';
   detail?: string; // 연결 대기 중일 때의 마지막 오류
+  loginUrl?: string; // 로그인이 필요하면 그 주소(Google 등). 설정 화면이 "로그인" 버튼으로 보여 준다(이 PC에서만 열린다)
 }
 
 export interface SelectModelData extends AgentRef { modelId: string }

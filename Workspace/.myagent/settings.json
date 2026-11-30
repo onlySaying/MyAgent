@@ -27,6 +27,25 @@
     "agent": 55558
   },
   "mcpServers": {
+    // Google 캘린더·Tasks(공식 MCP Server). ~/.myagent/google-oauth.json 필요, 처음 한 번 설정 화면에서 Google 로그인
+    // 보기는 read(묻지 않음), 만들기·고치기·지우기는 other(항상 묻는다): 밖의 내 계정을 바꾸는 일은 허락 없이 하지 않는다
+    "gcal": {
+      "url": "https://calendarmcp.googleapis.com/mcp/v1",
+      "oauth": "google",
+      "toolKinds": {
+        "list_calendars": "read", "list_events": "read", "get_event": "read", "search_events": "read", "suggest_time": "read",
+        "create_event": "other", "update_event": "other", "delete_event": "other", "respond_to_event": "other"
+      }
+    },
+    "gtasks": {
+      "url": "https://tasksmcp.googleapis.com/mcp/v1",
+      "oauth": "google",
+      "toolKinds": {
+        "list_task_lists": "read", "list_tasks": "read", "get_task": "read",
+        "create_task": "other", "update_task": "other", "complete_task": "other", "uncomplete_task": "other",
+        "delete_task": "other", "undelete_task": "other"
+      }
+    },
     "notes": {
       "url": "http://localhost:55560/mcp",
       "toolKinds": { "note_list": "read", "note_add": "edit" }

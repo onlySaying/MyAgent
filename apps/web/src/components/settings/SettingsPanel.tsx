@@ -12,6 +12,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const settings = useApp((s) => s.settings)
   const protocol = useApp((s) => s.protocol)
   const connection = useApp((s) => s.connection)
+  const local = useApp((s) => s.local)
 
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/60" onClick={onClose}>
@@ -65,7 +66,14 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                 <span className="font-mono">{m.name}</span>
                 <span className="text-xs text-white/40">{m.transport}</span>
               </span>
-              <span className="text-xs text-white/50">{m.state === 'connected' ? `Tool ${m.tools}개` : '연결 대기 중'}</span>
+              {m.loginUrl && local ? (
+                // 로그인이 필요한 MCP Server(Google 캘린더 등). 이 PC에서만 열린다
+                <a className="rounded bg-sky-600/80 px-2 py-0.5 text-xs hover:bg-sky-600" href={m.loginUrl} target="_blank" rel="noreferrer">
+                  Google 로그인
+                </a>
+              ) : (
+                <span className="text-xs text-white/50">{m.state === 'connected' ? `Tool ${m.tools}개` : m.detail ?? '연결 대기 중'}</span>
+              )}
             </li>
           ))}
         </ul>
