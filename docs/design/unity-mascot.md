@@ -19,7 +19,8 @@ Unity 앱은 지금 서버에 붙는 **또 하나의 기기**다. 서버 프로�
 ## 1. 그림 (2D 스프라이트)
 
 - 캐릭터마다 **표정별 PNG 한 장**. 배경 투명, 같은 캔버스 크기(권장 1024×1536), 발 위치를 맞춰서
-- 파일 이름: `noi_neutral.png`, `noi_happy.png`, `noi_sulky.png`, `noi_surprised.png`, `noi_flustered.png`, `noi_worried.png` (시안도 `sian_…`)
+- 파일 이름: `noi_neutral.png`, `noi_happy.png`, `noi_sulky.png`, `noi_surprised.png`, `noi_flustered.png`, `noi_worried.png`, `noi_shocked.png` (시안도 `sian_…`). 표정 7개, 두 캐릭터가 같은 목록
+- 노이의 노이즈(글리치 픽셀)는 그림에 넣지 않고 Unity 파티클로 준다. 표정에 따라 세기를 바꾼다
 - 선택: `noi_neutral_blink.png`(눈 감음) → 깜빡임, `noi_neutral_talk.png`(입 벌림) → 말할 때 입
 - 오리지널 그림만(에네 원작 그림은 쓰지 않는다). 노이는 분홍, 시안은 하늘색
 - **그림이 오기 전에는 임시 그림**으로 만든다: 파이썬으로 색 원 + 눈·입 모양만 다른 PNG를 생성. 그림이 오면 파일만 바꿔 끼운다
