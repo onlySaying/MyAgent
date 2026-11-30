@@ -13,6 +13,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const protocol = useApp((s) => s.protocol)
   const connection = useApp((s) => s.connection)
   const local = useApp((s) => s.local)
+  const devView = useApp((s) => s.devView)
+  const setDevView = useApp((s) => s.setDevView)
 
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/60" onClick={onClose}>
@@ -35,6 +37,14 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           <dt className="text-white/50">작업 폴더</dt>
           <dd className="break-all">{settings?.workspace}</dd>
         </dl>
+
+        <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2">
+          <input type="checkbox" className="mt-1" checked={devView} onChange={(e) => setDevView(e.target.checked)} />
+          <span className="text-sm">
+            개발자 보기
+            <span className="block text-xs text-white/45">대화 화면에 모델·Context, 생각, Tool 원래 이름, Token·비용을 보여 줍니다. 이 기기에만 적용돼요.</span>
+          </span>
+        </label>
 
         {settings?.agents.map((a) => (
           // 에이전트마다 Model·생각·Effort와 읽고 있는 Instruction File(교재 12장)

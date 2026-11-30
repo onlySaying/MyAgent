@@ -20,7 +20,7 @@ export function UserMessage({ text, images, caller, device }: { text: string; im
           ))}
         </div>
       )}
-      {text && <div className="whitespace-pre-wrap rounded-2xl rounded-br-sm bg-sky-700/40 px-4 py-2">{text}</div>}
+      {text && <div className="whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-sky-600/50 px-3.5 py-2 leading-relaxed">{text}</div>}
       {device && <span className="text-[10px] text-white/40">{device}에서 보냄</span>}
       {/* 실시간 동기화 B단계: PC가 아닌 기기에서 보냈으면 어디서 보냈는지 */}
     </div>

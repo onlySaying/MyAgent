@@ -1,9 +1,11 @@
 import type { HistoryBlock } from '@myagent/protocol'
 import type { ReactNode } from 'react'
+import { useApp } from '../../../store'
 import { DefaultToolView } from './DefaultToolView'
 import { EditFileView, ListFilesView, ReadFileView, WriteFileView } from './FileToolViews'
 import { WebFetchView } from './WebFetchView'
 import { WebSearchView } from './WebSearchView'
+import { toolLabel } from './tool-label'
 
 // 모든 Tool의 공통 껍데기입니다. (교재 7.9절 ToolBlock과 Tool 렌더러)
 // 제목 줄(이름, 상태)은 같고, 펼쳤을 때의 내용만 Tool마다 다른 렌더러가 그립니다.
@@ -26,22 +28,30 @@ const RENDERERS: Record<string, ToolView> = {
 }
 
 export function ToolBlock({ block }: { block: ToolBlockData }) {
+  // 평소에는 말풍선 아래 한 줄 칩("✓ 할 일 목록 확인"). 누르면 펼쳐서 입력·결과를 본다.
+  // 개발자 보기에서는 원래 Tool 이름과 전용 렌더러의 설명을 함께 보여 준다.
+  const devView = useApp((s) => s.devView)
   const view = RENDERERS[block.name] ?? DefaultToolView
-  const status =
-    block.approval === 'waiting' ? 'Approval 대기' : block.approval === 'denied' ? '거부됨'
-    : block.result === undefined ? '실행 중…' : block.isError ? '실패' : '완료'
-  const statusColor =
-    block.approval === 'waiting' ? 'text-amber-300' : block.approval === 'denied' ? 'text-red-300'
-    : block.result === undefined ? 'text-amber-300' : block.isError ? 'text-red-300' : 'text-white/40'
+  const waiting = block.approval === 'waiting'
+  const denied = block.approval === 'denied'
+  const running = !waiting && !denied && block.result === undefined
+  const icon = waiting ? '?' : denied ? '✕' : running ? '' : block.isError ? '!' : '✓'
+  const tone =
+    waiting ? 'border-amber-400/40 text-amber-200' : denied || block.isError ? 'border-red-400/40 text-red-200'
+    : running ? 'border-sky-400/40 text-sky-200' : 'border-white/10 text-white/55'
+  const suffix = waiting ? ' · 허락 기다리는 중' : denied ? ' · 거부됨' : running ? ' 중…' : block.isError ? ' · 실패' : ''
 
   return (
-    <details className="rounded-md border border-white/10 bg-white/5 px-3 py-1.5 text-sm">
-      <summary className="cursor-pointer select-none truncate">
-        <span className="font-mono text-sky-300">{block.name}</span>
-        <span className="text-white/60"> {view.title(block)}</span>
-        <span className={`ml-2 text-xs ${statusColor}`}>{status}</span>
+    <details className="group max-w-full self-start text-xs">
+      <summary className={`inline-flex max-w-full cursor-pointer select-none items-center gap-1.5 rounded-full border bg-white/[0.03] px-2.5 py-1 ${tone}`}>
+        {running ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" /> : <span>{icon}</span>}
+        <span className="truncate">
+          {devView ? <span className="font-mono">{block.name}</span> : toolLabel(block)}
+          {devView && <span className="text-white/50"> {view.title(block)}</span>}
+          {suffix}
+        </span>
       </summary>
-      <div className="mt-2">{view.body(block)}</div>
+      <div className="mt-1.5 rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm">{view.body(block)}</div>
     </details>
   )
 }

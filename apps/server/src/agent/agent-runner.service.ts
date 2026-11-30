@@ -393,8 +393,13 @@ ${character}` : character;
         this.agents.notifyContext(); // 이번 차례의 입력 합계로 미터를 고친다
         const said = spokenText(span);
         if (said) {
-          this.expressions.judge(agent.id, agent.profile.name, current.messageId, said, this.room.slice(-4).map((l) => `${l.speaker}: ${l.text}`));
-          // 마스코트 표정(기다리지 않음, 마스코트가 붙어 있을 때만)
+          const messageId = current.messageId;
+          this.expressions.judge(agent.id, agent.profile.name, messageId, said, this.room.slice(-4).map((l) => `${l.speaker}: ${l.text}`), (e) => {
+            this.store.setExpression(messageId, e);
+            const entry = this.store.entry(messageId);
+            if (entry) this.repo.saveRoomMessage(entry.message, entry.position);
+          });
+          // 표정(기다리지 않음). 마스코트 얼굴과 웹 말풍선 얼굴. 기록에도 남긴다
           this.room.push({ speaker: agent.id, text: said });
           spokenThisTime.push(said);
           this.lastSpoken.push(`${agent.profile.name}: ${said}`);

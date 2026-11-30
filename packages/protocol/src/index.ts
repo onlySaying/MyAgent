@@ -85,7 +85,7 @@ export const MessageType = {
   MascotReact: 'mascot.react', //       C→S  { agentId, event } 마스코트에서 일이 생겼다(쓰다듬기·던지기·혼잣말 차례 등). 이 PC의 마스코트만
   MascotSay: 'mascot.say', //           S→C  { event, lines: [{ agentId, text, expression }] } 그 일에 대한 짧은 말(Haiku가 만든다). 물어본 마스코트에게만
   MascotAffinity: 'mascot.affinity', // S→C  { agentId, level, points, leveledUp } 호감도가 바뀌었다
-  ChatExpression: 'chat.expression', // S→C  { agentId, messageId, expression } 그 말을 할 때의 표정. 마스코트가 붙어 있을 때만 판정한다
+  ChatExpression: 'chat.expression', // S→C  { agentId, messageId, expression } 그 말을 할 때의 표정. 화면(웹·마스코트)이 붙어 있을 때 판정하고 기록(expression)에도 남긴다
 
   // 측정
   UsageHelper: 'usage.helper', //    S→C  보조 Model 호출(감독 등)의 Token 사용량. 화면 말풍선에는 안 붙는다. 측정 스크립트가 모은다
@@ -303,7 +303,7 @@ export type SystemLevel = 'info' | 'error';
 
 export type HistoryMessage =
   | { role: 'user'; id: string; text: string; images?: ImageRef[]; caller?: string; device?: string } // device: PC가 아닌 기기에서 보냈으면 그 이름. caller: 외부 에이전트가 맡긴 일이면 그 이름(교재 19.6절)
-  | { role: 'assistant'; id: string; agentId: string; blocks: HistoryBlock[]; usage: UsageLine[]; stopReason?: string } // agentId: 화자
+  | { role: 'assistant'; id: string; agentId: string; blocks: HistoryBlock[]; usage: UsageLine[]; stopReason?: string; expression?: Expression } // agentId: 화자. expression: 그 말을 할 때의 표정(웹 말풍선 얼굴·마스코트)
   | { role: 'system'; id: string; level: SystemLevel; text: string };
 
 export interface ChatHistoryData {

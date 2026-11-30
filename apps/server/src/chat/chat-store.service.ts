@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { HistoryBlock, HistoryMessage, ImageRef, SystemLevel, UsageLine } from '@myagent/protocol';
+import type { Expression, HistoryBlock, HistoryMessage, ImageRef, SystemLevel, UsageLine } from '@myagent/protocol';
 
 // 화면용 대화 기록입니다. (교재 7.2절 ChatStore)
 //
@@ -125,6 +125,11 @@ export class ChatStore {
     if (!a) return undefined;
     a.stopReason = stopReason;
     return a.agentId;
+  }
+
+  setExpression(messageId: string, expression: Expression): void {
+    const a = this.messages.find((m): m is Assistant => m.role === 'assistant' && m.id === messageId);
+    if (a) a.expression = expression;
   }
 
   private assistant(id: string): Assistant {

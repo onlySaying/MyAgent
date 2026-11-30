@@ -2,6 +2,7 @@ import {
   MessageType,
   type AgentState,
   type ChatDeltaData,
+  type ChatExpressionData,
   type ChatHistoryData,
   type ChatStatusData,
   type ChatSystemData,
@@ -61,6 +62,8 @@ interface AppState {
   lastError?: string
   pendingPermission?: PermissionRequestData // 답을 기다리는 Permission 질문 (교재 10장). agentId가 묻는 에이전트
   mention?: MentionItemsData // @ 팝업 목록 (교재 15장). 이 기기만의 상태라 서버가 방송하지 않는다
+  devView: boolean // 개발자 보기: 모델·Context·Token·비용·생각을 보여 준다. 이 기기만의 설정(localStorage)
+  setDevView: (on: boolean) => void
   view: string // 'room'(대화방) 또는 보고 있는 Teammate 이름 (교재 18장 탭). 이 기기만의 상태
   setView: (view: string) => void
 
@@ -244,6 +247,13 @@ export const useApp = create<AppState>((set, get) => {
         break
       }
 
+      case MessageType.ChatExpression: {
+        // 그 말을 할 때의 표정 → 말풍선 얼굴. 서버가 기록에도 남겨서 다시 열어도 같은 얼굴이다
+        const d = msg.data as ChatExpressionData
+        updateAssistant(d.agentId, d.messageId, (a) => ({ ...a, expression: d.expression }), false)
+        break
+      }
+
       case MessageType.MentionItems:
         // 마지막으로 보낸 요청의 답만 받는다. 빨리 치면 옛 쿼리의 답이 늦게 올 수 있기 때문이다.
         if (msg.replyTo === mentionRequestId) set({ mention: msg.data as MentionItemsData })
@@ -261,6 +271,11 @@ export const useApp = create<AppState>((set, get) => {
   return {
     connection: 'connecting',
     view: 'room',
+    devView: localStorage.getItem('myagent.devView') === '1',
+    setDevView: (on) => {
+      localStorage.setItem('myagent.devView', on ? '1' : '0')
+      set({ devView: on })
+    },
     setView: (view) => set({ view }),
     messages: [],
     devices: [],

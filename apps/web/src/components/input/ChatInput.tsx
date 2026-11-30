@@ -8,11 +8,19 @@ import { MentionPopup, mentionQuery } from './MentionPopup'
 import { ModeSwitcher } from './ModeSwitcher'
 import { ModelSelector } from './ModelSelector'
 
-// 입력 영역입니다. Enter로 보내고 Shift+Enter로 줄을 바꿉니다. (교재 6.4·6.7~6.9절 ChatInput)
-// 아래 줄에 Permission Mode와 에이전트마다의 Model 선택기가 붙습니다. 생각·Effort는 설정 패널에 있습니다.
+// 입력 영역입니다. (교재 6.4·6.7~6.9절 ChatInput)
+// 메신저처럼 평소엔 한 줄: [+] [입력칸] [보내기/멈추기]. 위에 받는 사람 칩(둘 다 / 노이 / 시안).
+//   - 받는 사람: 고르면 보낼 때 앞에 "@노이 "를 붙인다(서버 MentionMiddleware가 그 에이전트를 먼저 말하게 한다). 직접 @를 쳐도 된다
+//   - [+]: 사진 첨부, Permission Mode, 에이전트마다의 Model·Context. 예전엔 늘 펼쳐져 있어 휴대폰 화면의 1/5을 차지했다
+//   - PC는 Enter로 보내고 Shift+Enter로 줄바꿈. 휴대폰(터치)은 Enter가 줄바꿈이고 보내기는 버튼
+//   - 글자 16px: iOS Safari는 16px보다 작은 입력칸을 누르면 화면을 확대한다
 
 export function ChatInput() {
   const [text, setText] = useState('')
+  const [target, setTarget] = useState(() => localStorage.getItem('myagent.target') ?? '') // '' = 둘 다(진행자가 정함)
+  const [more, setMore] = useState(false) // [+] 펼침
+  const touch = useRef(matchMedia('(pointer: coarse)').matches).current
+  const devView = useApp((s) => s.devView)
   const area = useRef<HTMLTextAreaElement>(null)
   const sendChat = useApp((s) => s.sendChat)
   const cancel = useApp((s) => s.cancel)
@@ -90,10 +98,14 @@ export function ChatInput() {
   const send = (override?: string) => {
     const value = (override ?? text).trim()
     if (!connected || (!value && images.length === 0)) return
-    sendChat(value, images.map(({ mediaType, data }) => ({ mediaType, data })))
+    const who = agents?.find((a) => a.id === target)
+    const addressed = who && !/(^|\s)@\S/.test(value) && !value.startsWith('/') ? `@${who.name} ${value}` : value // 직접 쓴 @·명령이 있으면 그대로
+    sendChat(addressed, images.map(({ mediaType, data }) => ({ mediaType, data })))
     setText('')
     setImages([])
-    area.current?.focus()
+    setMore(false)
+    if (touch) area.current?.blur() // 휴대폰은 보낸 뒤 키보드를 내려 답을 보게 한다
+    else area.current?.focus()
   }
 
   const cycleMode = useApp((s) => s.cycleMode)
@@ -203,14 +215,31 @@ export function ChatInput() {
     }
     // 한글 입력 중(조합 중)에 누른 Enter는 글자를 확정하는 Enter라서 보내면 안 된다.
     // 교재 6.4절이 JS Interop으로 풀던 문제를 여기서는 isComposing 한 줄로 막는다.
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !touch) {
       e.preventDefault()
       send()
     }
   }
 
+  // 입력칸 높이: 내용에 맞춰 5줄까지 늘고, 그 뒤로는 안에서 스크롤
+  useEffect(() => {
+    const el = area.current
+    if (!el) return
+    el.style.height = 'auto'
+    const max = 5 * 24 + 22
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`
+    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden' // 한 줄일 때 스크롤바 조각이 보이지 않게
+  }, [text])
+
+  const pickTarget = (id: string) => {
+    setTarget(id)
+    localStorage.setItem('myagent.target', id)
+  }
+  const targetName = agents?.find((a) => a.id === target)?.name
+  const showStop = busy && !canSend // 쓸 게 없으면 멈추기, 쓰고 있으면 보내기(대기열에 들어간다)
+
   return (
-    <div className="border-t border-white/10 px-4 py-3">
+    <div className="border-t border-white/10 px-3 pt-2" style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center border-4 border-dashed border-sky-400/70 bg-sky-500/10">
           <span className="rounded-xl bg-black/70 px-5 py-3 text-lg text-white">여기에 놓으면 이미지를 첨부해요</span>
@@ -219,11 +248,62 @@ export function ChatInput() {
       <div className="mx-auto w-full max-w-3xl">
         <CommandPopup items={matches} selected={Math.min(selected, matches.length - 1)} onPick={(c) => pick(c.name, true)} />
         {mentionOpen && mention && <MentionPopup data={mention} selected={mentionIndex} onPick={(i) => pickMention(i, true)} />}
-      </div>
-      <div className="mx-auto w-full max-w-3xl rounded-2xl border border-white/15 bg-white/5 p-2">
+
+        {/* 받는 사람 */}
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs">
+          {[{ id: '', name: '둘 다' }, ...(agents ?? [])].map((a) => {
+            const on = target === a.id
+            const color = a.id ? agentStyle(a.id).text : 'text-white'
+            return (
+              <button
+                key={a.id || 'both'}
+                className={`rounded-full border px-2.5 py-1 ${on ? `border-white/30 bg-white/10 ${color}` : 'border-white/10 text-white/45 hover:text-white/80'}`}
+                onClick={() => pickTarget(a.id)}
+                aria-pressed={on}
+              >
+                {a.name}
+              </button>
+            )
+          })}
+          {queued > 0 && <span className="ml-auto text-white/40">대기 {queued}개</span>}
+        </div>
+
+        {/* [+] 펼침: 사진, 모드, 모델 */}
+        {more && (
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-2 text-sm">
+            <button
+              className="rounded-md border border-white/15 px-2.5 py-1 text-xs text-white/80 hover:bg-white/10 disabled:opacity-30"
+              title={`PNG, JPEG, GIF, WebP · ${MAX_IMAGES}장까지 · 붙여넣기·끌어다 놓기도 됩니다`}
+              disabled={images.length >= MAX_IMAGES}
+              onClick={() => fileInput.current?.click()}
+            >
+              📎 사진
+            </button>
+            <ModeSwitcher />
+            {agents?.map((a) => (
+              <span key={a.id} className="flex items-center gap-1">
+                <span className={`text-xs ${agentStyle(a.id).text}`}>{a.name}</span>
+                <ModelSelector agentId={a.id} />
+                <ContextMeter agentId={a.id} />
+              </span>
+            ))}
+          </div>
+        )}
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          multiple
+          hidden
+          onChange={(e) => {
+            void addFiles([...(e.target.files ?? [])])
+            e.target.value = '' // 같은 파일을 다시 고를 수 있게
+          }}
+        />
+
         {images.length > 0 && (
           // 미리보기(교재 17.3절 ImagePreview). ✕로 뺀다
-          <div className="flex flex-wrap gap-2 px-2 pt-1">
+          <div className="mb-2 flex flex-wrap gap-2">
             {images.map((img, i) => (
               <div key={i} className="relative">
                 <img src={img.previewUrl} alt={img.name} title={img.name} className="h-16 w-16 rounded-md border border-white/15 object-cover" />
@@ -238,78 +318,70 @@ export function ChatInput() {
             ))}
           </div>
         )}
-        <textarea
-          onPaste={(e) => {
-            // 붙여넣은 것 중 이미지가 있으면 첨부한다(스크린샷을 바로 붙일 때 편하다)
-            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
-            if (files.length > 0) {
-              e.preventDefault()
-              void addFiles(files)
-            }
-          }}
-          ref={area}
-          className="max-h-48 min-h-[44px] w-full resize-none bg-transparent px-2 py-1.5 outline-none placeholder:text-white/30"
-          placeholder={connected ? `${agents?.map((a) => a.name).join('·') ?? ''}에게 말 걸기` : '서버에 연결하는 중…'}
-          rows={1}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value)
-            setPopupClosed(false)
-            setMentionClosed(false)
-            setSelected(0)
-          }}
-          onKeyDown={onKeyDown}
-        />
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex flex-wrap items-center gap-2">
+
+        <div className="flex items-end gap-2">
+          <button
+            className={`mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-2xl leading-none transition-transform ${more ? 'rotate-45 border-white/30 bg-white/10 text-white' : 'border-white/15 text-white/70 hover:bg-white/10'}`}
+            onClick={() => setMore(!more)}
+            aria-label="더 보기: 사진, 모드, 모델"
+            aria-expanded={more}
+          >
+            +
+          </button>
+          <textarea
+            onPaste={(e) => {
+              // 붙여넣은 것 중 이미지가 있으면 첨부한다(스크린샷을 바로 붙일 때 편하다)
+              const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
+              if (files.length > 0) {
+                e.preventDefault()
+                void addFiles(files)
+              }
+            }}
+            ref={area}
+            className="min-h-[44px] min-w-0 flex-1 resize-none rounded-3xl border border-white/15 bg-white/5 px-4 py-2.5 text-base leading-6 outline-none placeholder:text-white/30 focus:border-white/30"
+            placeholder={connected ? `${targetName ?? agents?.map((a) => a.name).join('·') ?? ''}에게 말 걸기` : '서버에 연결하는 중…'}
+            rows={1}
+            enterKeyHint={touch ? 'enter' : 'send'}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value)
+              setPopupClosed(false)
+              setMentionClosed(false)
+              setSelected(0)
+            }}
+            onKeyDown={onKeyDown}
+          />
+          {showStop ? (
             <button
-              className="rounded-md border border-white/15 px-2 py-1 text-xs text-white/70 hover:bg-white/10 disabled:opacity-30"
-              title={`이미지 첨부 (PNG, JPEG, GIF, WebP · ${MAX_IMAGES}장까지 · 붙여넣기도 됩니다)`}
-              disabled={images.length >= MAX_IMAGES}
-              onClick={() => fileInput.current?.click()}
+              className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/25 hover:bg-white/10"
+              title={queued > 0 ? `지금 응답을 멈추고 대기 중인 ${queued}개도 취소합니다` : '지금 응답을 멈춥니다'}
+              aria-label="멈추기"
+              onClick={cancel}
             >
-              📎
+              <span className="h-3.5 w-3.5 rounded-sm bg-white/90" />
             </button>
-            <input
-              ref={fileInput}
-              type="file"
-              accept="image/png,image/jpeg,image/gif,image/webp"
-              multiple
-              hidden
-              onChange={(e) => {
-                void addFiles([...(e.target.files ?? [])])
-                e.target.value = '' // 같은 파일을 다시 고를 수 있게
-              }}
-            />
-            <ModeSwitcher />
+          ) : (
+            <button
+              className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-600 text-lg font-bold text-white disabled:bg-white/10 disabled:text-white/30"
+              disabled={!canSend}
+              onClick={() => send()}
+              title={busy ? '보내기 (지금 답이 끝나면 차례대로)' : touch ? '보내기' : '보내기 (Enter)'}
+              aria-label="보내기"
+            >
+              ↑
+            </button>
+          )}
+        </div>
+        {devView && !more && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-3 px-1 text-xs text-white/40">
             {agents?.map((a) => (
-              // 에이전트마다 Model을 고른다. 생각·Effort는 설정 패널에서.
               <span key={a.id} className="flex items-center gap-1">
-                <span className={`text-xs ${agentStyle(a.id).text}`}>{a.name}</span>
-                <ModelSelector agentId={a.id} />
+                <span className={agentStyle(a.id).text}>{a.name}</span>
                 <ContextMeter agentId={a.id} />
               </span>
             ))}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {busy && (
-              <button
-                className="rounded-lg border border-white/20 px-3 py-1.5 text-sm text-white/80 hover:bg-white/10"
-                title={queued > 0 ? `지금 응답을 멈추고 대기 중인 ${queued}개도 취소합니다` : '지금 응답을 멈춥니다'}
-                onClick={cancel}
-              >
-                중지
-              </button>
-            )}
-            <button
-              className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium disabled:opacity-30"
-              disabled={!canSend}
-              onClick={() => send()}
-            >
-              {busy ? '대기열에 추가' : '보내기'}
-            </button>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   )
