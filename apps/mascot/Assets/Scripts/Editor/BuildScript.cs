@@ -35,6 +35,20 @@ public static class BuildScript
                 n++;
             }
         }
+        // 부품 리그(scripts/cut-rig.py가 자른 부품 + rig.json)
+        var repoRig = Path.Combine(repoChars, "rig");
+        if (Directory.Exists(repoRig))
+            foreach (var dir in Directory.GetDirectories(repoRig))
+            {
+                var rigTarget = Path.Combine(target, "rig", Path.GetFileName(dir));
+                Directory.CreateDirectory(rigTarget);
+                foreach (var f in Directory.GetFiles(dir))
+                {
+                    if (!f.EndsWith(".png") && !f.EndsWith(".json")) continue;
+                    File.Copy(f, Path.Combine(rigTarget, Path.GetFileName(f)), true);
+                    n++;
+                }
+            }
         Debug.Log($"[Build] 그림 {n}장 복사: {repoChars} → {target}");
 
         var cfg = Path.Combine(Application.dataPath, "StreamingAssets", "mascot.json");

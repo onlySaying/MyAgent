@@ -1,0 +1,277 @@
+{
+ "note": "좌표는 모두 부품 그림의 픽셀(왼쪽 위 0,0, 아래로 +y). pivot = 이 부품이 도는 점, points = 자식이 붙는 점. scale = 시트 픽셀 → 리그 픽셀. angle = 쉴 때 각도(도, 시계 방향 +)",
+ "bones": [
+  {
+   "name": "torso",
+   "part": "torso",
+   "parent": "",
+   "at": "",
+   "pivot": [
+    94,
+    262
+   ],
+   "scale": 1.0,
+   "z": 50,
+   "points": {
+    "neck": [
+     90,
+     22
+    ],
+    "shoulder1": [
+     34,
+     62
+    ],
+    "shoulder2": [
+     160,
+     60
+    ],
+    "hip1": [
+     70,
+     268
+    ],
+    "hip2": [
+     122,
+     266
+    ],
+    "waist": [
+     94,
+     250
+    ]
+   }
+  },
+  {
+   "name": "skirt",
+   "part": "skirt",
+   "parent": "torso",
+   "at": "waist",
+   "pivot": [
+    134,
+    20
+   ],
+   "scale": 0.8,
+   "z": 45
+  },
+  {
+   "name": "head",
+   "part": "head",
+   "parent": "torso",
+   "at": "neck",
+   "pivot": [
+    146,
+    238
+   ],
+   "scale": 1.0,
+   "z": 60,
+   "points": {
+    "hair": [
+     2,
+     6
+    ]
+   }
+  },
+  {
+   "name": "hair_back",
+   "part": "hair_back",
+   "parent": "head",
+   "at": "hair",
+   "pivot": [
+    0,
+    0
+   ],
+   "scale": 1.0,
+   "z": 5
+  },
+  {
+   "name": "upperarm1",
+   "part": "upperarm1",
+   "parent": "torso",
+   "at": "shoulder1",
+   "pivot": [
+    92,
+    30
+   ],
+   "scale": 0.85,
+   "z": 72,
+   "points": {
+    "end": [
+     54,
+     238
+    ]
+   }
+  },
+  {
+   "name": "forearm1",
+   "part": "forearm1",
+   "parent": "upperarm1",
+   "at": "end",
+   "pivot": [
+    78,
+    18
+   ],
+   "scale": 0.8,
+   "z": 71,
+   "points": {
+    "end": [
+     83,
+     240
+    ]
+   }
+  },
+  {
+   "name": "hand1",
+   "part": "hand1",
+   "parent": "forearm1",
+   "at": "end",
+   "pivot": [
+    41,
+    14
+   ],
+   "scale": 0.75,
+   "z": 70
+  },
+  {
+   "name": "upperarm2",
+   "part": "upperarm2",
+   "parent": "torso",
+   "at": "shoulder2",
+   "pivot": [
+    50,
+    30
+   ],
+   "scale": 0.8,
+   "z": 9,
+   "points": {
+    "end": [
+     88,
+     238
+    ]
+   }
+  },
+  {
+   "name": "forearm2",
+   "part": "forearm2",
+   "parent": "upperarm2",
+   "at": "end",
+   "pivot": [
+    74,
+    18
+   ],
+   "scale": 0.75,
+   "z": 8,
+   "points": {
+    "end": [
+     70,
+     238
+    ]
+   }
+  },
+  {
+   "name": "hand2",
+   "part": "hand2",
+   "parent": "forearm2",
+   "at": "end",
+   "pivot": [
+    41,
+    14
+   ],
+   "scale": 0.7,
+   "z": 7
+  },
+  {
+   "name": "thigh1",
+   "part": "thigh1",
+   "parent": "torso",
+   "at": "hip1",
+   "pivot": [
+    71,
+    20
+   ],
+   "scale": 0.9,
+   "z": 31,
+   "points": {
+    "end": [
+     38,
+     255
+    ]
+   }
+  },
+  {
+   "name": "shin1",
+   "part": "shin1",
+   "parent": "thigh1",
+   "at": "end",
+   "pivot": [
+    57,
+    14
+   ],
+   "scale": 0.9,
+   "z": 30,
+   "points": {
+    "end": [
+     37,
+     262
+    ]
+   }
+  },
+  {
+   "name": "boot1",
+   "part": "boot1",
+   "parent": "shin1",
+   "at": "end",
+   "pivot": [
+    51,
+    40
+   ],
+   "scale": 0.7,
+   "z": 32
+  },
+  {
+   "name": "thigh2",
+   "part": "thigh2",
+   "parent": "torso",
+   "at": "hip2",
+   "pivot": [
+    60,
+    20
+   ],
+   "scale": 0.85,
+   "z": 21,
+   "points": {
+    "end": [
+     40,
+     252
+    ]
+   }
+  },
+  {
+   "name": "shin2",
+   "part": "shin2",
+   "parent": "thigh2",
+   "at": "end",
+   "pivot": [
+    53,
+    14
+   ],
+   "scale": 0.85,
+   "z": 20,
+   "points": {
+    "end": [
+     36,
+     255
+    ]
+   }
+  },
+  {
+   "name": "boot2",
+   "part": "boot2",
+   "parent": "shin2",
+   "at": "end",
+   "pivot": [
+    55,
+    40
+   ],
+   "scale": 0.65,
+   "z": 22
+  }
+ ]
+}

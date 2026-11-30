@@ -38,6 +38,10 @@ public sealed class Character : MonoBehaviour
     public string Expression { get; private set; } = "neutral";
     public string Pose { get; private set; } = "stand";
     public bool HasBody { get; private set; }
+    // 부품 리그(RigBody)가 있으면 그걸로 그린다. mascot.json의 "body": "sd"로 끄면 SD 프레임을 쓴다
+    public static bool PreferRig = true;
+    RigBody rig;
+    public bool IsRig => rig != null;
 
     readonly Dictionary<string, Sprite> faces = new();
     readonly Dictionary<string, Texture2D> faceTex = new();
@@ -65,9 +69,19 @@ public sealed class Character : MonoBehaviour
         c.back = c.MakeRenderer("back", order);
         c.front = c.MakeRenderer("front", order + 1);
         c.Load();
+        if (PreferRig) c.rig = RigBody.TryCreate(id, go.transform, order * 100); // 부품마다 순서가 있어서 캐릭터끼리 겹치지 않게 100 단위
+        if (c.rig != null)
+        {
+            go.transform.localScale = Vector3.one; // 리그는 자기 배율(rig.json의 displayScale)을 쓴다
+            c.baseScale = Vector3.one;
+            c.front.enabled = c.back.enabled = false;
+            c.HasBody = false;
+        }
         c.SetExpression("neutral", instant: true);
         c.ShowPose();
-        if (id == "noi") c.noise = NoiseParticles.Create(go.transform, order + 2, c.HasBody ? 2.9f : 3.0f); // 노이의 잡음(글리치 픽셀)
+        if (id == "noi") c.noise = c.rig != null
+            ? NoiseParticles.Create(c.rig.Head, order * 100 + 90, 1.3f)      // 리그: 머리 뼈에 붙인다(고개를 돌리면 같이)
+            : NoiseParticles.Create(go.transform, order + 2, c.HasBody ? 2.9f : 3.0f); // 노이의 잡음(글리치 픽셀)
         return c;
     }
 
@@ -119,6 +133,7 @@ public sealed class Character : MonoBehaviour
         if (e == Expression && !instant) return;
         Expression = e;
         noise?.SetMood(e);
+        if (rig != null) { rig.SetExpression(e); return; } // 리그: 몸에 붙은 머리의 표정이 바뀐다
         if (HasBody) return; // 몸 모드: 표정은 Portrait로(말풍선 옆)
         back.sprite = front.sprite;
         front.sprite = faces.TryGetValue(e, out var s) ? s : null;
@@ -133,6 +148,7 @@ public sealed class Character : MonoBehaviour
     {
         if (!Poses.ContainsKey(pose)) pose = "stand";
         if (pose == Pose) return;
+        rig?.SetPose(pose);
         var keepStep = (Pose is "walk" or "run") && (pose is "walk" or "run"); // 걷기 ↔ 뛰기는 발 순서를 이어서
         if (!keepStep) poseStarted = Time.time;
         Pose = pose;
@@ -147,11 +163,15 @@ public sealed class Character : MonoBehaviour
         front.sprite = body.TryGetValue($"{frames[i]}_{(facing < 0 ? "l" : "r")}", out var s) ? s : null;
     }
 
+    // 마우스 위치(리그는 그쪽으로 고개를 돌린다)
+    public void LookAt(Vector2? world) { if (rig != null) rig.LookAt = world; }
+
     public void Talk(float seconds = 0.35f) => talkUntil = Mathf.Max(talkUntil, Time.time + seconds);
     public bool IsTalking => Time.time < talkUntil;
 
     void Update()
     {
+        if (rig != null) { rig.Talking = IsTalking; return; } // 리그는 RigBody가 움직인다
         if (HasBody)
         {
             ShowPose();
@@ -176,6 +196,7 @@ public sealed class Character : MonoBehaviour
     // 화면(월드) 좌표의 점이 그림의 불투명한 부분 위인지
     public bool HitTest(Vector2 world)
     {
+        if (rig != null) return !hidden && rig.HitTest(world);
         var sprite = front.sprite;
         if (sprite == null) return false;
         var tex = sprite.texture;
@@ -188,20 +209,21 @@ public sealed class Character : MonoBehaviour
     }
 
     // 그림 크기(월드). 몸 프레임 352×400px, 상반신 512px. 100px = 1유닛
-    public float Height => (HasBody ? 4f : 5.12f) * baseScale.y;
-    public float Width => (HasBody ? 3.52f : 5.12f) * baseScale.x;
+    public float Height => rig != null ? rig.Height : (HasBody ? 4f : 5.12f) * baseScale.y;
+    public float Width => rig != null ? rig.Width : (HasBody ? 3.52f : 5.12f) * baseScale.x;
     // 피벗(발)에서 벽 프레임의 벽까지 거리(월드). 상반신 모드에서는 몸 폭의 절반쯤
     // 매달렸을 때 발에서 손끝까지 높이(월드). 매달린 그림의 손이 그림 아래에서 약 355px
-    public float HangReach => HasBody ? 3.55f * baseScale.y : Height * 0.9f;
-    public float WallOffset => HasBody ? WallOffsetPx / 100f * baseScale.x : Width * 0.3f;
+    public float HangReach => rig != null ? rig.HangReach : HasBody ? 3.55f * baseScale.y : Height * 0.9f;
+    public float WallOffset => rig != null ? rig.WallOffset : HasBody ? WallOffsetPx / 100f * baseScale.x : Width * 0.3f;
     // 말풍선을 띄울 머리 위 위치(월드)
-    public Vector3 HeadTop => transform.position + new Vector3(0, Height * (Pose == "sit" ? 0.9f : 0.98f), 0);
+    public Vector3 HeadTop => rig != null ? new Vector3(transform.position.x, rig.HeadTopY + 0.05f, 0) : transform.position + new Vector3(0, Height * (Pose == "sit" ? 0.9f : 0.98f), 0);
 
     // 바라보는 방향(-1 왼쪽, 1 오른쪽). 몸 프레임은 방향별 그림을 고르고, 상반신은 정면이라 뒤집기만 한다
     public void Face(int dir)
     {
         if (dir == 0) return;
         facing = dir;
+        rig?.Face(dir);
         front.flipX = back.flipX = !HasBody && dir < 0;
     }
     public int Facing => facing;
@@ -221,7 +243,7 @@ public sealed class Character : MonoBehaviour
     void LateUpdate()
     {
         var show = !hidden && !suppressed;
-        front.enabled = back.enabled = show;
+        if (rig != null) rig.SetVisible(show); else front.enabled = back.enabled = show;
         noise?.SetVisible(!suppressed);
     }
 }
