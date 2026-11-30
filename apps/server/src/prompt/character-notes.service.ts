@@ -4,6 +4,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { AgentPaths } from '../core/agent-paths.js';
 import type { Agent } from '../agent/agent.js';
+import { AffinityService, LEVEL_NAMES } from '../memory/affinity.service.js';
 
 // 캐릭터를 입체적으로 만드는 두 가지 메모입니다. 캐릭터 챗(Character.AI 등)에서 쓰는 기법을 가져왔습니다.
 //
@@ -43,6 +44,9 @@ export class CharacterNotes {
   private readonly log = new Logger(CharacterNotes.name);
   private readonly lastLore = new Map<string, number>(); //  "agentId:파일" → 넣었을 때의 방 대화 줄 수
   private readonly turns = new Map<string, number>(); //     agentId → 지난 작가 노트 뒤로 몇 번 말했나
+  private readonly shownLevel = new Map<string, number>(); // agentId → 마지막으로 알려 준 호감도 단계
+
+  constructor(private readonly affinity: AffinityService) {}
 
   notesFor(agent: Agent, heard: string, roomLength: number): string | undefined {
     const parts: string[] = [];
@@ -61,7 +65,19 @@ export class CharacterNotes {
     const clock = this.clock(agent);
     if (clock) parts.push(clock);
 
+    const bond = this.bond(agent);
+    if (bond) parts.push(bond);
+
     return parts.length > 0 ? parts.join('\n\n') : undefined;
+  }
+
+  private bond(agent: Agent): string | undefined {
+    // 호감도 단계가 바뀌었을 때만(처음 켜졌을 때 포함) 알려 준다. 친해질수록 말투가 조금씩 풀리게
+    const a = this.affinity.get(agent.id);
+    if (this.shownLevel.get(agent.id) === a.level) return undefined;
+    this.shownLevel.set(agent.id, a.level);
+    return `## Relationship with 주인님\n\nAffinity level ${a.level}/6 (${LEVEL_NAMES[a.level - 1]}), ${a.days} days together, petted ${a.pets} times.
+Let this shape warmth subtly (higher = more relaxed, more inside jokes, more honest feelings). Never mention numbers or "affinity".`;
   }
 
   private readonly lastClock = new Map<string, number>();

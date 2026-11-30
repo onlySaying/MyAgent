@@ -17,6 +17,7 @@ public sealed class Body : MonoBehaviour
 
     const float Gravity = -32f;  // 유닛/초² (3200px/초²)
     const float WalkSpeed = 1.1f;
+    float alarmUntil; // 알림 중: 바닥을 빠르게 뛰어다닌다
     Vector2 vel;
     IntPtr standingOn; // 서 있는 창(없으면 바닥)
     float standingX;   // 그 창의 왼쪽 끝 기준 위치(창이 움직이면 같이 움직이려고)
@@ -103,14 +104,17 @@ public sealed class Body : MonoBehaviour
         }
         p.y = y;
 
-        if (Now == State.Walk && !Quiet)
+        var alarm = Time.time < alarmUntil;
+        if (alarm) Now = State.Walk;
+        if (Now == State.Walk && (!Quiet || alarm))
         {
-            p.x += walkDir * WalkSpeed * dt;
+            p.x += walkDir * (alarm ? WalkSpeed * 3.5f : WalkSpeed) * dt;
+            if (alarm) Look.Talk(0.2f); // 뛰는 동안 통통
             Look.Face(walkDir);
             var margin = Look.Width * 0.3f;
             if (p.x < x1 + margin || p.x > x2 - margin)
             {
-                if (standingOn != IntPtr.Zero && UnityEngine.Random.value < 0.3f) { transform.position = p; vel = new Vector2(walkDir * WalkSpeed, 0); Fall(); return; } // 가끔은 그냥 뛰어내린다
+                if (!alarm && standingOn != IntPtr.Zero && UnityEngine.Random.value < 0.3f) { transform.position = p; vel = new Vector2(walkDir * WalkSpeed, 0); Fall(); return; } // 가끔은 그냥 뛰어내린다
                 walkDir = -walkDir;
                 p.x = Mathf.Clamp(p.x, x1 + margin, x2 - margin);
             }
@@ -129,6 +133,14 @@ public sealed class Body : MonoBehaviour
         if (Look.Id == "noi" && r < 0.12f) { TeleportTo(RandomSpot()); return; } // 노이: 가끔 순간이동
         if (r < 0.55f) { Now = State.Walk; walkDir = UnityEngine.Random.value < 0.5f ? -1 : 1; }
         else Now = State.Idle;
+    }
+
+    // 알림: 바닥으로 내려와(창 위면 순간이동) seconds 동안 뛰어다닌다
+    public void Alarm(float seconds)
+    {
+        alarmUntil = Time.time + seconds;
+        if (standingOn != IntPtr.Zero || Now == State.Fall)
+            TeleportTo(new Vector2(Mathf.Clamp(Feet.x, Desktop.Left + 2f, Desktop.Right - 2f), Desktop.FloorY + 0.02f));
     }
 
     public void Fall()

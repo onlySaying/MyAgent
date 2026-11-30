@@ -163,6 +163,26 @@ export class MemoryRepository {
     return Number(r?.changes ?? 0) > 0;
   }
 
+  // ── 호감도 ──
+
+  affinity(agentId: string): { points: number; days: number; pets: number; lastDay?: string } {
+    const r = this.mem.db?.prepare('SELECT points, days, pets, last_day FROM affinity WHERE agent_id = ?').get(agentId) as
+      | { points: number; days: number; pets: number; last_day: string | null }
+      | undefined;
+    return r ? { points: r.points, days: r.days, pets: r.pets, lastDay: r.last_day ?? undefined } : { points: 0, days: 0, pets: 0 };
+  }
+
+  addAffinity(agentId: string, points: number, how: { pet?: boolean; day?: string }): void {
+    if (this.mem.readOnly) return;
+    this.mem.db
+      ?.prepare(
+        `INSERT INTO affinity (agent_id, points, days, pets, last_day) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(agent_id) DO UPDATE SET points = points + excluded.points, days = days + excluded.days,
+           pets = pets + excluded.pets, last_day = COALESCE(excluded.last_day, last_day)`,
+      )
+      .run(agentId, points, how.day ? 1 : 0, how.pet ? 1 : 0, how.day ?? null);
+  }
+
   // ── 밖에서 접속하는 기기 (실시간 동기화 C단계) ──
 
   pairedDevice(id: string): PairedDeviceRow | undefined {

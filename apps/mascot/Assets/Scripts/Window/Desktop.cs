@@ -65,8 +65,12 @@ public static class Desktop
             GetClassName(h, cls, 64);
             var c = cls.ToString();
             if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return true;
-            if (DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, out Rect r, Marshal.SizeOf<Rect>()) != 0 && !GetWindowRect(h, out r)) return true;
-            var s = TransparentWindow.Scale; // Win32 좌표 → 실제 픽셀
+            // DWM의 창 테두리 좌표는 배율 적용 없이 실제 픽셀로 온다. GetWindowRect는 배율이 적용된 좌표라 Scale을 곱해야 한다.
+            // 처음엔 둘 다 Scale을 곱해서, 발판이 실제 창보다 1.5배 먼 곳에 생겼다(창을 옮기면 캐릭터가 공중에 떠 있던 원인)
+            float s;
+            if (DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, out Rect r, Marshal.SizeOf<Rect>()) == 0) s = 1f;
+            else if (GetWindowRect(h, out r)) s = TransparentWindow.Scale;
+            else return true;
             var px = new Rect { left = (int)(r.left * s), top = (int)(r.top * s), right = (int)(r.right * s), bottom = (int)(r.bottom * s) };
             if (px.right - px.left < 200 || px.bottom - px.top < 100) return true; // 아주 작은 창은 발판으로 안 쓴다
             if (px.top <= 2 && px.right - px.left >= Screen.width - 2) { covered.Add(px); return true; } // 최대화 창: 윗변이 화면 맨 위라 쓸 데가 없다

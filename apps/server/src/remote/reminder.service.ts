@@ -1,0 +1,130 @@
+import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { MessageType, type MascotAlertData } from '@myagent/protocol';
+import { AgentHub } from '../agent/agent-hub.service.js';
+import { AgentRunner } from '../agent/agent-runner.service.js';
+import { Runtime } from '../core/runtime.js';
+import { ConnectionHub } from '../realtime/connection-hub.service.js';
+import { ToolRegistry } from '../tool/tool-registry.service.js';
+
+// 일정·할 일 알림입니다. (꼬미의 "알람"을 Google 캘린더·Tasks와 연결)
+// 1분마다 Google 캘린더(앞으로 3시간)와 Tasks(오늘 시각이 정해진 것)를 읽어서,
+//   10분 전 → "곧" 알림, 그 시각 → "지금" 알림
+// 을 보냅니다. 마스코트는 뛰어다니며 알리고, 웹 화면에는 안내 한 줄이 남습니다.
+//
+// Model을 부르지 않습니다(비용 0). MCP Tool을 서버가 직접 부른다(노이가 부르는 것과 같은 Tool, 읽기만).
+// Google에 로그인하지 않았으면(gcal·gtasks Tool이 없으면) 아무것도 하지 않는다.
+
+const EVERY_MS = 60_000;
+const SOON_MIN = 10;
+
+interface Item {
+  id: string;
+  title: string;
+  at: Date;
+  kind: 'event' | 'task';
+}
+
+@Injectable()
+export class ReminderService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly log = new Logger(ReminderService.name);
+  private timer?: NodeJS.Timeout;
+  private readonly fired = new Map<string, number>(); // "id:soon" → 보낸 시각(하루 지나면 잊는다)
+
+  constructor(
+    private readonly tools: ToolRegistry,
+    private readonly agents: AgentHub,
+    private readonly hub: ConnectionHub,
+    private readonly runner: AgentRunner,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    if (Runtime.isTeammate || Runtime.role !== 'core') return;
+    this.timer = setInterval(() => void this.tick(), EVERY_MS);
+    setTimeout(() => void this.tick(), 15_000); // 켜진 직후 MCP 연결을 조금 기다렸다가 한 번
+  }
+
+  onApplicationShutdown(): void {
+    clearInterval(this.timer);
+  }
+
+  async tick(): Promise<void> {
+    const items = [...(await this.events()), ...(await this.tasks())];
+    const now = Date.now();
+    for (const [k, t] of this.fired) if (now - t > 86_400_000) this.fired.delete(k);
+    for (const it of items) {
+      const diff = it.at.getTime() - now;
+      if (diff > 0 && diff <= SOON_MIN * 60_000) this.fire(it, 'soon', Math.ceil(diff / 60_000));
+      else if (diff <= 0 && diff > -5 * 60_000) this.fire(it, 'now', 0);
+    }
+  }
+
+  private fire(it: Item, when: 'soon' | 'now', minutes: number): void {
+    const key = `${it.id}:${when}`;
+    if (this.fired.has(key)) return;
+    this.fired.set(key, Date.now());
+    const label = it.kind === 'event' ? '일정' : '할 일';
+    this.hub.broadcast<MascotAlertData>(MessageType.MascotAlert, { kind: it.kind, title: it.title, at: it.at.toISOString(), when, minutes });
+    this.runner.announce('info', when === 'soon' ? `⏰ ${minutes}분 뒤 ${label}: ${it.title}` : `⏰ 지금 ${label}: ${it.title}`);
+    this.log.log(`알림(${when}): ${label} ${it.title}`);
+  }
+
+  private async call(name: string, args: unknown): Promise<unknown> {
+    if (!this.tools.kindOf(name)) return undefined; // Google에 아직 로그인 안 함
+    const r = await this.tools.execute(name, JSON.stringify(args), this.agents.lead.session, AbortSignal.timeout(20_000));
+    if (!r.isSuccess) {
+      this.log.warn(`${name} 실패: ${r.content.slice(0, 200)}`);
+      return undefined;
+    }
+    try {
+      return JSON.parse(r.content) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async events(): Promise<Item[]> {
+    const now = new Date();
+    const data = await this.call('mcp__gcal__list_events', { startTime: local(now), endTime: local(new Date(now.getTime() + 3 * 3600_000)), orderBy: 'startTime' });
+    const out: Item[] = [];
+    walk(data, (o) => {
+      const title = str(o.summary) ?? str(o.title);
+      const start = o.start as Record<string, unknown> | string | undefined;
+      const when = typeof start === 'string' ? start : str(start?.dateTime); // 종일 일정(date만 있음)은 알리지 않는다
+      if (title && when && str(o.id)) out.push({ id: `e:${o.id as string}`, title, at: new Date(when), kind: 'event' });
+    });
+    return out.filter((i) => !Number.isNaN(i.at.getTime()));
+  }
+
+  private async tasks(): Promise<Item[]> {
+    const today = local(new Date()).slice(0, 10);
+    const data = await this.call('mcp__gtasks__list_tasks', { filter: { state: 'UNCOMPLETED', timeFilter: { property: 'SCHEDULED_TIME', startDate: today, endDate: today } } });
+    const out: Item[] = [];
+    walk(data, (o) => {
+      const title = str(o.title);
+      const date = str(o.scheduledDate);
+      const time = str(o.scheduledTime);
+      if (!title || !date || !time || o.completed === true || !str(o.id)) return;
+      out.push({ id: `t:${o.id as string}`, title, at: new Date(`${date}T${time}+09:00`), kind: 'task' }); // Tasks는 서울 시각으로 넣는다
+    });
+    return out.filter((i) => !Number.isNaN(i.at.getTime()));
+  }
+}
+
+function walk(v: unknown, visit: (o: Record<string, unknown>) => void): void {
+  // Tool 결과의 모양이 바뀌어도 되게, 안의 객체를 모두 훑으며 일정·할 일처럼 생긴 것을 고른다
+  if (Array.isArray(v)) for (const x of v) walk(x, visit);
+  else if (v && typeof v === 'object') {
+    visit(v as Record<string, unknown>);
+    for (const x of Object.values(v)) if (x && typeof x === 'object') walk(x, visit);
+  }
+}
+
+function str(v: unknown): string | undefined {
+  return typeof v === 'string' && v.length > 0 ? v : undefined;
+}
+
+function local(d: Date): string {
+  // "2026-11-30T21:50:00" (서울 시각, 노이가 쓰는 것과 같은 모양)
+  const s = new Date(d.getTime() + 9 * 3600_000).toISOString();
+  return s.slice(0, 19);
+}

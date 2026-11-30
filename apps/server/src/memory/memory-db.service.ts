@@ -97,6 +97,16 @@ const MIGRATIONS: string[] = [
     revoked_at  INTEGER                    -- 해제하면 표시만
   ) STRICT;
   `,
+  // v4: 호감도(마스코트 쓰다듬기, 함께한 날)
+  `
+  CREATE TABLE affinity (
+    agent_id    TEXT PRIMARY KEY,
+    points      INTEGER NOT NULL DEFAULT 0,
+    days        INTEGER NOT NULL DEFAULT 0, -- 대화한 날 수
+    pets        INTEGER NOT NULL DEFAULT 0, -- 쓰다듬은 횟수
+    last_day    TEXT                        -- 마지막으로 대화한 날(서울, YYYY-MM-DD)
+  ) STRICT;
+  `,
 ];
 
 @Injectable()

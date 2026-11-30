@@ -85,6 +85,12 @@ public sealed class RealtimeClient : IDisposable
         }
     }
 
+    public void Post(string type, JObject data = null)
+    {
+        // 메인 스레드에서 서버로 보낸다(쓰다듬기 등). 끊겨 있으면 버린다
+        if (Connected) _ = Send(type, data);
+    }
+
     Task Send(string type, JObject data = null)
     {
         var env = new JObject { ["type"] = type, ["id"] = Interlocked.Increment(ref nextId) };

@@ -80,6 +80,9 @@ export const MessageType = {
   PairDevices: 'pair.devices', // S→C  { devices } 목록. 요청한 기기에만
 
   // 마스코트 (Unity)
+  MascotAlert: 'mascot.alert', //       S→C  { kind, title, at, when, minutes } 일정·할 일 알림. 마스코트가 뛰어다니며 알린다
+  MascotPet: 'mascot.pet', //           C→S  { agentId } 마스코트에서 머리를 쓰다듬었다(호감도 +2)
+  MascotAffinity: 'mascot.affinity', // S→C  { agentId, level, points, leveledUp } 호감도가 바뀌었다
   ChatExpression: 'chat.expression', // S→C  { agentId, messageId, expression } 그 말을 할 때의 표정. 마스코트가 붙어 있을 때만 판정한다
 
   // 측정
@@ -183,6 +186,8 @@ export interface PresenceStateData { devices: DeviceInfo[] }
 export const EXPRESSIONS = ['neutral', 'happy', 'sulky', 'surprised', 'flustered', 'worried', 'shocked', 'mischief', 'proud', 'sleepy'] as const;
 export type Expression = (typeof EXPRESSIONS)[number];
 export interface ChatExpressionData extends AgentRef { messageId: string; expression: Expression }
+export interface MascotAlertData { kind: 'event' | 'task'; title: string; at: string; when: 'soon' | 'now'; minutes: number }
+export interface MascotAffinityData extends AgentRef { level: number; points: number; leveledUp: boolean }
 
 // ── 밖에서 접속하는 기기 (실시간 동기화 C단계) ──
 

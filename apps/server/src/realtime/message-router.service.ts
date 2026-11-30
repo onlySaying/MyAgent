@@ -44,6 +44,7 @@ import { PresenceService } from '../presence/presence.service.js';
 import { DeviceAuth } from '../auth/device-auth.service.js';
 import { MemoryRepository } from '../memory/memory-repository.service.js';
 import QRCode from 'qrcode';
+import { AffinityService } from '../memory/affinity.service.js';
 
 const MODE_LABEL: Record<PermissionModeName, string> = { manual: '수동(매번 묻기)', acceptEdits: '편집 자동 허용', plan: '계획' };
 
@@ -72,6 +73,7 @@ export class MessageRouter {
     private readonly presence: PresenceService,
     private readonly auth: DeviceAuth,
     private readonly repo: MemoryRepository,
+    private readonly affinity: AffinityService,
   ) {
     this.team.onUnexpectedExit((name, code) =>
       // Teammate가 보고 없이 죽으면 그 사실을 보고처럼 방에 넣는다. 시안이 계속 기다리지 않고 판단할 수 있게.
@@ -167,6 +169,7 @@ export class MessageRouter {
         if (typeof images === 'string') return fail(images);
         // 대기열에 넣고 바로 돌아온다. 진행 상황은 chat.* 방송으로 간다.
         const d = client.device;
+        this.affinity.talked(this.agents.all().map((a) => a.id)); // 오늘 처음 말 걸면 함께한 날 +1
         const reason = this.runner.enqueue(text, images, d && d.kind !== 'pc' ? { device: d.name } : {});
         // PC가 아닌 기기에서 보냈으면 기기 이름을 붙인다. 노이·시안이 "폰이니 짧게"를 판단하고, 말풍선에도 보인다
         if (reason) fail(reason);
@@ -179,6 +182,12 @@ export class MessageRouter {
         // 기기 추가·해제는 이 PC 화면에서만. 폰을 잃어버려도 그 폰으로 기기를 늘리거나 PC를 해제하지 못한다
         if (!client.local) return fail('기기 관리는 서버 PC에서만 할 수 있습니다.');
         void this.pair(client, msg, data, fail);
+        return;
+
+      case MessageType.MascotPet:
+        // 마스코트에서 머리를 쓰다듬었다. 이 PC의 마스코트만(밖의 기기가 점수를 올리지 못하게)
+        if (!client.local || typeof data.agentId !== 'string' || !this.agents.get(data.agentId)) return;
+        this.affinity.pet(data.agentId);
         return;
 
       case MessageType.ChatCancel:

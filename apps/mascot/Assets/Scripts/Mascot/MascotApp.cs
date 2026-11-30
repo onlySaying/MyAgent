@@ -112,6 +112,15 @@ public sealed class MascotApp : MonoBehaviour
                     done.until = Time.time + Mathf.Clamp(4f + done.text.Length / 15f, 4f, 14f); // 긴 말은 오래
                 }
                 break;
+            case "mascot.alert": Alert(d); break;
+            case "mascot.affinity":
+                if ((bool?)d?["leveledUp"] == true && bodies.TryGetValue((string)d["agentId"] ?? "", out var lv))
+                {
+                    var level = (int)d["level"];
+                    lv.Look.SetExpression(lv.Look.Id == "noi" ? "flustered" : "proud");
+                    Say(lv.Look.Id, lv.Look.Id == "noi" ? $"어… 주인님이랑 좀 더 친해진 것 같아요. ({level}단계)" : $"…나쁘지 않네. ({level}단계)", 5f);
+                }
+                break;
             case "chat.expression":
                 if (bodies.TryGetValue((string)d?["agentId"] ?? "", out var who)) who.Look.SetExpression((string)d["expression"]);
                 break;
@@ -171,7 +180,13 @@ public sealed class MascotApp : MonoBehaviour
         petCooldown -= Time.deltaTime;
         petMeter = Mathf.Max(0, petMeter - Time.deltaTime * 1.5f);
         if (!left && over != null && over.OverHead(cursor)) petMeter += Mathf.Abs(cursor.x - lastCursor.x);
-        if (petMeter > 2.2f && petCooldown <= 0 && over != null) { petMeter = 0; petCooldown = 4f; React(over, "pet"); }
+        if (petMeter > 2.2f && petCooldown <= 0 && over != null)
+        {
+            petMeter = 0;
+            petCooldown = 4f;
+            React(over, "pet");
+            client.Post("mascot.pet", new JObject { ["agentId"] = over.Look.Id }); // 호감도 +2
+        }
         lastCursor = cursor;
 
         wasLeft = left;
@@ -206,6 +221,50 @@ public sealed class MascotApp : MonoBehaviour
         if (bub.streaming) return; // 서버 답을 말하는 중이면 끼어들지 않는다
         bub.text = lines[UnityEngine.Random.Range(0, lines.Length)];
         bub.until = Time.time + 2.8f;
+    }
+
+    void Alert(JObject d)
+    {
+        // 일정·할 일 알림: 노이가 바닥으로 내려와 30초 동안 뛰어다니며 알리고, 띵동 소리. 집중 모드여도 알린다
+        var title = (string)d?["title"] ?? "";
+        var soon = (string)d?["when"] == "soon";
+        var minutes = (int?)d?["minutes"] ?? 0;
+        var noi = bodies["noi"];
+        noi.Alarm(30f);
+        noi.Look.SetExpression(soon ? "surprised" : "shocked");
+        Say("noi", soon ? $"주인님! {minutes}분 뒤에 '{title}'이에요!" : $"'{title}' 시간이에요! 지금이요, 지금!", 30f);
+        Say("sian", soon ? "준비해." : "지금이야, 주인님.", 8f);
+        Chime(soon ? 2 : 4);
+    }
+
+    AudioSource audioSource;
+
+    void Chime(int times)
+    {
+        // 소리 파일 없이 코드로 만든 두 음(띵-동)
+        if (audioSource == null)
+        {
+            cam.gameObject.AddComponent<AudioListener>();
+            audioSource = cam.gameObject.AddComponent<AudioSource>();
+        }
+        const int rate = 44100;
+        var note = rate * 0.22f;
+        var len = (int)(note * 2 * times + rate * 0.1f * times);
+        var data = new float[len];
+        for (var t = 0; t < times; t++)
+            for (var n = 0; n < 2; n++)
+            {
+                var freq = n == 0 ? 880f : 660f;
+                var start = (int)(t * (note * 2 + rate * 0.1f) + n * note);
+                for (var i = 0; i < note && start + i < len; i++)
+                {
+                    var env = Mathf.Exp(-4f * i / note); // 점점 작아지게(종소리처럼)
+                    data[start + i] = Mathf.Sin(2 * Mathf.PI * freq * i / rate) * 0.35f * env;
+                }
+            }
+        var clip = AudioClip.Create("chime", len, 1, rate, false);
+        clip.SetData(data, 0);
+        audioSource.PlayOneShot(clip);
     }
 
     void Say(string id, string text, float seconds = 4f)

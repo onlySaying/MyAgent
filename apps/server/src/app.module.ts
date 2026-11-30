@@ -32,6 +32,7 @@ import { TeamTool } from './tool/tools/team.tool.js';
 import { MemoryNoteTool, RecallTool } from './tool/tools/memory.tools.js';
 import { MemoryCommand } from './command/commands/memory.command.js';
 import { AutoCompactCommand } from './command/commands/autocompact.command.js';
+import { AlarmCommand } from './command/commands/alarm.command.js';
 import { Compactor } from './agent/compactor.service.js';
 import { AgentTeam } from './team/agent-team.service.js';
 import { TeamLink } from './team/team-link.service.js';
@@ -55,6 +56,8 @@ import { GoogleOAuth } from './auth/google-oauth.service.js';
 import { GoogleOAuthController } from './auth/google-oauth.controller.js';
 import { CharacterNotes } from './prompt/character-notes.service.js';
 import { ExpressionJudge } from './decision/expression-judge.service.js';
+import { ReminderService } from './remote/reminder.service.js';
+import { AffinityService } from './memory/affinity.service.js';
 import { CommandConsumer } from './realtime/command-consumer.service.js';
 import { Runtime } from './core/runtime.js';
 
@@ -83,6 +86,8 @@ class HealthController {
     // 노이·시안처럼 에이전트마다 따로 가지는 상태(AgentSession, ModelSettings)는
     // DI에 등록하지 않고 AgentHub가 settings.json의 agents 수만큼 만든다(교재 12장 확장).
     AgenticLoop,
+    ReminderService, // 일정·할 일 알림(Google 캘린더·Tasks, 1분마다)
+    AffinityService, // 호감도(쓰다듬기·함께한 날)
     ExpressionJudge, // 마스코트 표정 판정(Haiku, 마스코트가 붙어 있을 때만)
     CharacterNotes, // 로어북 + 작가 노트(캐릭터 챗 기법)
     Compactor, //    대화 요약: 수동 /compact와 자동 요약이 같이 쓴다
@@ -121,7 +126,8 @@ class HealthController {
     StyleCommand,
     MemoryCommand,
     AutoCompactCommand,
-    { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand, MemoryCommand, AutoCompactCommand] },
+    AlarmCommand,
+    { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand, MemoryCommand, AutoCompactCommand, AlarmCommand] },
     // "모든 Command" 목록입니다. 새 Command는 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다(Tool과 같은 방식).
     CommandRegistry,
 
