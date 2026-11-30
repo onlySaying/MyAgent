@@ -79,6 +79,9 @@ export const MessageType = {
   PairRevoke: 'pair.revoke', //   C→S  { id } 해제. 그 기기의 연결은 바로 끊긴다(close 4401)
   PairDevices: 'pair.devices', // S→C  { devices } 목록. 요청한 기기에만
 
+  // 마스코트 (Unity)
+  ChatExpression: 'chat.expression', // S→C  { agentId, messageId, expression } 그 말을 할 때의 표정. 마스코트가 붙어 있을 때만 판정한다
+
   // 측정
   UsageHelper: 'usage.helper', //    S→C  보조 Model 호출(감독 등)의 Token 사용량. 화면 말풍선에는 안 붙는다. 측정 스크립트가 모은다
 
@@ -175,6 +178,11 @@ export interface DeviceInfo {
 }
 
 export interface PresenceStateData { devices: DeviceInfo[] }
+
+// ── 마스코트 표정 ── 이름은 상황 기준, 그림은 캐릭터마다 다르다(assets/characters/{noi|sian}_{표정}.png)
+export const EXPRESSIONS = ['neutral', 'happy', 'sulky', 'surprised', 'flustered', 'worried', 'shocked', 'mischief', 'proud', 'sleepy'] as const;
+export type Expression = (typeof EXPRESSIONS)[number];
+export interface ChatExpressionData extends AgentRef { messageId: string; expression: Expression }
 
 // ── 밖에서 접속하는 기기 (실시간 동기화 C단계) ──
 
@@ -345,7 +353,7 @@ export interface ChatUsageData extends UsageLine, AgentRef {
 }
 
 export interface HelperUsageData extends UsageLine {
-  purpose: 'director' | 'risk'; // 무엇에 쓴 호출인지 (대화방 차례 감독, 위험도 판정)
+  purpose: 'director' | 'risk' | 'expression'; // 무엇에 쓴 호출인지 (대화방 차례 감독, 위험도 판정)
 }
 
 export interface ChatSystemData { id: string; level: SystemLevel; text: string }

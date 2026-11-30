@@ -41,6 +41,7 @@ import { MemoryRepository } from '../memory/memory-repository.service.js';
 import { fromStored } from '../conversation/conversation.js';
 import { Compactor } from './compactor.service.js';
 import { CharacterNotes } from '../prompt/character-notes.service.js';
+import { ExpressionJudge } from '../decision/expression-judge.service.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -93,6 +94,7 @@ export class AgentRunner implements OnApplicationBootstrap {
     private readonly repo: MemoryRepository,
     private readonly compactor: Compactor,
     private readonly notes: CharacterNotes,
+    private readonly expressions: ExpressionJudge,
   ) {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
@@ -387,6 +389,8 @@ ${character}` : character;
         this.agents.notifyContext(); // 이번 차례의 입력 합계로 미터를 고친다
         const said = spokenText(span);
         if (said) {
+          this.expressions.judge(agent.id, agent.profile.name, current.messageId, said, this.room.slice(-4).map((l) => `${l.speaker}: ${l.text}`));
+          // 마스코트 표정(기다리지 않음, 마스코트가 붙어 있을 때만)
           this.room.push({ speaker: agent.id, text: said });
           spokenThisTime.push(said);
           this.lastSpoken.push(`${agent.profile.name}: ${said}`);

@@ -238,6 +238,7 @@ export class MessageRouter {
     // 처음 연결했거나 다시 연결했다(실시간 동기화 A단계).
     //   lastEventId가 있고 서버가 그 뒤의 기록을 갖고 있으면 → 이어받기: 지금 설정 + 놓친 이벤트만
     //   아니면 → 상태 전체(설정 + 대화방 스냅숏). 스냅숏에 지금 번호를 붙여서 다음 재접속 때 이어받을 수 있게 한다
+    client.app = typeof hello.client === 'string' ? hello.client.slice(0, 32) : undefined;
     await this.presence.join(client, hello.deviceId, hello.deviceName, hello.deviceKind);
     // 기기 목록에 먼저 넣는다(다른 기기에는 방송으로). 이 기기에는 아래에서 지금 목록을 보낸다
     const lastEventId = hello.lastEventId;
