@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { onServerMessage, sendMascot } from '../../store'
 
 // 웹 화면(아이폰·아이패드 포함)의 캐릭터 띠입니다. PC의 바탕화면 마스코트(Unity)를 휴대폰에서 대신한다.
-// iOS는 다른 앱 위에 캐릭터를 띄울 수 없어서, 대화 목록 맨 아래(입력창 바로 위)에 겹쳐 서서 돌아다닌다.
-//   - 띠는 자리를 차지하지 않는다(투명, 캐릭터와 버튼만 손가락을 받는다). 대화 목록은 띠 높이만큼 아래 여백을 둔다(--stage-h)
+// iOS는 다른 앱 위에 캐릭터를 띄울 수 없어서, 대화 화면 전체를 놀이터로 쓴다(PC 마스코트가 창 윗변에 서는 것처럼).
+//   - 바닥(입력창 바로 위)과 말풍선 윗변(data-platform)이 발판이다. 말풍선 위로 뛰어오르고, 걷다가 끝에서 떨어진다
+//   - 스크롤하면 서 있던 말풍선과 같이 움직이고, 말풍선이 화면 밖으로 나가면 떨어진다
+//   - 끌어서 아무 말풍선 위에 내려놓을 수 있다
+//   - 놀이터는 자리를 차지하지 않는다(투명, 캐릭터와 버튼만 손가락을 받는다). 대화 목록은 바닥 캐릭터 높이만큼 아래 여백을 둔다(--stage-h)
 //   - 휴대폰 키보드가 올라오면 잠깐 숨는다(입력할 때 화면이 좁으니까)
 //   - 노이·시안이 대화방에서 답하는 동안 그 캐릭터는 멈춰 서서 들썩인다(말하는 중)
 //   - 그림: PC 마스코트와 같은 SD 동작 프레임(/characters/body/…)과 표정(/characters/{id}_{표정}.png)
@@ -27,6 +30,13 @@ interface Char {
   flail: boolean
   alarmUntil: number
   talkUntil: number // 대화방에서 답을 쓰는 중(chat.delta)이면 멈춰 서서 들썩인다
+  plat?: Element // 서 있는 말풍선(없으면 바닥)
+}
+interface Plat {
+  el?: Element // 없으면 바닥
+  left: number
+  right: number
+  y: number // 놀이터 바닥에서 발판 윗변까지(px)
 }
 interface Bubble {
   text: string
@@ -36,7 +46,8 @@ interface Bubble {
 
 const H = 104 // 캐릭터 그림 높이(px). 프레임 352×400
 const W = (H * 352) / 400
-export const STAGE = 132 // 띠 높이. 대화 목록이 이만큼 아래 여백을 둔다
+export const STAGE = 118 // 바닥 캐릭터가 차지하는 높이. 대화 목록이 이만큼 아래 여백을 둔다
+const G = 2200 // 중력(px/s²)
 const FRAMES = ['stand', 'walk1', 'walk2', 'walk3', 'walk4', 'sit', 'hang', 'flail', 'droop', 'land1', 'land2']
 const NAMES: Record<Id, string> = { noi: '노이', sian: '시안' }
 const COLORS: Record<Id, string> = { noi: '#ff8cc0', sian: '#73d9ff' }
@@ -164,7 +175,9 @@ export function MascotStage() {
       const dt = Math.min(0.05, (t - last) / 1000)
       last = t
       const width = stage.current?.clientWidth ?? 360
+      height = stage.current?.clientHeight ?? 400
       const now = Date.now()
+      if (now - platsAt > 150) refreshPlats() // 말풍선 목록은 가끔, 서 있는 발판의 위치는 매 프레임(스크롤 따라가기)
       for (const c of Object.values(chars.current)) {
         step(c, dt, now, width)
         draw(c, now)
@@ -185,31 +198,84 @@ export function MascotStage() {
       raf = requestAnimationFrame(tick)
     }
 
+    // ── 발판(말풍선) ──
+    let height = 400
+    let platsAt = 0
+    let plats: Plat[] = []
+    const measure = (el: Element): Plat | undefined => {
+      const sr = stage.current?.getBoundingClientRect()
+      if (!sr || !el.isConnected) return undefined
+      const r = el.getBoundingClientRect()
+      const y = sr.bottom - r.top
+      if (r.width < 70 || y < H * 0.6 || y > sr.height - 24) return undefined // 너무 좁거나, 바닥에 붙었거나, 화면 위로 나간 말풍선
+      return { el, left: r.left - sr.left + 14, right: r.right - sr.left - 14, y }
+    }
+    const refreshPlats = () => {
+      platsAt = Date.now()
+      plats = []
+      for (const el of document.querySelectorAll('[data-platform]')) {
+        const p = measure(el)
+        if (p) plats.push(p)
+      }
+    }
+    const ground = (width: number): Plat => ({ left: W / 2, right: width - W / 2, y: 0 })
+    const under = (c: Char, width: number): Plat => (c.plat && measure(c.plat)) || ground(width)
+
+    const land = (c: Char, p: Plat, now: number) => {
+      const impact = -c.vy
+      c.y = p.y
+      c.plat = p.el
+      c.vx = c.vy = 0
+      c.flail = false
+      c.state = 'land'
+      c.since = now
+      c.next = now + 1500 + Math.random() * 2500
+      if (impact > 1100) react(c.id, 'landed')
+    }
+
+    const jump = (c: Char, p: Plat, now: number) => {
+      // 그 발판 위 한 점까지 포물선으로 뛴다. 꼭대기가 발판보다 40px 위
+      const tx = Math.min(p.right, Math.max(p.left, c.x + (Math.random() - 0.5) * 120))
+      const dy = p.y - c.y
+      const vy = Math.sqrt(2 * G * (Math.max(dy, 0) + 40))
+      const t = (vy + Math.sqrt(Math.max(0, vy * vy - 2 * G * dy))) / G
+      c.vx = (tx - c.x) / t
+      c.vy = vy
+      c.facing = c.vx >= 0 ? 1 : -1
+      c.plat = undefined
+      c.state = 'fall'
+      c.since = now
+    }
+
     const step = (c: Char, dt: number, now: number, width: number) => {
-      const minX = W / 2
-      const maxX = width - W / 2
       if (c.state === 'drag' || c.state === 'gone') return
-      if (c.state === 'fall' || c.y > 0) {
-        if (c.state !== 'fall') c.state = 'fall'
-        c.vy -= 2200 * dt
+      if (c.state === 'fall') {
+        const prevY = c.y
+        c.vy -= G * dt
         c.x += c.vx * dt
         c.y += c.vy * dt
-        if (c.x < minX) { c.x = minX; c.vx = Math.abs(c.vx) * 0.4 }
-        if (c.x > maxX) { c.x = maxX; c.vx = -Math.abs(c.vx) * 0.4 }
-        if (c.y > STAGE - H) { c.y = STAGE - H; c.vy = Math.min(0, c.vy) }
+        if (c.x < W / 2) { c.x = W / 2; c.vx = Math.abs(c.vx) * 0.4 }
+        if (c.x > width - W / 2) { c.x = width - W / 2; c.vx = -Math.abs(c.vx) * 0.4 }
+        if (c.y > height - H * 0.4) { c.y = height - H * 0.4; c.vy = Math.min(0, c.vy) }
         if (Math.abs(c.vx) > 30) c.facing = c.vx > 0 ? 1 : -1
-        if (c.y <= 0) {
-          const impact = -c.vy
-          c.y = 0
-          c.vx = c.vy = 0
-          c.flail = false
-          c.state = 'land'
-          c.since = now
-          c.next = now + 1500 + Math.random() * 2500
-          if (impact > 900) react(c.id, 'landed')
+        if (c.vy <= 0) {
+          // 내려오는 중에 지나친 발판 중 가장 높은 것에 선다
+          let hit: Plat | undefined
+          for (const p of plats) if (p.y <= prevY + 1 && p.y >= c.y && c.x >= p.left && c.x <= p.right && (!hit || p.y > hit.y)) hit = p
+          if (hit) land(c, hit, now)
+          else if (c.y <= 0) land(c, ground(width), now)
         }
         return
       }
+      // 서 있는 중: 발판을 따라간다(스크롤). 발판이 사라졌거나 화면 밖으로 나가면 떨어진다
+      const p = under(c, width)
+      if (c.plat && !p.el) {
+        c.plat = undefined
+        c.state = 'fall'
+        c.vx = c.vy = 0
+        return
+      }
+      c.y = p.y
       const alarm = now < c.alarmUntil
       if (c.state === 'land' && now - c.since > 350) c.state = 'idle'
       if (now < c.talkUntil && !alarm) {
@@ -220,18 +286,29 @@ export function MascotStage() {
       if (alarm && c.state !== 'walk') c.state = 'walk'
       if (c.state === 'walk') {
         c.x += c.facing * (alarm ? 150 : 42) * dt
-        if (c.x < minX || c.x > maxX) {
-          c.x = Math.min(maxX, Math.max(minX, c.x))
+        if (c.x < p.left || c.x > p.right) {
+          if (p.el && !alarm && Math.random() < 0.5) {
+            // 말풍선 끝에서 걸어 내려간다(떨어진다)
+            c.plat = undefined
+            c.state = 'fall'
+            c.vx = c.facing * 60
+            c.vy = 0
+            return
+          }
+          c.x = Math.min(p.right, Math.max(p.left, c.x))
           c.facing = c.facing > 0 ? -1 : 1
         }
       }
       if (now >= c.next && !alarm) {
         c.next = now + 3000 + Math.random() * 5000
         const r = Math.random()
-        if (c.id === 'noi' && r < 0.1) teleport(c, width)
-        else if (r < 0.5) { c.state = 'walk'; c.facing = Math.random() < 0.5 ? 1 : -1 }
+        const jumpy = c.id === 'noi' ? 0.35 : 0.18
+        const reach = plats.filter((q) => q.el !== c.plat && Math.abs(q.y - c.y) < 320 && Math.abs((q.left + q.right) / 2 - c.x) < 260)
+        if (c.id === 'noi' && r < 0.08) teleport(c, width)
+        else if (r < jumpy && (reach.length > 0 || c.plat)) jump(c, reach.length > 0 && (Math.random() < 0.75 || !c.plat) ? reach[Math.floor(Math.random() * reach.length)] : ground(width), now)
+        else if (r < 0.6) { c.state = 'walk'; c.facing = Math.random() < 0.5 ? 1 : -1 }
         else c.state = Math.random() < (c.id === 'sian' ? 0.45 : 0.25) ? 'sit' : 'idle'
-        c.since = now
+        if ((c.state as State) !== 'fall') c.since = now // jump()가 바꿨을 수 있다
       }
     }
 
@@ -241,9 +318,12 @@ export function MascotStage() {
       const el = els.current[c.id]
       el?.animate([{ opacity: 1, filter: 'none' }, { opacity: 0, filter: 'hue-rotate(90deg) blur(2px)' }], { duration: 350, fill: 'forwards' })
       setTimeout(() => {
-        c.x = W / 2 + Math.random() * Math.max(10, width - W)
-        c.y = 30
-        c.vy = 0
+        // 보이는 말풍선 위나 바닥 아무 데로
+        const target = plats.length > 0 && Math.random() < 0.7 ? plats[Math.floor(Math.random() * plats.length)] : ground(width)
+        c.x = target.left + Math.random() * Math.max(1, target.right - target.left)
+        c.y = target.y + 30
+        c.vx = c.vy = 0
+        c.plat = undefined
         c.state = 'fall'
         el?.animate([{ opacity: 0, filter: 'hue-rotate(90deg) blur(2px)' }, { opacity: 1, filter: 'none' }], { duration: 300, fill: 'forwards' })
         react(c.id, 'teleport')
@@ -304,6 +384,7 @@ export function MascotStage() {
     const rect = stage.current!.getBoundingClientRect()
     if (!t.moved && Math.hypot(e.clientX - t.startX, e.clientY - t.startY) > 8) {
       t.moved = true
+      c.plat = undefined
       c.state = 'drag'
       c.since = Date.now()
     }
@@ -323,7 +404,7 @@ export function MascotStage() {
     t.lastT = now
     // 손가락이 옷덜미(머리 위쪽)를 잡은 자리
     c.x = Math.min(rect.width - W / 2, Math.max(W / 2, e.clientX - rect.left))
-    c.y = Math.min(STAGE - H, Math.max(0, rect.bottom - e.clientY - H * 0.8))
+    c.y = Math.min(rect.height - H * 0.4, Math.max(0, rect.bottom - e.clientY - H * 0.8))
     if (Math.abs(t.vx) > 60) c.facing = t.vx > 0 ? 1 : -1
     if (!t.grabSaid && Date.now() - t.grabbedAt > 600) { t.grabSaid = true; react(t.id, 'grab') }
   }
@@ -354,10 +435,10 @@ export function MascotStage() {
     )
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
-      <div className="mx-auto w-full max-w-3xl px-2">
-        <div ref={stage} className="relative select-none overflow-visible" style={{ height: STAGE }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
-          <button className="pointer-events-auto absolute right-1 top-0 z-20 rounded-full px-2 py-0.5 text-xs text-gray-600 hover:text-gray-300" onClick={() => toggle(false)}>
+    <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+      <div className="mx-auto h-full w-full max-w-3xl px-2">
+        <div ref={stage} className="relative h-full select-none" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+          <button className="pointer-events-auto absolute bottom-1 right-1 z-20 rounded-full px-2 py-0.5 text-xs text-gray-600 hover:text-gray-300" onClick={() => toggle(false)}>
             숨기기
           </button>
           {(['sian', 'noi'] as Id[]).map((id) => (
@@ -381,7 +462,7 @@ export function MascotStage() {
               <div
                 key={id}
                 className="absolute z-30 flex items-start gap-2 rounded-xl bg-[#14171f]/95 px-2.5 py-2 text-[13px] leading-snug text-gray-100 shadow-lg ring-1 ring-white/10"
-                style={{ width, left, bottom: H + 6 + c.y + i * 62 }} // 둘이 같이 말하면 위아래로
+                style={{ width, left, bottom: Math.min(H + 6 + c.y + i * 62, (stage.current?.clientHeight ?? 400) - 80) }} // 둘이 같이 말하면 위아래로. 위로 넘치지 않게
               >
                 {b.face && (
                   // 상반신 그림에서 얼굴 부분만(PC 마스코트 말풍선과 같은 자리)

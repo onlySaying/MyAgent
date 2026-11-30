@@ -15,7 +15,7 @@ export function AlertCards() {
         const label = a.kind === 'event' ? '일정' : '할 일'
         const time = new Date(a.at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
         return (
-          <div key={a.id} className="self-center w-full max-w-sm rounded-2xl border border-amber-300/30 bg-amber-950/30 p-3" role="alert">
+          <div key={a.id} data-platform className="self-center w-full max-w-sm rounded-2xl border border-amber-300/30 bg-amber-950/30 p-3" role="alert">
             <div className="flex items-start gap-2">
               <span className="text-xl leading-none">⏰</span>
               <div className="min-w-0 flex-1">

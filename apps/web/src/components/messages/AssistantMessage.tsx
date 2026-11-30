@@ -45,7 +45,7 @@ export function AssistantMessage({ message, continued = false }: { message: Assi
               return <ToolBlock key={i} block={b} />
             case 'text':
               return (
-                <div key={i} className="markdown max-w-full rounded-2xl rounded-tl-sm bg-white/[0.07] px-3.5 py-2 leading-relaxed">
+                <div key={i} data-platform className="markdown max-w-full rounded-2xl rounded-tl-sm bg-white/[0.07] px-3.5 py-2 leading-relaxed">
                   <Markdown remarkPlugins={[remarkGfm]}>{b.text}</Markdown>
                 </div>
               )
