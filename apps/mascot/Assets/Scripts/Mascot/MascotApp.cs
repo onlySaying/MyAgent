@@ -12,7 +12,7 @@ using UnityEngine;
 //   - 전체화면 앱(게임·영상·화면 공유) 앞에서는 숨는다
 public sealed class MascotApp : MonoBehaviour
 {
-    [Serializable] class Config { public string server = "ws://127.0.0.1:55558/ws"; public string web = "http://localhost:55558/"; public float scale = 0.5f; public string body = "sd"; } // body: "sd"(SD 프레임, 기본) 또는 "rig"(부품 리그, 실험 중)
+    [Serializable] class Config { public string server = "ws://127.0.0.1:55558/ws"; public string web = "http://localhost:55558/"; public float scale = 0.5f; }
 
     class Bubble { public string text = ""; public float until; public bool streaming; }
 
@@ -73,7 +73,6 @@ public sealed class MascotApp : MonoBehaviour
             yield return null;
         cam.orthographicSize = Screen.height / 200f;
         Desktop.Refresh(TransparentWindow.Hwnd, force: true);
-        Character.PreferRig = config.body != "sd";
         var main = Desktop.MainFloor(); // 주 모니터 오른쪽 아래에서 시작
         bodies["noi"] = Body.Create("noi", new Vector2(main.x2 - 4.2f, main.y + 2f), config.scale, 10);
         bodies["sian"] = Body.Create("sian", new Vector2(main.x2 - 1.8f, main.y + 2f), config.scale, 0);
@@ -197,7 +196,7 @@ public sealed class MascotApp : MonoBehaviour
         var cursor = (Vector2)cam.ScreenToWorldPoint(new Vector3(screen.x, screen.y, 10));
         var guiPos = new Vector2(screen.x, Screen.height - screen.y);
         Body over = null;
-        foreach (var b in bodies.Values) { if (b.HitTest(cursor)) over = b; b.Look.LookAt(cursor); }
+        foreach (var b in bodies.Values) if (b.HitTest(cursor)) over = b;
         var overMenu = menuOpen && menuRect.Contains(guiPos);
         TransparentWindow.SetClickThrough(over == null && dragging == null && !overMenu); // 캐릭터·메뉴 밖은 뒤 창으로
 

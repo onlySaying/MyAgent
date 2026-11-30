@@ -1,6 +1,5 @@
 {
   "server": "ws://127.0.0.1:55558/ws",
   "web": "http://localhost:55558/",
-  "scale": 0.5,
-  "body": "sd"
+  "scale": 0.5
 }
