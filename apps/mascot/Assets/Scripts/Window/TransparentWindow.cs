@@ -45,6 +45,11 @@ public static class TransparentWindow
     public static int Width { get; private set; } = Screen.width;
     public static int Height { get; private set; } = Screen.height;
     public static event Action OnDisplaysChanged;
+    // 바뀌기 전 창의 위치·크기. 캐릭터의 월드 좌표(창 가운데 기준)를 실제 화면 위치로 되돌려 옮기는 데 쓴다
+    public static int PrevOriginX { get; private set; }
+    public static int PrevOriginY { get; private set; }
+    public static int PrevWidth { get; private set; }
+    public static int PrevHeight { get; private set; }
 
     public static void Init()
     {
@@ -82,6 +87,7 @@ public static class TransparentWindow
         var w = Mathf.RoundToInt(GetSystemMetrics(SM_CXVIRTUALSCREEN) * Scale);
         var h = Mathf.RoundToInt(GetSystemMetrics(SM_CYVIRTUALSCREEN) * Scale);
         if (!force && x == OriginX && y == OriginY && w == Width && h == Height) return false;
+        PrevOriginX = OriginX; PrevOriginY = OriginY; PrevWidth = Width; PrevHeight = Height;
         OriginX = x; OriginY = y; Width = w; Height = h;
         SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW);
         return true;

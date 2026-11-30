@@ -76,22 +76,40 @@ public sealed class MascotApp : MonoBehaviour
         var main = Desktop.MainFloor(); // 주 모니터 오른쪽 아래에서 시작
         bodies["noi"] = Body.Create("noi", new Vector2(main.x2 - 4.2f, main.y + 3f), config.scale, 10);
         bodies["sian"] = Body.Create("sian", new Vector2(main.x2 - 1.8f, main.y + 3f), config.scale, 0);
-        TransparentWindow.OnDisplaysChanged += () =>
-        {
-            // 모니터를 꽂거나 뺐다(싱글 ↔ 듀얼). 창이 다시 맞춰졌으니 지형을 새로 읽고, 사라진 모니터에 있던 캐릭터는 데려온다
-            cam.orthographicSize = Screen.height / 200f;
-            Desktop.Refresh(TransparentWindow.Hwnd, force: true);
-            foreach (var b in bodies.Values)
-            {
-                var x = Desktop.ClampToMonitors(b.Feet.x, 1.5f);
-                if (Mathf.Abs(x - b.Feet.x) > 0.01f) b.TeleportTo(new Vector2(x, Desktop.FloorAt(x) + 0.02f));
-                else b.Fall();
-            }
-        };
+        TransparentWindow.OnDisplaysChanged += () => StartCoroutine(Relocate());
         foreach (var b in bodies.Values)
         {
             var body = b;
             body.OnReaction += r => React(body, r);
+        }
+    }
+
+    System.Collections.IEnumerator Relocate()
+    {
+        // 모니터를 꽂거나 뺐다(싱글 ↔ 듀얼).
+        // 1) 지금 위치를 실제 화면 좌표로 기억한다. 월드 좌표는 창 가운데 기준이라, 창 크기가 바뀌면 그대로 두어도 화면 위치가 튄다
+        var desk = new Dictionary<Body, Vector2>();
+        foreach (var b in bodies.Values)
+            desk[b] = new Vector2(b.Feet.x * 100f + TransparentWindow.PrevWidth / 2f + TransparentWindow.PrevOriginX,
+                                  TransparentWindow.PrevHeight / 2f - b.Feet.y * 100f + TransparentWindow.PrevOriginY);
+        // 2) Unity가 새 창 크기를 반영할 때까지 기다린다(시작할 때와 같은 이유)
+        for (var i = 0; i < 60 && (Screen.width != TransparentWindow.Width || Screen.height != TransparentWindow.Height); i++) yield return null;
+        cam.orthographicSize = Screen.height / 200f;
+        Desktop.Refresh(TransparentWindow.Hwnd, force: true);
+        // 3) 새 좌표로 옮기고, 사라진 모니터에 있던 캐릭터는 남은 화면으로. 둘이 같은 끝으로 몰리면 겹치니 간격을 둔다
+        var placed = new List<float>();
+        foreach (var b in bodies.Values)
+        {
+            var w = Desktop.ScreenPxToWorld(desk[b].x, desk[b].y);
+            b.transform.position = w;
+            var x = Desktop.ClampToMonitors(w.x, 1.5f);
+            var moved = Mathf.Abs(x - w.x) > 0.01f;
+            var gap = b.Look.Width * 0.8f;
+            for (var tries = 0; tries < 6 && placed.Exists(p => Mathf.Abs(p - x) < gap); tries++)
+                x = Desktop.ClampToMonitors(x + (x > 0 ? -gap : gap), 1.5f); // 화면 안쪽으로 한 칸씩
+            placed.Add(x);
+            if (moved || Mathf.Abs(x - w.x) > 0.01f) b.TeleportTo(new Vector2(x, Desktop.FloorAt(x) + 0.02f));
+            else b.Fall();
         }
     }
 
