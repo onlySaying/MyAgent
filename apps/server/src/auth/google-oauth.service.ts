@@ -5,7 +5,8 @@ import path from 'node:path';
 import { AgentPaths } from '../core/agent-paths.js';
 import { Runtime } from '../core/runtime.js';
 
-// Google 로그인(OAuth 2.0)입니다. Google 캘린더·Tasks MCP Server에 붙을 때 씁니다.
+// Google 로그인(OAuth 2.0)입니다. Google 캘린더·Tasks·Gmail MCP Server에 붙을 때 씁니다.
+// 권한(SCOPES)이 늘면 예전 토큰에는 새 권한이 없다 → 로그인 안 된 것으로 보고 다시 로그인을 받는다
 //
 //   ~/.myagent/google-oauth.json   Google Cloud에서 받은 클라이언트(데스크톱 앱) JSON. 주인님이 넣는다. git에 안 올라감
 //   ~/.myagent/google-tokens.json  로그인 뒤 받은 토큰(access + refresh). 여기도 git 밖
@@ -30,6 +31,10 @@ const SCOPES = [
   // Tasks MCP
   'https://www.googleapis.com/auth/tasks.readonly',
   'https://www.googleapis.com/auth/tasks',
+  // Gmail MCP(공식). 읽기·검색, 초안 만들기, 라벨(읽음 표시 등). 보내기 권한(gmail.send)은 받지 않는다: 보내기는 주인님이 Gmail에서
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.compose',
+  'https://www.googleapis.com/auth/gmail.modify',
 ];
 
 interface ClientFile {
@@ -57,7 +62,10 @@ export class GoogleOAuth {
   }
 
   get loggedIn(): boolean {
-    return !!this.readTokens()?.refresh_token;
+    const t = this.readTokens();
+    if (!t?.refresh_token) return false;
+    const granted = new Set((t.scope ?? '').split(' '));
+    return SCOPES.every((s) => granted.has(s)); // 새 권한(예: Gmail)이 추가됐으면 다시 로그인
   }
 
   get loginUrl(): string {
