@@ -67,6 +67,9 @@ public sealed class Body : MonoBehaviour
         var half = Look.Width * 0.35f;
         if (next.x < Desktop.Left + half) { next.x = Desktop.Left + half; vel.x = Mathf.Abs(vel.x) * 0.4f; }
         if (next.x > Desktop.Right - half) { next.x = Desktop.Right - half; vel.x = -Mathf.Abs(vel.x) * 0.4f; }
+        // 모니터 크기가 서로 다르면 가상 화면에 아무 모니터도 없는 빈 곳이 생긴다(예: 가로 모니터 아래). 거기로는 떨어지지 않게
+        var inside = Desktop.ClampToMonitors(next.x, half * 0.5f);
+        if (Mathf.Abs(inside - next.x) > 0.001f && next.y < Desktop.FloorAt(inside) + 3f) { next.x = inside; vel.x = 0; }
         if (next.y > Desktop.Top - Look.Height) { next.y = Desktop.Top - Look.Height; vel.y = Mathf.Min(0, vel.y); }
         // 아래로 지나가는 발판이 있으면 착지
         if (vel.y <= 0)
@@ -95,7 +98,14 @@ public sealed class Body : MonoBehaviour
     {
         var p = Feet;
         // 서 있는 창을 따라간다. 창이 없어졌거나 최소화되면 떨어진다
-        float x1 = Desktop.Left, x2 = Desktop.Right, y = Desktop.FloorY;
+        float x1, x2, y;
+        if (standingOn == IntPtr.Zero)
+        {
+            // 바닥: 지금 x가 있는 모니터의 작업 표시줄 위. 옆 모니터 바닥이 같은 높이로 이어지면 넘어갈 수 있다
+            p.x = Desktop.ClampToMonitors(p.x, Look.Width * 0.3f); // 모니터를 뺐으면 남은 화면으로 데려온다
+            FloorSpan(p.x, out x1, out x2, out y);
+        }
+        else { x1 = Desktop.Left; x2 = Desktop.Right; y = Desktop.FloorAt(p.x); }
         if (standingOn != IntPtr.Zero)
         {
             if (!Desktop.TryGet(standingOn, out var plat)) { Fall(); return; }
@@ -125,6 +135,24 @@ public sealed class Body : MonoBehaviour
         if (Time.time >= nextDecision) Decide();
     }
 
+    static void FloorSpan(float x, out float x1, out float x2, out float y)
+    {
+        var fl = Desktop.Floors;
+        x1 = Desktop.Left; x2 = Desktop.Right; y = Desktop.FloorAt(x);
+        for (var i = 0; i < fl.Count; i++)
+        {
+            if (x < fl[i].x1 || x > fl[i].x2) continue;
+            x1 = fl[i].x1; x2 = fl[i].x2;
+            foreach (var g in fl) // 같은 높이로 붙어 있는 옆 모니터 바닥까지 이어서
+            {
+                if (Mathf.Abs(g.y - fl[i].y) > 0.05f) continue;
+                if (Mathf.Abs(g.x1 - x2) < 0.05f) x2 = g.x2;
+                if (Mathf.Abs(g.x2 - x1) < 0.05f) x1 = g.x1;
+            }
+            return;
+        }
+    }
+
     void Decide()
     {
         nextDecision = Time.time + UnityEngine.Random.Range(3f, 8f);
@@ -140,7 +168,10 @@ public sealed class Body : MonoBehaviour
     {
         alarmUntil = Time.time + seconds;
         if (standingOn != IntPtr.Zero || Now == State.Fall)
-            TeleportTo(new Vector2(Mathf.Clamp(Feet.x, Desktop.Left + 2f, Desktop.Right - 2f), Desktop.FloorY + 0.02f));
+        {
+            var x = Desktop.ClampToMonitors(Feet.x, 2f);
+            TeleportTo(new Vector2(x, Desktop.FloorAt(x) + 0.02f));
+        }
     }
 
     public void Fall()
@@ -159,7 +190,9 @@ public sealed class Body : MonoBehaviour
             var p = Desktop.Platforms[UnityEngine.Random.Range(0, Desktop.Platforms.Count)];
             if (p.x2 - p.x1 > margin * 2) return new Vector2(UnityEngine.Random.Range(p.x1 + margin, p.x2 - margin), p.y + 0.02f);
         }
-        return new Vector2(UnityEngine.Random.Range(Desktop.Left + margin, Desktop.Right - margin), Desktop.FloorY + 0.02f);
+        var f = Desktop.Floors.Count > 0 ? Desktop.Floors[UnityEngine.Random.Range(0, Desktop.Floors.Count)] : Desktop.MainFloor(); // 아무 모니터의 바닥
+        var x = UnityEngine.Random.Range(f.x1 + margin, f.x2 - margin);
+        return new Vector2(x, f.y + 0.02f);
     }
 
     public void TeleportTo(Vector2 target)

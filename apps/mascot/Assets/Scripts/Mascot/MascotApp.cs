@@ -61,21 +61,49 @@ public sealed class MascotApp : MonoBehaviour
         cam.transform.position = new Vector3(0, 0, -10);
         cam.orthographicSize = Screen.height / 200f;
 
+        Connect();
+        StartCoroutine(Spawn());
+    }
+
+    System.Collections.IEnumerator Spawn()
+    {
+        // 창을 모든 모니터 크기로 키운 뒤, Unity가 바뀐 화면 크기를 반영할 때까지 기다렸다가 캐릭터를 만든다.
+        // 기다리지 않으면 옛 크기로 좌표를 계산해 캐릭터가 엉뚱한 모니터나 모니터 사이 빈 곳에 떨어졌다
+        for (var i = 0; i < 60 && TransparentWindow.Active && (Screen.width != TransparentWindow.Width || Screen.height != TransparentWindow.Height); i++)
+            yield return null;
+        cam.orthographicSize = Screen.height / 200f;
         Desktop.Refresh(TransparentWindow.Hwnd, force: true);
-        var right = Desktop.Right;
-        bodies["noi"] = Body.Create("noi", new Vector2(right - 4.2f, Desktop.FloorY + 3f), config.scale, 10);
-        bodies["sian"] = Body.Create("sian", new Vector2(right - 1.8f, Desktop.FloorY + 3f), config.scale, 0);
+        var main = Desktop.MainFloor(); // 주 모니터 오른쪽 아래에서 시작
+        bodies["noi"] = Body.Create("noi", new Vector2(main.x2 - 4.2f, main.y + 3f), config.scale, 10);
+        bodies["sian"] = Body.Create("sian", new Vector2(main.x2 - 1.8f, main.y + 3f), config.scale, 0);
+        TransparentWindow.OnDisplaysChanged += () =>
+        {
+            // 모니터를 꽂거나 뺐다(싱글 ↔ 듀얼). 창이 다시 맞춰졌으니 지형을 새로 읽고, 사라진 모니터에 있던 캐릭터는 데려온다
+            cam.orthographicSize = Screen.height / 200f;
+            Desktop.Refresh(TransparentWindow.Hwnd, force: true);
+            foreach (var b in bodies.Values)
+            {
+                var x = Desktop.ClampToMonitors(b.Feet.x, 1.5f);
+                if (Mathf.Abs(x - b.Feet.x) > 0.01f) b.TeleportTo(new Vector2(x, Desktop.FloorAt(x) + 0.02f));
+                else b.Fall();
+            }
+        };
         foreach (var b in bodies.Values)
         {
             var body = b;
             body.OnReaction += r => React(body, r);
         }
+    }
 
+    void Connect()
+    {
         var deviceId = PlayerPrefs.GetString("deviceId", "");
         if (deviceId.Length == 0) { deviceId = "mascot-" + Guid.NewGuid().ToString("N").Substring(0, 12); PlayerPrefs.SetString("deviceId", deviceId); }
         client = new RealtimeClient(config.server, deviceId);
         client.OnMessage += Handle;
     }
+
+    bool Ready => bodies.Count == 2;
 
     Config LoadConfig()
     {
@@ -131,7 +159,9 @@ public sealed class MascotApp : MonoBehaviour
 
     void Update()
     {
+        if (!Ready) return; // 캐릭터를 만들기 전(화면 크기 맞추는 중)
         client?.Pump();
+        TransparentWindow.CheckDisplays(); // 모니터 구성이 바뀌었으면 창을 다시 맞춘다(2초마다 확인)
         cam.orthographicSize = Screen.height / 200f; // 창 크기가 실행 직후 화면 전체로 바뀐다
         Desktop.Refresh(TransparentWindow.Hwnd);
         var hide = Desktop.FullscreenAppInFront; // 게임·영상·화면 공유 중이면 숨는다
@@ -306,7 +336,7 @@ public sealed class MascotApp : MonoBehaviour
     void OnGUI()
     {
         if (textStyle == null) MakeStyles();
-        if (Desktop.FullscreenAppInFront) return;
+        if (!Ready || Desktop.FullscreenAppInFront) return;
         foreach (var (id, b) in bubbles)
         {
             if (string.IsNullOrEmpty(b.text) || Time.time > b.until) continue;
@@ -365,7 +395,7 @@ public sealed class MascotApp : MonoBehaviour
     Vector2 SpotNear(Vector2 guiPos, float dx)
     {
         var w = cam.ScreenToWorldPoint(new Vector3(guiPos.x, Screen.height - guiPos.y, 10));
-        var x = Mathf.Clamp(w.x + dx, Desktop.Left + 1.5f, Desktop.Right - 1.5f);
+        var x = Desktop.ClampToMonitors(w.x + dx, 1.5f);
         return new Vector2(x, Desktop.GroundBelow(x, w.y, out _) + 0.02f);
     }
 

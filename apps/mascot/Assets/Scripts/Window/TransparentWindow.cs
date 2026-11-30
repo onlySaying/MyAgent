@@ -3,71 +3,88 @@ using System.Runtime.InteropServices;
 using UnityEngine;
 
 // 바탕화면 위에 캐릭터만 보이게 하는 창 처리입니다(Windows 전용, 빌드한 실행 파일에서만).
-//   - 테두리 없는 창을 화면 전체 크기로 띄우고, 카메라 배경(알파 0)을 DWM이 투명하게 그리게 한다
-//   - 항상 위, 작업 표시줄에 안 보임
-//   - 커서가 캐릭터·메뉴 위가 아니면 클릭이 뒤의 창으로 통과(WS_EX_TRANSPARENT)
-//   - 마우스 위치·버튼은 Unity 입력 대신 Win32로 읽는다. 클릭 통과 중에는 창이 마우스 이벤트를 아예 못 받기 때문
-// 에디터에서는 아무것도 하지 않는다(일반 창으로 보인다).
+//   - 테두리 없는 창을 **모든 모니터를 덮는 크기**(가상 화면)로 띄우고, 카메라 배경(알파 0)을 DWM이 투명하게 그리게 한다
+//   - 모니터를 꽂거나 빼면(싱글 ↔ 듀얼) 2초 안에 창 크기를 다시 맞춘다
+//   - 항상 위, 작업 표시줄에 안 보임, 캐릭터·메뉴 밖은 클릭 통과
+//   - 마우스 위치·버튼은 Win32로 읽는다(클릭 통과 중에는 창이 마우스 이벤트를 못 받아서)
+// 에디터에서는 아무것도 하지 않는다(일반 창).
 //
-// 배율(DPI): 이 프로세스에서 Win32가 돌려주는 좌표(커서, 작업 영역, 다른 창 위치)는 Windows 배율(예: 150%)이 적용된
-// 좌표로 온다. 화면은 실제 픽셀이라 Scale(= 실제 높이 / Win32 높이)을 곱해 맞춘다. 처음엔 이걸 몰라 캐릭터가 220px 떠 있었다.
+// 좌표: Win32 화면 좌표(픽셀, 주 모니터 왼쪽 위가 0,0, 보조 모니터는 음수일 수 있음)를 기준으로 쓴다.
+// 배율(DPI): 이 스레드를 Per-Monitor DPI 인식으로 바꿔서 Win32가 실제 픽셀을 돌려주게 한다. 그래도 배율 좌표가 오면
+// (예전 Windows 등) Scale(= 실제 높이 / Win32 높이)을 곱해 맞춘다.
 public static class TransparentWindow
 {
     [StructLayout(LayoutKind.Sequential)] struct Margins { public int left, right, top, bottom; }
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int x, y; }
-    [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
 
     [DllImport("user32.dll")] static extern IntPtr GetActiveWindow();
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hWnd, int nIndex, uint dwNewLong);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref Margins m);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
-    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, ref Rect rect, uint winIni);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
 
     const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
     const uint WS_POPUP = 0x80000000, WS_VISIBLE = 0x10000000;
     const uint WS_EX_LAYERED = 0x00080000, WS_EX_TRANSPARENT = 0x00000020, WS_EX_TOOLWINDOW = 0x00000080;
     static readonly IntPtr HWND_TOPMOST = new(-1);
     const uint SWP_SHOWWINDOW = 0x0040, SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001, SWP_NOACTIVATE = 0x0010;
+    const int SM_CYSCREEN = 1, SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
 
     static IntPtr hwnd;
     static bool clickThrough;
+    static float lastDisplayCheck;
     public static IntPtr Hwnd => hwnd;
     public static bool Active { get; private set; }
+    public static float Scale { get; private set; } = 1f;
+    // 창(=가상 화면)의 Win32 좌표상 위치와 크기(실제 픽셀)
+    public static int OriginX { get; private set; }
+    public static int OriginY { get; private set; }
     public static int Width { get; private set; } = Screen.width;
     public static int Height { get; private set; } = Screen.height;
-    public static float Scale { get; private set; } = 1f;
+    public static event Action OnDisplaysChanged;
 
     public static void Init()
     {
 #if !UNITY_EDITOR && UNITY_STANDALONE_WIN
+        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { } // PER_MONITOR_AWARE_V2: Win32가 실제 픽셀을 돌려준다
         hwnd = GetActiveWindow();
-        Width = Display.main.systemWidth;  // 주 모니터의 실제 해상도(픽셀)
-        Height = Display.main.systemHeight;
-        var logical = GetSystemMetrics(1);
-        Scale = logical > 0 ? Height / (float)logical : 1f;
         SetWindowLong(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
         var m = new Margins { left = -1 }; // 창 전체를 "유리"로: 알파 0인 곳은 뒤가 비친다
         DwmExtendFrameIntoClientArea(hwnd, ref m);
-        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, Width, Height, SWP_SHOWWINDOW);
+        Fit(force: true);
         clickThrough = false;
-        SetClickThrough(true);
         Active = true;
+        SetClickThrough(true);
+        Debug.Log($"[Mascot] 화면: 가상 {OriginX},{OriginY} {Width}x{Height}, Scale {Scale}, 주 모니터 {Display.main.systemWidth}x{Display.main.systemHeight}");
 #endif
     }
 
-    // 화면 아래에서 작업 표시줄이 차지하는 높이(실제 픽셀)
-    public static int TaskbarInset()
+    // 모니터 구성이 바뀌었는지 보고, 바뀌었으면 창을 가상 화면 전체에 다시 맞춘다
+    public static void CheckDisplays()
     {
 #if !UNITY_EDITOR && UNITY_STANDALONE_WIN
-        var r = new Rect();
-        if (SystemParametersInfo(0x0030 /* SPI_GETWORKAREA */, 0, ref r, 0))
-            return Mathf.Max(0, Mathf.RoundToInt((GetSystemMetrics(1) - r.bottom) * Scale));
+        if (Time.unscaledTime - lastDisplayCheck < 2f) return;
+        lastDisplayCheck = Time.unscaledTime;
+        if (Fit(force: false)) OnDisplaysChanged?.Invoke();
 #endif
-        return 0;
+    }
+
+    static bool Fit(bool force)
+    {
+        var logical = GetSystemMetrics(SM_CYSCREEN);
+        Scale = logical > 0 ? Display.main.systemHeight / (float)logical : 1f;
+        if (Mathf.Abs(Scale - 1f) < 0.01f) Scale = 1f;
+        var x = Mathf.RoundToInt(GetSystemMetrics(SM_XVIRTUALSCREEN) * Scale);
+        var y = Mathf.RoundToInt(GetSystemMetrics(SM_YVIRTUALSCREEN) * Scale);
+        var w = Mathf.RoundToInt(GetSystemMetrics(SM_CXVIRTUALSCREEN) * Scale);
+        var h = Mathf.RoundToInt(GetSystemMetrics(SM_CYVIRTUALSCREEN) * Scale);
+        if (!force && x == OriginX && y == OriginY && w == Width && h == Height) return false;
+        OriginX = x; OriginY = y; Width = w; Height = h;
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW);
+        return true;
     }
 
     public static void SetClickThrough(bool through)
@@ -80,12 +97,12 @@ public static class TransparentWindow
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // 항상 위 유지
     }
 
-    // 커서 위치(Unity 화면 좌표: 왼쪽 아래가 0,0, 실제 픽셀)
+    // 커서 위치(Unity 화면 좌표: 창 왼쪽 아래가 0,0, 실제 픽셀)
     public static Vector2 CursorScreen()
     {
 #if !UNITY_EDITOR && UNITY_STANDALONE_WIN
         GetCursorPos(out var p);
-        return new Vector2(p.x * Scale, Height - p.y * Scale);
+        return new Vector2(p.x * Scale - OriginX, Screen.height - (p.y * Scale - OriginY));
 #else
         return Input.mousePosition;
 #endif
