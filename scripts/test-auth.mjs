@@ -35,8 +35,10 @@ r = await fetch(`${BASE}/images/abc`, { headers: REMOTE, redirect: 'manual' });
 check('밖에서 이미지 → 401', r.status === 401, String(r.status));
 r = await fetch(`${BASE}/mcp`, { method: 'POST', headers: { ...REMOTE, 'content-type': 'application/json' }, body: '{}' });
 check('밖에서 /mcp → 403 (쿠키가 있어도 PC에서만)', r.status === 403, String(r.status));
-r = await fetch(`${BASE}/pair`, { headers: REMOTE });
-check('밖에서 /pair 페이지는 열림', r.status === 200, String(r.status));
+r = await fetch(`${BASE}/pair?code=ABCD2345`, { headers: { ...REMOTE, accept: 'text/html' } });
+const pairHtml = await r.text();
+check('밖에서 /pair는 코드 입력 페이지(React 화면 아님)', r.status === 200 && pairHtml.includes('name="code"') && pairHtml.includes('ABCD2345'), String(r.status));
+// 처음엔 200만 봤다가 놓쳤다: React 화면이 /pair를 가로채 흰 화면이 됐다(실제 iPhone에서 발견)
 r = await fetch(`${BASE}/`, { redirect: 'manual' });
 check('이 PC에서 / → 200 (기기 추가 없이)', r.status === 200, String(r.status));
 

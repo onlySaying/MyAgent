@@ -54,7 +54,8 @@ async function bootstrap() {
   if (fs.existsSync(webDist)) {
     app.useStaticAssets(webDist);
     app.use((req: { method: string; path: string }, res: { sendFile: (p: string) => void }, next: () => void) => {
-      if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !req.path.startsWith('/images') && !req.path.startsWith('/mcp') && !path.extname(req.path))
+      if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !req.path.startsWith('/images') && !req.path.startsWith('/mcp') && req.path !== '/pair' && !path.extname(req.path))
+        // /pair는 서버가 직접 만드는 코드 입력 페이지(PairController). React 화면으로 가로채면 쿠키 없는 기기는 JS가 401이라 흰 화면이 된다
         return res.sendFile(path.join(webDist, 'index.html'));
       next();
     });

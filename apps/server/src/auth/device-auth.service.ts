@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { execFile } from 'node:child_process';
+import path from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { MemoryRepository } from '../memory/memory-repository.service.js';
@@ -144,7 +145,9 @@ export class DeviceAuth {
     // tailscale serve 주소(https://<PC>.<tailnet>.ts.net). tailscale이 없으면 null → 화면은 코드만 보여 준다
     if (this.tailnetUrl !== undefined) return Promise.resolve(this.tailnetUrl);
     return new Promise((resolve) => {
-      execFile('tailscale', ['status', '--json'], { timeout: 3000, windowsHide: true }, (err, out) => {
+      // 서버가 Tailscale 설치 전에 켜졌으면 PATH에 없다. Windows는 설치 경로를 직접 쓴다
+      const exe = process.platform === 'win32' ? path.join(process.env.ProgramFiles ?? 'C:/Program Files', 'Tailscale', 'tailscale.exe') : 'tailscale';
+      execFile(exe, ['status', '--json'], { timeout: 3000, windowsHide: true }, (err, out) => {
         let url: string | null = null;
         if (!err) {
           try {

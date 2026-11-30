@@ -1,6 +1,6 @@
 # 설계: 실시간 동기화 + Redis
 
-상태: **A·B단계 구현됨, C단계 구현됨(실제 iPhone 연결 확인 전)** (2026-11-30). D·E는 설계
+상태: **A·B·C단계 구현됨** (2026-11-30, iPhone·iPad 실제 연결 확인). D·E는 설계
 
 ## 0. 지금 있는 것과 없는 것
 
@@ -218,5 +218,14 @@ PC     ─ws─ core(55558) ────┼─ Redis ─────────
 
 - 실패 2개를 먼저 겪었다: (1) 이미지 요청도 /pair로 302를 줘서 fetch가 따라가 200이 됨 → 페이지 요청(`Accept: text/html`)만 302, 나머지는 401 (2) 시험 스크립트가 해제 전에 연결을 닫음 → 시험 고침
 
-### 남은 것
-- 실제 iPhone·iPad 연결: Tailscale 설치, tailnet에서 HTTPS 인증서 켜기, `tailscale serve --bg 55558`
+### 실제 연결 (2026-11-30)
+- Tailscale 설치(PC·iPhone·iPad 같은 계정) → 관리 페이지 DNS에서 HTTPS Certificates, Serve 켜기 → `tailscale serve --bg 55558`
+- 실제 주소로 쿠키 없이: 페이지 302→/pair, `/mcp` 403, 이미지 401 (헤더 흉내가 아니라 진짜 tailscale serve로 확인)
+- iPhone·iPad 페어링 완료. 접속 기기 목록에 iPhone·iPad가 뜨고, Safari를 닫으면 빠진다
+
+### 실제 iPhone에서 찾은 버그: 흰 화면
+- iPhone에서 QR을 찍으면 Safari에 흰 화면만 떴다
+- 원인: React 화면을 내보내는 규칙(확장자 없는 GET → index.html)이 `/pair`까지 가로챘다. 쿠키 없는 기기에서는 React의 JS가 401로 막혀 빈 틀만 남았다
+- 시험이 놓친 이유: `/pair`가 **200인지만** 봤다. index.html도 200이다 → 이제 코드 입력 칸과 코드가 들어 있는지까지 본다
+- 교훈: 상태 코드만 보는 시험은 "다른 페이지가 200으로 나오는" 경우를 못 잡는다. 내용을 확인해야 한다
+- 덤: 서버가 Tailscale 설치 전에 켜져 PATH에 `tailscale`이 없어 QR 주소를 못 찾았다 → Windows는 설치 경로를 직접 쓴다
