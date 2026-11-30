@@ -42,6 +42,7 @@ import { fromStored } from '../conversation/conversation.js';
 import { Compactor } from './compactor.service.js';
 import { CharacterNotes } from '../prompt/character-notes.service.js';
 import { ExpressionJudge } from '../decision/expression-judge.service.js';
+import { TtsService } from '../voice/tts.service.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -99,6 +100,7 @@ export class AgentRunner implements OnApplicationBootstrap {
     private readonly compactor: Compactor,
     private readonly notes: CharacterNotes,
     private readonly expressions: ExpressionJudge,
+    private readonly tts: TtsService,
   ) {
     this.pipeline = new AgentPipeline()
       // 메시지가 대화에 닿기 전에 지나는 관문들입니다(교재 13.3절). Command면 여기서 끝나고 Model을 부르지 않습니다.
@@ -322,6 +324,7 @@ export class AgentRunner implements OnApplicationBootstrap {
       this.repo.saveLine(this.room.at(-1)!);
     });
     this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text, images: imageRefs, caller: msg.caller, device: msg.device });
+    this.tts.userSpoke(msg.device); // 휴대폰에서 보냈으면 목소리도 휴대폰에서
 
     await this.speak(msg, msg.addressed ?? []);
   }
@@ -454,6 +457,7 @@ ${character}` : character;
         const kind = evt.kind === 'assistant' ? 'text' : 'thinking';
         this.store.appendDelta(messageId, kind, evt.text);
         this.hub.broadcast<ChatDeltaData>(MessageType.ChatDelta, { agentId, messageId, kind, text: evt.text });
+        if (kind === 'text') this.tts.delta(agentId, messageId, evt.text); // 문장이 끝나는 대로 목소리로
         break;
       }
       case 'toolStart':
@@ -522,6 +526,7 @@ ${character}` : character;
 
   private endMessage(messageId: string, stopReason: string): void {
     const agentId = this.store.end(messageId, stopReason);
+    this.tts.end(messageId);
     if (agentId) this.hub.broadcast<ChatTurnEndData>(MessageType.ChatTurnEnd, { agentId, messageId, stopReason });
     // 아무것도 쓰지 않은 말풍선(예: 시안의 보고 뒤 노이가 할 말이 없을 때)은 화면에 만들지 않는다.
   }

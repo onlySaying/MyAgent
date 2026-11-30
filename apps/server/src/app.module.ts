@@ -57,6 +57,7 @@ import { GoogleOAuthController } from './auth/google-oauth.controller.js';
 import { CharacterNotes } from './prompt/character-notes.service.js';
 import { ExpressionJudge } from './decision/expression-judge.service.js';
 import { MascotVoice } from './decision/mascot-voice.service.js';
+import { TtsService } from './voice/tts.service.js';
 import { ReminderService } from './remote/reminder.service.js';
 import { AffinityService } from './memory/affinity.service.js';
 import { CommandConsumer } from './realtime/command-consumer.service.js';
@@ -91,6 +92,7 @@ class HealthController {
     AffinityService, // 호감도(쓰다듬기·함께한 날)
     ExpressionJudge, // 마스코트 표정 판정(Haiku, 마스코트가 붙어 있을 때만)
     MascotVoice, // 마스코트 짧은 말(Haiku, 마스코트가 물어볼 때만)
+    TtsService, // 노이·시안의 목소리(GPT-SoVITS 목소리 서버가 켜져 있을 때만)
     CharacterNotes, // 로어북 + 작가 노트(캐릭터 챗 기법)
     Compactor, //    대화 요약: 수동 /compact와 자동 요약이 같이 쓴다
     TurnDirector, // 대화방의 다음 화자를 정한다(보조 Model)

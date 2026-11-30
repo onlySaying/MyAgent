@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { onServerMessage, sendMascot } from '../../store'
+import { enqueueVoice, onSpeaking } from '../../voice-player'
 
 // 웹 화면(아이폰·아이패드 포함)의 캐릭터 띠입니다. PC의 바탕화면 마스코트(Unity)를 휴대폰에서 대신한다.
 // iOS는 다른 앱 위에 캐릭터를 띄울 수 없어서, 대화 화면 전체를 놀이터로 쓴다(PC 마스코트가 창 윗변에 서는 것처럼).
@@ -154,6 +155,9 @@ export function MascotStage() {
           if (i === 0) say(l.agentId, l.text, l.expression)
           else setTimeout(() => say(l.agentId, l.text, l.expression), 1500 + l.text.length * 40)
         })
+      } else if (msg.type === 'mascot.audio') {
+        // 방금 이 화면이 물어본 한마디의 목소리(서버가 물어본 기기에만 보낸다)
+        if (d?.agentId === 'noi' || d?.agentId === 'sian') enqueueVoice(String(d.url), d.agentId)
       } else if (msg.type === 'chat.delta' || msg.type === 'chat.tool') {
         // 대화방에서 답하는 중: 그 캐릭터가 하던 걸 멈추고 선다
         const c = chars.current[d?.agentId as Id]
@@ -167,6 +171,22 @@ export function MascotStage() {
         navigator.vibrate?.(200)
       }
     })
+  }, [])
+
+  // 목소리가 나오는 동안 그 캐릭터가 멈춰 서서 들썩인다
+  useEffect(() => {
+    let timer = 0
+    const off = onSpeaking((id) => {
+      clearInterval(timer)
+      if (id !== 'noi' && id !== 'sian') return
+      const c = chars.current[id]
+      c.talkUntil = Date.now() + 600
+      timer = window.setInterval(() => (c.talkUntil = Date.now() + 600), 400)
+    })
+    return () => {
+      off()
+      clearInterval(timer)
+    }
   }, [])
 
   // ── 움직임(매 프레임) ──

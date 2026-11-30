@@ -8,6 +8,7 @@ import {
   MessageType,
   type Expression,
   type HelperUsageData,
+  type MascotAudioData,
   type MascotEvent,
   type MascotSayData,
   type MascotSayLine,
@@ -19,6 +20,7 @@ import { AgentPaths } from '../core/agent-paths.js';
 import { AffinityService, LEVEL_NAMES } from '../memory/affinity.service.js';
 import { estimateCostUsd } from '../model/model.js';
 import { EVENT_FACES, faceGuide } from './expression-guide.js';
+import { TtsService } from '../voice/tts.service.js';
 import { ProviderRegistry } from '../provider/provider-registry.service.js';
 import { ConnectionHub } from '../realtime/connection-hub.service.js';
 
@@ -100,15 +102,16 @@ export class MascotVoice {
     private readonly agents: AgentHub,
     private readonly affinity: AffinityService,
     private readonly modules: ModuleRef,
+    private readonly tts: TtsService,
   ) {}
   // AgentRunner는 쓸 때 꺼낸다(생성자로 받으면 Runner → … → Router → 이 서비스로 고리가 생길 수 있다)
 
-  react(send: (data: MascotSayData) => void, agentId: string, event: unknown, where: unknown = 'desktop'): void {
+  react(send: (data: MascotSayData) => void, agentId: string, event: unknown, where: unknown = 'desktop', sendAudio?: (data: MascotAudioData) => void): void {
     if (!this.agents.get(agentId) || !MASCOT_EVENTS.includes(event as MascotEvent)) return;
     const now = Date.now();
     if (now - (this.last.get(agentId) ?? 0) < MIN_GAP_MS) return;
     this.last.set(agentId, now);
-    void this.run(send, agentId, event as MascotEvent, where === 'web' ? 'web' : 'desktop');
+    void this.run(send, agentId, event as MascotEvent, where === 'web' ? 'web' : 'desktop', sendAudio);
   }
 
   private persona(agentId: string): string {
@@ -126,7 +129,7 @@ export class MascotVoice {
     return text;
   }
 
-  private async run(send: (data: MascotSayData) => void, agentId: string, event: MascotEvent, where: 'desktop' | 'web'): Promise<void> {
+  private async run(send: (data: MascotSayData) => void, agentId: string, event: MascotEvent, where: 'desktop' | 'web', sendAudio?: (data: MascotAudioData) => void): Promise<void> {
     const me = this.agents.get(agentId)!;
     const sisterId = agentId === 'noi' ? 'sian' : 'noi';
     const sister = this.agents.get(sisterId);
@@ -198,6 +201,8 @@ ${faceGuide(agentId, facesOf(agentId))}${event === 'idle' && sister ? `\n${siste
       for (const l of lines) this.said.set(l.agentId, [...(this.said.get(l.agentId) ?? []), l.text].slice(-12));
       this.log.log(`대사(${agentId}, ${event}, ${where}): ${lines.map((l) => `${l.agentId}: ${l.text}`).join(' / ')}`); // 이상한 말이 나오면 여기서 찾는다
       send({ event, lines });
+      // 글은 바로 보내고 목소리는 만들어지는 대로(1~2초 뒤). 기다리면 대사가 늦게 떠서 대사 파일로 넘어간다
+      if (sendAudio) for (const l of lines) this.tts.line(l.agentId, l.text, (url) => sendAudio({ agentId: l.agentId, event, url }));
     } catch (e) {
       this.log.warn(`마스코트 대사 실패(${agentId}, ${event}): ${e instanceof Error ? e.message : String(e)}`);
     }

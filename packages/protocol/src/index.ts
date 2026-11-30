@@ -88,6 +88,8 @@ export const MessageType = {
   MascotSay: 'mascot.say', //           S→C  { event, lines: [{ agentId, text, expression }] } 그 일에 대한 짧은 말(Haiku가 만든다). 물어본 마스코트에게만
   MascotAffinity: 'mascot.affinity', // S→C  { agentId, level, points, leveledUp } 호감도가 바뀌었다
   ChatExpression: 'chat.expression', // S→C  { agentId, messageId, expression } 그 말을 할 때의 표정. 화면(웹·마스코트)이 붙어 있을 때 판정하고 기록(expression)에도 남긴다
+  ChatAudio: 'chat.audio', //           S→C  { agentId, messageId, seq, url, text, audience } 답의 한 문장을 그 목소리로 읽은 wav(/voice/…). seq 순서로 튼다
+  MascotAudio: 'mascot.audio', //       S→C  { agentId, event, url } 마스코트 한마디(mascot.say)의 목소리. 물어본 기기에만
 
   // 측정
   UsageHelper: 'usage.helper', //    S→C  보조 Model 호출(감독 등)의 Token 사용량. 화면 말풍선에는 안 붙는다. 측정 스크립트가 모은다
@@ -199,6 +201,13 @@ export type MascotEvent = (typeof MASCOT_EVENTS)[number];
 export interface MascotReactData extends AgentRef { event: MascotEvent; where?: 'desktop' | 'web' } // where: PC 바탕화면 마스코트 / 웹 화면(휴대폰)의 캐릭터 띠
 export interface MascotSayLine extends AgentRef { text: string; expression: Expression }
 export interface MascotSayData { event: MascotEvent; lines: MascotSayLine[] }
+// 목소리를 누가 틀까. 같은 PC에서 마스코트와 웹 화면이 둘 다 틀면 소리가 겹친다
+//   remote: 휴대폰·태블릿에서 보낸 말 → 밖의 기기(웹 화면)가 튼다
+//   mascot: PC에서 보냈고 마스코트가 붙어 있다 → 마스코트가 튼다
+//   local:  PC에서 보냈고 마스코트가 없다 → PC의 웹 화면이 튼다
+export type VoiceAudience = 'remote' | 'mascot' | 'local';
+export interface ChatAudioData extends AgentRef { messageId: string; seq: number; url: string; text: string; audience: VoiceAudience }
+export interface MascotAudioData extends AgentRef { event: MascotEvent; url: string }
 export interface MascotAffinityData extends AgentRef { level: number; points: number; leveledUp: boolean }
 
 // ── 밖에서 접속하는 기기 (실시간 동기화 C단계) ──

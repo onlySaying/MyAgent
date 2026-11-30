@@ -2,6 +2,7 @@ import {
   MessageType,
   type AgentState,
   type ChatDeltaData,
+  type ChatAudioData,
   type ChatExpressionData,
   type MascotAlertData,
   type ReminderAction,
@@ -35,6 +36,7 @@ import {
 } from '@myagent/protocol'
 import { create } from 'zustand'
 import { RealtimeClient, defaultSocketUrl, type ConnectionState } from './net/realtime-client'
+import { enqueueVoice } from './voice-player'
 
 // 화면 전체가 함께 보는 상태입니다(zustand).
 // 상태를 바꾸는 건 서버뿐이고, 화면은 서버가 보낸 메시지로 이 상태를 고칩니다(서버 권위).
@@ -263,6 +265,14 @@ export const useApp = create<AppState>((set, get) => {
         const d = msg.data as ReminderResolvedData
         if (d.ok) set({ alerts: get().alerts.filter((a) => a.id !== d.id) })
         else set({ lastError: d.message ?? '알림을 처리하지 못했어요.' })
+        break
+      }
+
+      case MessageType.ChatAudio: {
+        // 답의 한 문장 목소리. 누가 틀지는 서버가 정한 audience로(같은 PC에서 마스코트와 웹이 겹치지 않게)
+        const d = msg.data as ChatAudioData
+        const mine = d.audience === 'remote' ? !get().local : d.audience === 'local' && get().local
+        if (mine) enqueueVoice(d.url, d.agentId)
         break
       }
 

@@ -1,0 +1,185 @@
+import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { MessageType, type ChatAudioData, type VoiceAudience } from '@myagent/protocol';
+import { ConnectionHub } from '../realtime/connection-hub.service.js';
+
+// 노이·시안의 목소리입니다. 답이 흘러나오는 동안 문장이 끝날 때마다 목소리 서버(GPT-SoVITS, scripts/voice/tts_server.py)에
+// 그 문장을 보내 wav를 받고, 모든 기기에 chat.audio로 "이 파일을 틀어라"를 알린다. 답 전체가 끝날 때까지 기다리지 않으니 첫 소리가 빠르다.
+//
+//   - 목소리 서버가 꺼져 있으면 아무것도 하지 않는다(글만). 30초마다 다시 확인한다
+//   - 말로 읽기 어색한 것은 뺀다: 코드 블록, 링크 주소, 마크다운 기호, 이모지. 한 답에서 읽는 글은 MAX_CHARS까지(긴 설명을 다 읽으면 지루하다)
+//   - 순서: 문장마다 합성 시간이 달라도 seq 순서로 방송한다(합성은 한 번에 하나)
+//   - 누가 틀까(audience): 휴대폰에서 보낸 말이면 휴대폰(remote). PC에서 보냈으면 마스코트가 있을 때 마스코트, 없으면 PC 웹 화면.
+//     같은 PC에서 마스코트와 웹 화면이 둘 다 틀면 소리가 겹친다
+//   - 파일은 ~/.myagent/voice/cache/ (저장소 밖). 최근 CACHE_KEEP개만 남긴다. /voice/{파일}로 내보낸다(기기 인증을 거친다)
+
+const TTS_URL = process.env.TTS_URL ?? 'http://127.0.0.1:9880';
+const MAX_CHARS = 400;
+const CACHE_KEEP = 300;
+export const VOICE_CACHE = path.join(os.homedir(), '.myagent', 'voice', 'cache');
+
+interface Utterance {
+  agentId: string;
+  pending: string; // 아직 문장이 안 끝난 글
+  inCode: boolean; // ``` 코드 블록 안
+  spoken: number; // 지금까지 읽은 글자 수
+  seq: number;
+  audience: VoiceAudience;
+}
+
+@Injectable()
+export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly log = new Logger(TtsService.name);
+  private voices = new Set<string>();
+  private timer?: NodeJS.Timeout;
+  private readonly open = new Map<string, Utterance>(); // messageId → 읽는 중인 답
+  private chain: Promise<void> = Promise.resolve(); //   합성은 한 번에 하나, 순서대로
+  private remote = false; //                              마지막 사용자 말이 휴대폰·태블릿에서 왔는지
+
+  constructor(private readonly hub: ConnectionHub) {}
+
+  onApplicationBootstrap(): void {
+    fs.mkdirSync(VOICE_CACHE, { recursive: true });
+    void this.check();
+    this.timer = setInterval(() => void this.check(), 30_000);
+  }
+
+  onApplicationShutdown(): void {
+    clearInterval(this.timer);
+  }
+
+  get available(): boolean {
+    return this.voices.size > 0;
+  }
+
+  private async check(): Promise<void> {
+    try {
+      const r = await fetch(`${TTS_URL}/health`, { signal: AbortSignal.timeout(2000) });
+      const next = new Set(((await r.json()) as { voices: string[] }).voices);
+      if (next.size !== this.voices.size) this.log.log(`목소리 서버: ${[...next].join(', ') || '목소리 없음'}`);
+      this.voices = next;
+    } catch {
+      if (this.voices.size) this.log.log('목소리 서버가 꺼졌습니다(글만 보냅니다)');
+      this.voices = new Set();
+    }
+  }
+
+  // 사용자가 새로 말했다. 어디서 보냈는지로 누가 틀지 정한다
+  userSpoke(device: string | undefined): void {
+    this.remote = !!device;
+  }
+
+  private audience(): VoiceAudience {
+    if (this.remote) return 'remote';
+    for (const c of this.hub.all()) if (c.app === 'mascot') return 'mascot';
+    return 'local';
+  }
+
+  // 답 조각이 왔다(AgentRunner.emit). 문장이 끝난 만큼 읽는다
+  delta(agentId: string, messageId: string, text: string): void {
+    if (!this.voices.has(agentId)) return;
+    let u = this.open.get(messageId);
+    if (!u) {
+      u = { agentId, pending: '', inCode: false, spoken: 0, seq: 0, audience: this.audience() };
+      this.open.set(messageId, u);
+    }
+    u.pending += text;
+    this.drain(messageId, u, false);
+  }
+
+  // 답이 끝났다. 남은 글을 마저 읽는다
+  end(messageId: string): void {
+    const u = this.open.get(messageId);
+    if (!u) return;
+    this.drain(messageId, u, true);
+    this.open.delete(messageId);
+  }
+
+  // 마스코트 한마디(mascot.say)도 소리로. 물어본 기기에만
+  line(agentId: string, text: string, send: (url: string) => void): void {
+    if (!this.voices.has(agentId)) return;
+    const clean = speakable(text);
+    if (!clean) return;
+    this.chain = this.chain.then(async () => {
+      const url = await this.synth(agentId, clean);
+      if (url) send(url);
+    });
+  }
+
+  private drain(messageId: string, u: Utterance, final: boolean): void {
+    for (;;) {
+      // 코드 블록은 통째로 건너뛴다(스트리밍 중에는 닫히는 ```를 기다린다)
+      const fence = u.pending.indexOf('```');
+      const boundary = u.pending.search(/[.!?。！？…~]+(\s|$)|\n/);
+      if (fence >= 0 && (boundary < 0 || fence < boundary)) {
+        const before = u.pending.slice(0, fence);
+        if (!u.inCode && before.trim()) this.say(messageId, u, before);
+        u.inCode = !u.inCode;
+        u.pending = u.pending.slice(fence + 3);
+        continue;
+      }
+      if (boundary < 0) break;
+      const m = u.pending.slice(boundary).match(/^([.!?。！？…~]+|\n)/);
+      const cut = boundary + (m ? m[0].length : 1);
+      const sentence = u.pending.slice(0, cut);
+      u.pending = u.pending.slice(cut);
+      if (!u.inCode) this.say(messageId, u, sentence);
+    }
+    if (final && !u.inCode && u.pending.trim()) this.say(messageId, u, u.pending);
+    if (final) u.pending = '';
+  }
+
+  private say(messageId: string, u: Utterance, raw: string): void {
+    if (u.spoken >= MAX_CHARS) return;
+    const text = speakable(raw);
+    if (!text) return;
+    u.spoken += text.length;
+    const seq = u.seq++;
+    const { agentId, audience } = u;
+    this.chain = this.chain.then(async () => {
+      const url = await this.synth(agentId, text);
+      if (url) this.hub.broadcast<ChatAudioData>(MessageType.ChatAudio, { agentId, messageId, seq, url, text, audience });
+    });
+  }
+
+  private async synth(voice: string, text: string): Promise<string | undefined> {
+    try {
+      const r = await fetch(`${TTS_URL}/tts`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ voice, text }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const name = `${Date.now()}-${randomUUID().slice(0, 8)}.wav`;
+      fs.writeFileSync(path.join(VOICE_CACHE, name), Buffer.from(await r.arrayBuffer()));
+      this.prune();
+      return `/voice/${name}`;
+    } catch (e) {
+      this.log.warn(`목소리 합성 실패(${voice}): ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    }
+  }
+
+  private prune(): void {
+    const files = fs.readdirSync(VOICE_CACHE).filter((f) => f.endsWith('.wav')).sort();
+    for (const f of files.slice(0, Math.max(0, files.length - CACHE_KEEP))) fs.rmSync(path.join(VOICE_CACHE, f), { force: true });
+  }
+}
+
+// 말로 읽을 글만 남긴다
+export function speakable(raw: string): string {
+  const t = raw
+    .replace(/`[^`]*`/g, '') //                       인라인 코드
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1') //     [글](주소) → 글
+    .replace(/https?:\/\/\S+/g, '') //               주소
+    .replace(/^\s*(#{1,6}|[-*+]|\d+[.)]|>)\s+/gm, '') // 제목·목록·인용 기호
+    .replace(/[*_~|#>]/g, '') //                     강조·표 기호
+    .replace(/\p{Extended_Pictographic}/gu, '') //   이모지
+    .replace(/\s+/g, ' ')
+    .trim();
+  return /[\p{L}\p{N}]/u.test(t) ? t : '';
+}

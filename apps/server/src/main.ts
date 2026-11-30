@@ -11,6 +11,7 @@ import { AgentPaths } from './core/agent-paths.js';
 import { AgentSettings } from './core/agent-settings.js';
 import { Runtime } from './core/runtime.js';
 import { DeviceAuth } from './auth/device-auth.service.js';
+import { VOICE_CACHE } from './voice/tts.service.js';
 
 // 서버 시작점입니다. (교재 6장 Program.cs → 8.2절: 작업 폴더와 포트)
 //
@@ -58,6 +59,9 @@ async function bootstrap() {
   if (fs.existsSync(chars)) app.useStaticAssets(chars, { prefix: '/characters/' });
   const mascotData = path.resolve(here, '../../mascot/Assets/StreamingAssets');
   if (fs.existsSync(mascotData)) app.useStaticAssets(mascotData, { prefix: '/mascot-data/' });
+  // 노이·시안 목소리 파일(TtsService가 만든 wav). 저장소 밖 ~/.myagent/voice/cache
+  fs.mkdirSync(VOICE_CACHE, { recursive: true });
+  app.useStaticAssets(VOICE_CACHE, { prefix: '/voice/', maxAge: '1d' });
 
   const webDist = path.resolve(here, '../../web/dist');
   if (fs.existsSync(webDist)) {

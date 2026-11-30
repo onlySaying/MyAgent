@@ -13,6 +13,9 @@ import sys
 import wave
 
 SOVITS = r"C:\Dev\GPT-SoVITS"
+# GPT-SoVITS의 가속 디코더가 CUDA Graph 작업자를 띄우면 GPU를 계속 붙잡아서, 문장 하나에 25초가 걸렸다(끄면 1.5초).
+# 그래픽카드가 하나인 Windows에서는 끈다. GPT-SoVITS를 import하기 전에 정해야 한다
+os.environ.setdefault("CUDAGraph", "0")
 VOICE = os.path.join(os.path.expanduser("~"), ".myagent", "voice")
 
 

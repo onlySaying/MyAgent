@@ -124,7 +124,11 @@ public sealed class MascotApp : MonoBehaviour
         if (deviceId.Length == 0) { deviceId = "mascot-" + Guid.NewGuid().ToString("N").Substring(0, 12); PlayerPrefs.SetString("deviceId", deviceId); }
         client = new RealtimeClient(config.server, deviceId);
         client.OnMessage += Handle;
+        voice = gameObject.AddComponent<VoicePlayer>();
+        voice.Init(config.web);
     }
+
+    VoicePlayer voice; // 노이·시안 목소리(서버의 GPT-SoVITS가 만든 wav)
 
     bool Ready => bodies.Count == 2;
 
@@ -170,6 +174,12 @@ public sealed class MascotApp : MonoBehaviour
                 break;
             case "mascot.alert": Alert(d); break;
             case "mascot.say": OnSay(d); break;
+            case "chat.audio": // 답의 한 문장 목소리. PC에서 보낸 말이고 마스코트가 틀 차례일 때만(웹 화면과 겹치지 않게)
+                if ((string)d?["audience"] == "mascot") voice?.Enqueue((string)d["agentId"], (string)d["url"]);
+                break;
+            case "mascot.audio": // 방금 물어본 한마디의 목소리
+                if (!focus) voice?.Enqueue((string)d?["agentId"], (string)d?["url"]);
+                break;
             case "mascot.affinity":
                 if ((bool?)d?["leveledUp"] == true && bodies.TryGetValue((string)d["agentId"] ?? "", out var lv))
                 {
@@ -197,6 +207,7 @@ public sealed class MascotApp : MonoBehaviour
         foreach (var b in bodies.Values) { b.Look.SetSuppressed(hide); b.Quiet = focus; }
         if (hide) { TransparentWindow.SetClickThrough(true); menuOpen = false; if (chatOpen) CloseChat(); wasLeft = wasRight = false; return; }
         HandleMouse();
+        if (voice?.Speaking is string speaking && bodies.TryGetValue(speaking, out var talker)) talker.Look.Talk(); // 목소리가 나오는 동안 입을 움직인다
         Pomodoro();
         IdleExpressions();
         Chatter();
@@ -768,6 +779,7 @@ public sealed class MascotApp : MonoBehaviour
         {
             ("말 걸기", () => OpenChat(menuTarget)),
             ("웹 채팅 열기", () => Application.OpenURL(config.web)),
+            (voice != null && voice.Enabled ? "목소리 끄기" : "목소리 켜기", () => { if (voice != null) voice.Enabled = !voice.Enabled; }),
             ("여기로 와", () => { var at = menuRect.position; foreach (var b in bodies.Values) b.TeleportTo(SpotNear(at, b == bodies["sian"] ? 1.6f : -1.2f)); }),
             (menuTarget.Look.Id == "noi" ? "노이 순간이동" : "시안 순간이동", () => menuTarget.TeleportTo(menuTarget.RandomSpot())),
             (focus && pomodoroEnd < 0 ? "집중 모드 끄기" : "집중 모드 켜기", () => { focus = !(focus && pomodoroEnd < 0); pomodoroEnd = -1; Say(focus ? "sian" : "noi", focus ? "조용히 있을게." : "이제 떠들어도 되죠?"); }),

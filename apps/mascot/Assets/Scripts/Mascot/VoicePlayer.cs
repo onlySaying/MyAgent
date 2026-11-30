@@ -1,0 +1,73 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Networking;
+
+// 노이·시안 목소리 재생기입니다. 서버가 문장마다 알려 주는 wav(/voice/…)를 받아 온 순서대로 이어서 튼다.
+//   - 받기와 틀기를 나눈다: 앞 문장이 나오는 동안 다음 문장을 미리 받아 둔다(문장 사이가 끊기지 않게)
+//   - 켜기/끄기는 PlayerPrefs("voice")에 기억한다(우클릭 메뉴)
+//   - 지금 말하는 캐릭터를 Speaking으로 알려 준다(입을 움직이고 들썩이게)
+public sealed class VoicePlayer : MonoBehaviour
+{
+    sealed class Item { public string agentId; public string url; public AudioClip clip; public bool done; }
+
+    readonly Queue<Item> queue = new();
+    AudioSource source;
+    Item current;
+    string baseUrl = "http://localhost:55558/";
+
+    public bool Enabled
+    {
+        get => PlayerPrefs.GetInt("voice", 1) == 1;
+        set { PlayerPrefs.SetInt("voice", value ? 1 : 0); if (!value) Stop(); }
+    }
+
+    public string Speaking => current != null && source != null && source.isPlaying ? current.agentId : null;
+
+    public void Init(string web)
+    {
+        baseUrl = web.TrimEnd('/') + "/";
+        source = gameObject.AddComponent<AudioSource>();
+        source.playOnAwake = false;
+        source.spatialBlend = 0f;
+    }
+
+    public void Enqueue(string agentId, string url)
+    {
+        if (!Enabled || string.IsNullOrEmpty(url)) return;
+        var item = new Item { agentId = agentId, url = baseUrl + url.TrimStart('/') };
+        queue.Enqueue(item);
+        StartCoroutine(Fetch(item)); // 바로 받기 시작(앞 문장을 트는 동안)
+    }
+
+    public void Stop()
+    {
+        queue.Clear();
+        current = null;
+        if (source != null) source.Stop();
+    }
+
+    IEnumerator Fetch(Item item)
+    {
+        using var req = UnityWebRequestMultimedia.GetAudioClip(item.url, AudioType.WAV);
+        yield return req.SendWebRequest();
+        if (req.result == UnityWebRequest.Result.Success) item.clip = DownloadHandlerAudioClip.GetContent(req);
+        else Debug.LogWarning($"목소리 받기 실패: {req.error} ({item.url})");
+        item.done = true;
+    }
+
+    void Update()
+    {
+        if (source == null) return;
+        if (current != null && (source.isPlaying || !current.done)) return; // 트는 중, 또는 아직 받는 중
+        if (current != null && current.clip != null && source.clip != current.clip) // 다 받았다 → 튼다
+        {
+            source.clip = current.clip;
+            source.Play();
+            return;
+        }
+        if (current?.clip != null) Destroy(current.clip);
+        current = queue.Count > 0 ? queue.Dequeue() : null;
+    }
+}

@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { useApp } from '../../store'
+import { setVoiceEnabled, voiceEnabled } from '../../voice-player'
 import { Face } from '../Face'
 
 // 맨 위 막대입니다. (교재 6.4·6.5절 Header)
@@ -13,6 +15,7 @@ export function Header({ onOpenSettings }: { onOpenSettings: () => void }) {
   const agents = useApp((s) => s.settings?.agents)
   const status = useStatus()
   const myId = localStorage.getItem('myagent.deviceId')
+  const [voice, setVoice] = useState(voiceEnabled)
 
   return (
     <>
@@ -41,6 +44,17 @@ export function Header({ onOpenSettings }: { onOpenSettings: () => void }) {
         )}
         <button
           className="ml-auto flex h-9 w-9 items-center justify-center rounded-full text-lg text-white/70 hover:bg-white/10 hover:text-white"
+          onClick={() => {
+            setVoiceEnabled(!voice)
+            setVoice(!voice)
+          }}
+          aria-label={voice ? '목소리 끄기' : '목소리 켜기'}
+          title={voice ? '목소리 끄기 (이 기기)' : '목소리 켜기 (이 기기)'}
+        >
+          {voice ? '🔊' : '🔇'}
+        </button>
+        <button
+          className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-white/70 hover:bg-white/10 hover:text-white"
           onClick={onOpenSettings}
           aria-label="설정"
           title="설정"
