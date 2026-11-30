@@ -77,7 +77,7 @@ public sealed class Body : MonoBehaviour
                 return dragVel.magnitude > 12f ? "flail" : "hang"; // 들려 있다. 세게 휘두르면 버둥
             case State.Fall:
                 if (Mathf.Abs(vel.x) > 1f) Look.Face(vel.x > 0 ? 1 : -1);
-                return flailing || vel.y < -14f ? "flail" : "hang";
+                return flailing || vel.y < -3f ? "flail" : "stand"; // 떨어지는 중엔 버둥. "hang"(팔 들기)은 잡혀 있을 때만
             case State.Climb:
                 return Time.time < clingUntil || Feet.y >= climbTo - 0.01f ? "cling" : "climb";
             case State.Walk:
