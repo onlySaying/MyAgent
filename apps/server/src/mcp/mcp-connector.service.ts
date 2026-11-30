@@ -86,7 +86,7 @@ export class McpConnector implements OnApplicationBootstrap, OnApplicationShutdo
         this.clients.set(name, client);
         this.register(name, server, tools);
         client.onclose = () => this.onClosed(name, server);
-        this.log.log(`[MCP] ${name} 연결됨, Tool ${tools.length}개 등록`);
+        this.log.log(`[MCP] ${name} 연결됨, Tool ${tools.length - server.hiddenTools.filter((h) => tools.some((t) => t.name === h)).length}개 등록${server.hiddenTools.length ? ` (숨김: ${server.hiddenTools.join(', ')})` : ''}`);
         return;
       } catch (e) {
         await client.close().catch(() => {});
@@ -121,7 +121,9 @@ export class McpConnector implements OnApplicationBootstrap, OnApplicationShutdo
   private register(name: string, server: McpServerSettings, tools: Tool[]): void {
     const client = this.clients.get(name);
     if (!client) return;
-    const proxies = tools.map((t) => new McpProxyTool(client, name, t, server.toolKinds[t.name] ?? 'other'));
+    const proxies = tools
+      .filter((t) => !server.hiddenTools.includes(t.name)) // 숨긴 Tool은 에이전트에게 보이지도 않게
+      .map((t) => new McpProxyTool(client, name, t, server.toolKinds[t.name] ?? 'other'));
     this.registry.replaceGroup(mcpToolName(name, ''), proxies);
     this.setStatus(name, { name, state: 'connected', tools: proxies.length, transport: server.url ? 'http' : 'stdio' });
   }

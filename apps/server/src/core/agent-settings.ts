@@ -19,6 +19,8 @@ const McpServerSchema = z
     toolKinds: z.record(z.string(), z.enum(['read', 'edit', 'other'])).default({}),
     // Tool 분류(Tool 이름 → read, edit, other). 적지 않은 Tool은 other(늘 묻는다).
     // MCP Server가 스스로 밝히는 정보는 믿을 수 없으므로, Permission 판정에는 사용자가 여기 적은 분류만 씁니다.
+    hiddenTools: z.array(z.string()).default([]),
+    // 아예 등록하지 않을 Tool 이름(예: Gmail의 send_message). 묻기(other)로도 부족한, 에이전트가 쓰면 안 되는 Tool
   })
   .refine((s) => !!s.url !== !!s.command, { message: 'url과 command 중 하나만 적어야 합니다' });
 

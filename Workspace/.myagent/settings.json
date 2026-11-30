@@ -37,14 +37,16 @@
         "create_event": "other", "update_event": "other", "delete_event": "other", "respond_to_event": "other"
       }
     },
-    // Gmail(공식 MCP Server). 메일 찾기·읽기는 묻지 않고, 초안 만들기·라벨 바꾸기는 묻는다. 보내기 도구는 없다(초안만, 보내기는 Gmail에서)
+    // Gmail(공식 MCP Server). 메일 찾기·읽기는 묻지 않고, 그 밖(초안·라벨·휴지통 등)은 늘 묻는다(적지 않은 Tool은 other)
+    // 보내기·답장·전달은 아예 숨긴다: 초안만 써 두고, 보내기는 주인님이 Gmail에서
     "gmail": {
       "url": "https://gmailmcp.googleapis.com/mcp/v1",
       "oauth": "google",
       "toolKinds": {
-        "search_threads": "read", "get_thread": "read", "list_labels": "read", "list_drafts": "read",
-        "create_draft": "other", "label_message": "other", "label_thread": "other", "unlabel_message": "other", "unlabel_thread": "other"
-      }
+        "search_threads": "read", "get_thread": "read", "get_message": "read", "list_labels": "read",
+        "list_drafts": "read", "get_draft": "read", "list_filters": "read"
+      },
+      "hiddenTools": ["send_message", "reply", "forward", "apply_sensitive_thread_label", "apply_sensitive_message_label", "create_filter"]
     },
     "gtasks": {
       "url": "https://tasksmcp.googleapis.com/mcp/v1",
