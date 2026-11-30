@@ -4,6 +4,7 @@ import { MessageSpan } from '../conversation/conversation.js';
 import { estimateCostUsd } from '../model/model.js';
 import { ProviderRegistry } from '../provider/provider-registry.service.js';
 import { ConnectionHub } from '../realtime/connection-hub.service.js';
+import { faceGuide } from './expression-guide.js';
 
 // 마스코트 표정 판정입니다. (docs/design/unity-mascot.md 2절, 방법 C)
 // 에이전트가 한 차례 말을 마치면, 그 말과 직전 몇 줄을 보조 Model(Haiku)에게 주고 표정 하나를 고르게 합니다.
@@ -15,19 +16,8 @@ import { ConnectionHub } from '../realtime/connection-hub.service.js';
 
 const TIMEOUT_MS = 10_000;
 
-// 표정 이름은 "상황" 기준이고, 그림은 캐릭터마다 다르다. 판정 Model도 그걸 알아야 고를 수 있다
-const GUIDE: Record<Expression, string> = {
-  neutral: 'calm, default',
-  happy: 'laughing, delighted',
-  sulky: 'pouting, offended, sulking',
-  surprised: 'surprised, "really?"',
-  flustered: 'embarrassed, blushing, caught off guard by praise or teasing',
-  worried: 'worried, concerned, apologetic',
-  shocked: 'horrified, despair, dark shock (e.g. "delete everything?!")',
-  mischief: 'Noi: looking away innocently after a prank is caught / Sian: one eyebrow raised, "I know what you did"',
-  proud: 'Noi: smug grin, showing off / Sian: quietly satisfied with finished work',
-  sleepy: 'sleepy, yawning, late night',
-};
+// 표정 그림이 실제로 어떻게 생겼는지는 expression-guide.ts(캐릭터마다 다르다).
+// 이름만 주면 shocked(눈가에 그림자가 드리운 절망 얼굴)를 가벼운 놀람에 쓰는 식으로 어긋났다
 
 const SCHEMA = {
   type: 'object',
@@ -60,8 +50,11 @@ export class ExpressionJudge {
     const state = `Two sisters live in the user's PC: Noi (playful, cheeky younger sister) and Sian (calm, dry older sister).
 Pick the facial expression ${agentName} shows while saying the line below.
 
-Expressions:
-${EXPRESSIONS.map((e) => `- ${e}: ${GUIDE[e]}`).join('\n')}
+${agentName}'s faces (what each picture looks like):
+${faceGuide(agentId, EXPRESSIONS)}
+
+Pick the face that matches the feeling of the line itself. Most lines are neutral, happy, or a mild feeling.
+shocked is a dark despair face: only for real disaster (e.g. "everything got deleted"). sleepy only when tired or late at night.
 
 Recent conversation (context only):
 <context>

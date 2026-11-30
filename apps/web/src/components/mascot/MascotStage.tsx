@@ -52,6 +52,12 @@ const FRAMES = ['stand', 'walk1', 'walk2', 'walk3', 'walk4', 'sit', 'hang', 'fla
 const NAMES: Record<Id, string> = { noi: '노이', sian: '시안' }
 const COLORS: Record<Id, string> = { noi: '#ff8cc0', sian: '#73d9ff' }
 const ASK_TIMEOUT = 4000
+// 대사 파일로 말할 때의 얼굴(서버 expression-guide.ts EVENT_FACES 첫 번째, PC 마스코트 Faces와 같다)
+const FALLBACK_FACE: Record<string, string> = {
+  'noi.pet': 'happy', 'sian.pet': 'flustered', 'noi.grab': 'surprised', 'sian.grab': 'surprised',
+  'noi.dizzy': 'worried', 'sian.dizzy': 'sulky', 'noi.thrown': 'surprised', 'sian.thrown': 'surprised',
+  'noi.landed': 'worried', 'sian.landed': 'neutral', 'noi.teleport': 'mischief', 'noi.greet': 'happy',
+}
 const STORAGE = 'mascotStage'
 
 const src = (id: Id, frame: string, facing: number) => `/characters/body/${id}_${frame}_${facing < 0 ? 'l' : 'r'}.png`
@@ -110,7 +116,7 @@ export function MascotStage() {
     const h = new Date().getHours()
     const tod = h >= 5 && h < 11 ? 'morning' : h < 17 ? 'afternoon' : h < 22 ? 'evening' : 'night'
     const line = what === 'greet' ? (pick(`${id}.${tod}`) ?? pick(`${id}.idle`)) : what === 'idle' ? pick(`${id}.idle`) : pick(`${id}.${what}`)
-    if (line) say(id, line)
+    if (line) say(id, line, FALLBACK_FACE[`${id}.${what}`] ?? 'neutral') // 대사 파일의 말에도 상황에 맞는 얼굴
   }
 
   const react = (id: Id, what: string) => {

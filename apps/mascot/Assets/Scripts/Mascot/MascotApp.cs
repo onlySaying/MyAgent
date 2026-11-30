@@ -307,10 +307,21 @@ public sealed class MascotApp : MonoBehaviour
         return h >= 5 && h < 11 ? "morning" : h < 17 ? "afternoon" : h < 22 ? "evening" : "night";
     }
 
+    // 일이 생기자마자 바꾸는 얼굴(서버의 AI 대사가 오면 그 대사의 표정으로 다시 바뀐다. 대사 파일로 말할 때도 이 얼굴).
+    // 서버 expression-guide.ts의 EVENT_FACES 첫 번째와 맞춘다. 예전엔 어지러울 때 절망 얼굴(shocked)이었고,
+    // 벽 타기·순간이동처럼 목록에 없는 일은 전에 짓던 얼굴이 그대로 남아 상황과 어긋났다
     static readonly Dictionary<string, string> Faces = new()
     {
-        ["noi.pet"] = "flustered", ["sian.pet"] = "proud", ["noi.dizzy"] = "shocked", ["sian.dizzy"] = "sulky",
-        ["noi.thrown"] = "surprised", ["sian.thrown"] = "surprised", ["noi.landed"] = "worried", ["sian.landed"] = "neutral",
+        ["noi.pet"] = "happy", ["sian.pet"] = "flustered",
+        ["noi.grab"] = "surprised", ["sian.grab"] = "surprised",
+        ["noi.dizzy"] = "worried", ["sian.dizzy"] = "sulky",
+        ["noi.thrown"] = "surprised", ["sian.thrown"] = "surprised",
+        ["noi.landed"] = "worried", ["sian.landed"] = "neutral",
+        ["noi.climb"] = "proud", ["sian.climb"] = "neutral",
+        ["noi.hang"] = "happy", ["sian.hang"] = "neutral",
+        ["noi.teleport"] = "mischief", ["sian.teleport"] = "neutral",
+        ["noi.greet"] = "happy", ["sian.greet"] = "neutral",
+        ["noi.idle"] = "neutral", ["sian.idle"] = "neutral",
     };
 
     void React(Body b, string what)
