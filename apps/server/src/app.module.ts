@@ -17,7 +17,7 @@ import { OfficeTool } from './tool/tools/office.tool.js';
 import { PcTool } from './tool/tools/pc.tool.js';
 import { MailDraftTool, MailTool } from './tool/tools/mail.tool.js';
 import { WatchTool } from './tool/tools/watch.tool.js';
-import { RouteTool } from './tool/tools/route.tool.js';
+import { MapConfigController, RouteTool } from './tool/tools/route.tool.js';
 import { LocationService } from './remote/location.service.js';
 import { ProactiveService } from './proactive/proactive.service.js';
 import { ProactiveCommand } from './command/commands/proactive.command.js';
@@ -83,7 +83,7 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, ImageController, AgentMcpController, PairController, GoogleOAuthController],
+  controllers: [HealthController, ImageController, AgentMcpController, PairController, GoogleOAuthController, MapConfigController],
   providers: [
     // 서비스 등록입니다. 교재 Program.cs의 Builder.Services.AddSingleton<...>()에 해당합니다.
     // Nest는 @Injectable() 클래스를 기본으로 하나만 만들어 함께 씁니다(Singleton).

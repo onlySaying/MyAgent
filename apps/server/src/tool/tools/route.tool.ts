@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Controller, Get, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -137,6 +137,21 @@ ${spots.map((s, i) => `${String.fromCharCode(65 + i)}. ${s.name} (${s.address})`
       );
     } catch (e) {
       return ToolResult.error(e instanceof Error ? e.message : String(e));
+    }
+  }
+}
+
+// 지도 카드가 카카오맵을 띄울 JavaScript 키(카카오가 브라우저용으로 주는 키, 등록한 웹 주소에서만 동작).
+// 없으면 화면은 OpenStreetMap으로 그린다. 이 주소도 기기 인증(main.ts) 뒤에 있다
+@Controller()
+export class MapConfigController {
+  @Get('map-config')
+  config(): { kakaoJsKey?: string } {
+    try {
+      const k = (JSON.parse(fs.readFileSync(KEY_FILE, 'utf8')) as { jsKey?: string }).jsKey?.trim();
+      return k && /^[0-9a-f]{32}$/i.test(k) ? { kakaoJsKey: k } : {};
+    } catch {
+      return {};
     }
   }
 }
