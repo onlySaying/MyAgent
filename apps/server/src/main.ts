@@ -80,7 +80,7 @@ async function bootstrap() {
     });
     app.use((req: { method: string; path: string }, res: { sendFile: (p: string) => void; setHeader: (k: string, v: string) => void }, next: () => void) => {
       // /pair는 서버가 직접 만드는 코드 입력 페이지(PairController). React 화면으로 가로채면 쿠키 없는 기기는 JS가 401이라 흰 화면이 된다
-      if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !req.path.startsWith('/images') && !req.path.startsWith('/mcp') && req.path !== '/pair' && req.path !== '/map-config' && !req.path.startsWith('/oauth') && !path.extname(req.path)) {
+      if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !req.path.startsWith('/images') && !req.path.startsWith('/mcp') && req.path !== '/pair' && req.path !== '/map-config' && !req.path.startsWith('/push/') && !req.path.startsWith('/oauth') && !path.extname(req.path)) {
         res.setHeader('Cache-Control', 'no-cache');
         return res.sendFile(path.join(webDist, 'index.html'));
       }

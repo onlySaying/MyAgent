@@ -216,6 +216,12 @@ export class AgentRunner implements OnApplicationBootstrap {
     void this.drain();
   }
 
+  // 먼저 말 걸기(enqueueEvent)가 끝나면 그때 한 말을 알려 준다(휴대폰 푸시에 쓴다)
+  private readonly eventListeners = new Set<(label: string, spoken: string[]) => void>();
+  onEventDone(listener: (label: string, spoken: string[]) => void): void {
+    this.eventListeners.add(listener);
+  }
+
   get idle(): boolean {
     return !this.running && this.queue.length === 0;
   }
@@ -320,7 +326,9 @@ export class AgentRunner implements OnApplicationBootstrap {
       this.system('info', `🔔 ${msg.event}`);
       this.room.push({ speaker: EVENT, text: msg.text });
       this.repo.transaction(() => this.repo.saveLine(this.room.at(-1)!));
-      return this.speak(msg, msg.addressed ?? []);
+      await this.speak(msg, msg.addressed ?? []);
+      for (const l of this.eventListeners) l(msg.event, [...this.lastSpoken]);
+      return;
     }
 
     const userMessageId = randomUUID();

@@ -4,6 +4,7 @@ import { EffortLevelSelector } from '../input/EffortLevelSelector'
 import { ModelSelector } from '../input/ModelSelector'
 import { ThinkingToggle } from '../input/ThinkingToggle'
 import { PairedDevices } from './PairedDevices'
+import { PushToggle } from './PushToggle'
 
 // 설정 패널입니다. (교재 6.5절 SettingsPanel)
 // 교재는 여기서 API Key를 입력받지만, 우리는 `ant auth login`으로 로그인한 정보를 쓰므로 인증 상태만 보여 줍니다.
@@ -45,6 +46,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             <span className="block text-xs text-white/45">대화 화면에 모델·Context, 생각, Tool 원래 이름, Token·비용을 보여 줍니다. 이 기기에만 적용돼요.</span>
           </span>
         </label>
+
+        <PushToggle />
 
         {settings?.agents.map((a) => (
           // 에이전트마다 Model·생각·Effort와 읽고 있는 Instruction File(교재 12장)

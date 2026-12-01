@@ -12,6 +12,7 @@ import { ToolRegistry } from '../tool/tool-registry.service.js';
 import { GoogleOAuth } from '../auth/google-oauth.service.js';
 import { describeToday, forecast, mailSearch, news } from './feeds.js';
 import { WatchStore, type Watch } from './watch-store.js';
+import { PushService } from '../remote/push.service.js';
 
 // 노이·시안이 먼저 말을 거는 일입니다. (주인님이 말해야만 움직이던 것을 비서답게)
 //   1. 아침 브리핑: 정해진 시각(기본 8:30) 뒤 처음 화면이 켜져 있을 때 하루 한 번. 오늘 일정·날씨·밤사이 메일을 둘이 만담처럼
@@ -54,6 +55,7 @@ export class ProactiveService implements OnApplicationBootstrap, OnApplicationSh
     private readonly tools: ToolRegistry,
     private readonly agents: AgentHub,
     private readonly google: GoogleOAuth,
+    private readonly push: PushService,
   ) {}
 
   private get cfg() {
@@ -62,6 +64,14 @@ export class ProactiveService implements OnApplicationBootstrap, OnApplicationSh
 
   onApplicationBootstrap(): void {
     if (Runtime.isTeammate || Runtime.role !== 'core' || !this.cfg.enabled) return;
+    // 먼저 말 건 내용을 휴대폰에도(화면을 보고 있으면 서비스 워커가 띄우지 않는다)
+    this.runner.onEventDone((label, spoken) => {
+      const first = spoken[0];
+      if (!first) return;
+      const [who, ...rest] = first.split(': ');
+      const body = rest.join(': ').replace(/\s+/g, ' ').trim();
+      void this.push.send(`${who} · ${label}`, body, { tag: label }).catch(() => {});
+    });
     this.timer = setInterval(() => void this.tick().catch((e) => this.log.warn(`먼저 말 걸기 실패: ${String(e)}`)), EVERY_MS);
   }
 

@@ -5,6 +5,7 @@ import { AgentRunner } from '../agent/agent-runner.service.js';
 import { Runtime } from '../core/runtime.js';
 import { ConnectionHub } from '../realtime/connection-hub.service.js';
 import { ToolRegistry } from '../tool/tool-registry.service.js';
+import { PushService } from './push.service.js';
 
 // 일정·할 일 알림입니다. (꼬미의 "알람"을 Google 캘린더·Tasks와 연결)
 // 1분마다 Google 캘린더(앞으로 3시간)와 Tasks(오늘 시각이 정해진 것)를 읽어서,
@@ -40,6 +41,7 @@ export class ReminderService implements OnApplicationBootstrap, OnApplicationShu
     private readonly agents: AgentHub,
     private readonly hub: ConnectionHub,
     private readonly runner: AgentRunner,
+    private readonly push: PushService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -74,6 +76,7 @@ export class ReminderService implements OnApplicationBootstrap, OnApplicationShu
     this.hub.broadcast<MascotAlertData>(MessageType.MascotAlert, { id: it.id, kind: it.kind, title: it.title, at: it.at.toISOString(), when, minutes });
     this.runner.announce('info', when === 'soon' ? `⏰ ${minutes}분 뒤 ${label}: ${it.title}` : `⏰ 지금 ${label}: ${it.title}`);
     this.log.log(`알림(${when}): ${label} ${it.title}`);
+    void this.push.send('노이 · 알림', when === 'soon' ? `${minutes}분 뒤 ${label}: ${it.title}` : `지금 ${label}: ${it.title}`, { tag: it.id }).catch(() => {});
   }
 
   // /alarm test: 가짜 할 일 알림. 카드의 버튼도 시험할 수 있다([완료]는 Google에 아무것도 하지 않는다)
