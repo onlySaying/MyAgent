@@ -37,15 +37,21 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         for f in files:
             base = os.path.splitext(os.path.basename(f))[0]
+            dst = os.path.join(out, base + ".wav")
+            if os.path.exists(dst):  # 이어서 돌릴 때 이미 한 것은 건너뛴다
+                continue
             st = os.path.join(tmp, base + ".wav")
             subprocess.run([ffmpeg, "-v", "error", "-y", "-i", f, "-ac", "2", "-ar", "44100", st], check=True)  # UVR은 44.1kHz 스테레오를 받는다
             voc, ins = os.path.join(tmp, "voc"), os.path.join(tmp, "ins")
-            pre._path_audio_(st, ins, voc, "wav", False)
-            made = glob.glob(os.path.join(voc, "*.wav"))
+            try:
+                pre._path_audio_(st, ins, voc, "wav", False)
+                made = glob.glob(os.path.join(voc, "*.wav"))
+            except Exception as e:  # 아주 드물게 계산이 깨진다(NaN). 그 조각은 원본을 그대로 쓴다(목록이 어긋나지 않게)
+                print(f"  잔향 제거 실패, 원본 사용: {base} ({e})", flush=True)
+                made = [st]
             if not made:
-                print(f"  실패: {f}", flush=True)
-                continue
-            subprocess.run([ffmpeg, "-v", "error", "-y", "-i", made[0], "-ac", "1", "-ar", "32000", os.path.join(out, base + ".wav")], check=True)
+                made = [st]
+            subprocess.run([ffmpeg, "-v", "error", "-y", "-i", made[0], "-ac", "1", "-ar", "32000", dst], check=True)
             shutil.rmtree(voc, ignore_errors=True)
             shutil.rmtree(ins, ignore_errors=True)
             os.remove(st)
