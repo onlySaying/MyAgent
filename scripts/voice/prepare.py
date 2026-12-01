@@ -27,7 +27,7 @@ VOICE = os.path.join(os.path.expanduser("~"), ".myagent", "voice")
 SKIP_WORDS = ("song", "노래", "sing")
 
 
-def run_uvr(src_dir: str, out_dir: str) -> None:
+def run_uvr(src_dir: str, out_dir: str, sep: str = "hp5") -> None:
     sys.path[:0] = [SOVITS, os.path.join(SOVITS, "tools", "uvr5")]
     os.chdir(SOVITS)
     import torch
@@ -35,7 +35,21 @@ def run_uvr(src_dir: str, out_dir: str) -> None:
 
     os.makedirs(out_dir, exist_ok=True)
     ins_dir = os.path.join(os.path.dirname(out_dir), "instrument")
-    pre = AudioPre(agg=10, model_path=os.path.join(SOVITS, "tools", "uvr5", "uvr5_weights", "HP5_only_main_vocal.pth"), device="cuda", is_half=True)
+    weights = os.path.join(SOVITS, "tools", "uvr5", "uvr5_weights")
+    if sep == "roformer":
+        # BS-Roformer: 느리지만 훨씬 깨끗하다. 배경음악이 목소리만큼 큰 녹음에서 HP5는 잔여물이 남아 학습한 목소리가 지지직거렸다
+        from bsroformer import Roformer_Loader
+
+        ckpt = os.path.join(weights, "model_bs_roformer_ep_317_sdr_12.9755.ckpt")
+        loader = Roformer_Loader(model_path=ckpt, config_path=ckpt[:-5] + ".yaml", device="cuda", is_half=True)
+
+        class _Pre:  # VR(AudioPre)와 같은 모양으로: (입력, 배경 폴더, 목소리 폴더)
+            def _path_audio_(self, inp, ins, voc, fmt, _hp3=False):
+                loader._path_audio_(inp, ins, voc, fmt)
+
+        pre = _Pre()
+    else:
+        pre = AudioPre(agg=10, model_path=os.path.join(weights, "HP5_only_main_vocal.pth"), device="cuda", is_half=True)
     for name in sorted(os.listdir(src_dir)):
         path = os.path.join(src_dir, name)
         if not os.path.isfile(path):
@@ -111,6 +125,7 @@ def main() -> None:
     ap.add_argument("--skip-uvr", action="store_true", help="배경음이 없는 깨끗한 녹음이면 분리를 건너뛴다")
     ap.add_argument("--start", choices=["uvr", "slice", "asr"], default="uvr", help="중간부터 다시(앞 단계 결과를 그대로 쓴다)")
     ap.add_argument("--max-minutes", type=float, default=25, help="학습에 쓸 최대 분량(넘으면 전체에서 고르게 뽑는다)")
+    ap.add_argument("--sep", choices=["hp5", "roformer"], default="hp5", help="배경음 분리 모델. roformer: 느리지만 깨끗(배경음악이 큰 녹음)")
     ap.add_argument("--uvr-worker", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
 
@@ -120,7 +135,7 @@ def main() -> None:
     sliced = os.path.join(work, "sliced")
     os.makedirs(work, exist_ok=True)
     if a.uvr_worker:
-        run_uvr(raw, vocals)
+        run_uvr(raw, vocals, a.sep)
         return
 
     print("[1/4] 배경음 분리")
@@ -133,7 +148,7 @@ def main() -> None:
                 shutil.copy(os.path.join(raw, name), vocals)
     else:
         # 배경음 분리는 따로 프로세스로: 끝나면 모델·버퍼 메모리가 바로 반환된다(같은 프로세스에서 하면 받아쓰기 내내 7GB를 쥐고 있었다)
-        subprocess.run([sys.executable, os.path.abspath(__file__), a.id, "--uvr-worker"], check=True)
+        subprocess.run([sys.executable, os.path.abspath(__file__), a.id, "--uvr-worker", "--sep", a.sep], check=True)
     if a.start in ("uvr", "slice"):
         print("[2/4] 자르기")
         run_slice(vocals, sliced)

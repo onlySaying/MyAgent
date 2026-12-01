@@ -12,6 +12,7 @@
 """
 
 import io
+import re
 import json
 import os
 import sys
@@ -72,8 +73,9 @@ class Req(BaseModel):
     voice: str
     text: str
     speed: float = 1.0
-    top_k: int = 15  # 낮을수록 또박또박(덜 흔들림), 높을수록 표현이 다양
-    temperature: float = 1.0
+    top_k: int | None = None  # 낮을수록 또박또박(덜 흔들림), 높을수록 표현이 다양. 없으면 ref.json의 값(기본 15)
+    temperature: float | None = None  # 없으면 ref.json의 값(기본 1.0)
+    ref: int | None = None  # 시험용: ref.json "alts"의 몇 번째 참고 음성으로 읽을지(분위기 비교)
 
 
 @app.get("/health")
@@ -89,11 +91,16 @@ def tts(req: Req):
     if not text:
         raise HTTPException(400, "empty")
     engine, ref = voices[req.voice]
+    # 문장 끝(. ? ! …)에서만 나눈다. 한 덩어리로 주면 물음표에서 멈춰 뒤를 빼먹고,
+    # 쉼표까지 나누면(cut5) "주인님," 같은 짧은 조각을 따로 읽어 "지니님"처럼 뭉개졌다
+    text = re.sub(r"([.?!…~])\s+", r"\1\n", text)
+    if req.ref is not None and 0 <= req.ref < len(ref.get("alts", [])):
+        ref = {**ref, **ref["alts"][req.ref]}
     with lock:
         sr, audio = next(engine.run({
             "text": text, "text_lang": "auto",  # 한국어 문장에 영어 단어가 섞여도 읽게
             "ref_audio_path": ref["wav"], "prompt_text": ref["text"], "prompt_lang": ref["lang"],
-            "text_split_method": "cut5", "speed_factor": req.speed, "top_k": req.top_k, "top_p": 1.0, "temperature": req.temperature,
+            "text_split_method": "cut0", "speed_factor": req.speed, "top_k": req.top_k or ref.get("top_k", 15), "top_p": 1.0, "temperature": req.temperature or ref.get("temperature", 1.0),
         }))
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
