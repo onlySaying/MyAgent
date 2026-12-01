@@ -23,6 +23,7 @@ os.chdir(COSY)
 sys.path.insert(0, COSY)
 sys.path.insert(0, os.path.join(COSY, "third_party", "Matcha-TTS"))
 
+import librosa  # noqa: E402
 import numpy as np  # noqa: E402
 import soundfile as sf  # noqa: E402
 import uvicorn  # noqa: E402
@@ -40,6 +41,9 @@ SR = model.sample_rate
 lock = threading.Lock()
 
 
+styles: dict[str, dict] = {}  # 목소리마다 기본 말투: {"pitch": 반음, "instruct": "말투 지시"} (ref.json)
+
+
 def load_refs() -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {}
     for vid in ("noi", "sian"):
@@ -48,6 +52,7 @@ def load_refs() -> dict[str, list[dict]]:
             continue
         j = json.load(open(p, encoding="utf-8"))
         alts = [a for a in (j.get("alts") or [{"wav": j["wav"], "text": j["text"]}]) if os.path.exists(a["wav"])]
+        styles[vid] = {"pitch": float(j.get("pitch", 0)), "instruct": j.get("instruct") or ""}
         if alts:
             out[vid] = alts
             print(f"[cosy] {vid}: 참고 음성 {len(alts)}개, 기본 \"{alts[0]['text']}\"", flush=True)
@@ -65,6 +70,8 @@ class Req(BaseModel):
     text: str
     speed: float = 1.0
     ref: int | None = None
+    pitch: float | None = None  # 반음. 음수면 낮게(예: -3). 없으면 ref.json의 pitch
+    instruct: str | None = None  # 말투 지시(예: "Speak in a low, calm, cool voice."). 없으면 ref.json의 instruct
 
 
 @app.get("/health")
@@ -89,17 +96,25 @@ def tts(req: Req):
     if not text:
         raise HTTPException(400, "empty")
     ref = alts[req.ref] if req.ref is not None and 0 <= req.ref < len(alts) else alts[0]
+    st = styles.get(req.voice, {})
+    pitch = req.pitch if req.pitch is not None else st.get("pitch", 0)
+    instruct = req.instruct if req.instruct is not None else st.get("instruct", "")
     audio = None
     with lock:
         for _ in range(3):  # 아주 짧은 문장에서 가끔 소리를 거의 안 만들고 끝나 오류가 난다 → 다시
             try:
-                gen = model.inference_cross_lingual(PROMPT + text, ref["wav"], stream=False, speed=req.speed)
+                if instruct:  # 말투 지시가 있으면 instruct 방식(목소리는 참고 음성, 말투는 지시대로)
+                    gen = model.inference_instruct2(text, f"You are a helpful assistant. {instruct}<|endofprompt|>", ref["wav"], stream=False, speed=req.speed)
+                else:
+                    gen = model.inference_cross_lingual(PROMPT + text, ref["wav"], stream=False, speed=req.speed)
                 audio = np.concatenate([j["tts_speech"].squeeze(0).cpu().numpy() for j in gen])
                 break
             except RuntimeError as e:
                 print(f"[cosy] 다시 시도: {e}", flush=True)
     if audio is None:
         raise HTTPException(500, "synthesis failed")
+    if pitch:  # 음 높낮이만 바꾼다(빠르기는 그대로)
+        audio = librosa.effects.pitch_shift(audio.astype(np.float32), sr=SR, n_steps=pitch)
     buf = io.BytesIO()
     sf.write(buf, audio, SR, format="WAV")
     return Response(buf.getvalue(), media_type="audio/wav")
