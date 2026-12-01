@@ -28,7 +28,12 @@ interface Utterance {
   spoken: number; // 지금까지 읽은 글자 수
   seq: number;
   audience: VoiceAudience;
+  batch: string; // 아직 안 보낸 짧은 문장 묶음(BATCH_CHARS가 되면 한 번에)
 }
+
+// 첫 문장은 바로(첫 소리가 늦지 않게), 그 뒤는 짧은 문장을 이 글자 수까지 묶어 한 번에 만든다.
+// 목소리 서버는 요청마다 고정으로 드는 시간이 있어서(CosyVoice) 문장마다 보내면 문장 사이에 텀이 길었다
+const BATCH_CHARS = 45;
 
 @Injectable()
 export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -83,7 +88,7 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
     if (!this.voices.has(agentId)) return;
     let u = this.open.get(messageId);
     if (!u) {
-      u = { agentId, pending: '', inCode: false, spoken: 0, seq: 0, audience: this.audience() };
+      u = { agentId, pending: '', inCode: false, spoken: 0, seq: 0, audience: this.audience(), batch: '' };
       this.open.set(messageId, u);
     }
     u.pending += text;
@@ -129,7 +134,10 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
       if (!u.inCode) this.say(messageId, u, sentence);
     }
     if (final && !u.inCode && u.pending.trim()) this.say(messageId, u, u.pending);
-    if (final) u.pending = '';
+    if (final) {
+      u.pending = '';
+      this.flush(messageId, u);
+    }
   }
 
   private say(messageId: string, u: Utterance, raw: string): void {
@@ -137,6 +145,14 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
     const text = speakable(raw);
     if (!text) return;
     u.spoken += text.length;
+    u.batch = u.batch ? `${u.batch} ${text}` : text;
+    if (u.seq === 0 || u.batch.length >= BATCH_CHARS) this.flush(messageId, u);
+  }
+
+  private flush(messageId: string, u: Utterance): void {
+    const text = u.batch;
+    if (!text) return;
+    u.batch = '';
     const seq = u.seq++;
     const { agentId, audience } = u;
     this.chain = this.chain.then(async () => {

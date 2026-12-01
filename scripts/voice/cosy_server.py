@@ -36,7 +36,7 @@ VOICE = os.path.join(os.path.expanduser("~"), ".myagent", "voice")
 PORT = int(os.environ.get("TTS_PORT", "9880"))
 PROMPT = "You are a helpful assistant.<|endofprompt|>"
 
-model = AutoModel(model_dir="pretrained_models/Fun-CosyVoice3-0.5B")
+model = AutoModel(model_dir="pretrained_models/Fun-CosyVoice3-0.5B")  # fp16은 빨라지지 않아서 쓰지 않는다
 SR = model.sample_rate
 lock = threading.Lock()
 
@@ -54,6 +54,10 @@ def load_refs() -> dict[str, list[dict]]:
         alts = [a for a in (j.get("alts") or [{"wav": j["wav"], "text": j["text"]}]) if os.path.exists(a["wav"])]
         styles[vid] = {"pitch": float(j.get("pitch", 0)), "instruct": j.get("instruct") or ""}
         if alts:
+            # 참고 음성 분석(특징·토큰·화자 임베딩)은 처음 한 번만 해 둔다. 전에는 문장마다 다시 해서 2~3초씩 더 걸렸다(문장 사이 텀)
+            for i, a in enumerate(alts):
+                a["spk"] = f"{vid}:{i}"
+                model.add_zero_shot_spk("", a["wav"], a["spk"])
             out[vid] = alts
             print(f"[cosy] {vid}: 참고 음성 {len(alts)}개, 기본 \"{alts[0]['text']}\"", flush=True)
         else:
@@ -106,7 +110,7 @@ def tts(req: Req):
                 if instruct:  # 말투 지시가 있으면 instruct 방식(목소리는 참고 음성, 말투는 지시대로)
                     gen = model.inference_instruct2(text, f"You are a helpful assistant. {instruct}<|endofprompt|>", ref["wav"], stream=False, speed=req.speed)
                 else:
-                    gen = model.inference_cross_lingual(PROMPT + text, ref["wav"], stream=False, speed=req.speed)
+                    gen = model.inference_cross_lingual(PROMPT + text, ref["wav"], zero_shot_spk_id=ref["spk"], stream=False, speed=req.speed)
                 audio = np.concatenate([j["tts_speech"].squeeze(0).cpu().numpy() for j in gen])
                 break
             except RuntimeError as e:
