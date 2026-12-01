@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { MessageType, type ChatAudioData, type VoiceAudience } from '@myagent/protocol';
 import { ConnectionHub } from '../realtime/connection-hub.service.js';
+import { takeEmotion, type Emotion } from './emotion-tags.js';
 
 // 노이·시안의 목소리입니다. 답이 흘러나오는 동안 문장이 끝날 때마다 목소리 서버(GPT-SoVITS, scripts/voice/tts_server.py)에
 // 그 문장을 보내 wav를 받고, 모든 기기에 chat.audio로 "이 파일을 틀어라"를 알린다. 답 전체가 끝날 때까지 기다리지 않으니 첫 소리가 빠르다.
@@ -29,6 +30,8 @@ interface Utterance {
   seq: number;
   audience: VoiceAudience;
   batch: string; // 아직 안 보낸 짧은 문장 묶음(BATCH_CHARS가 되면 한 번에)
+  emotion?: Emotion; // 지금 읽는 감정(답 안의 〔걱정〕 표시로 바뀐다). 묶음 하나는 한 감정
+  batchEmotion?: Emotion;
 }
 
 // 첫 문장은 바로(첫 소리가 늦지 않게), 그 뒤는 짧은 문장을 이 글자 수까지 묶어 한 번에 만든다.
@@ -110,10 +113,11 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
   // 마스코트 한마디(mascot.say)도 소리로. 물어본 기기에만
   line(agentId: string, text: string, send: (url: string) => void): void {
     if (!this.voices.has(agentId)) return;
-    const clean = speakable(text);
+    const tagged = takeEmotion(text);
+    const clean = speakable(tagged.text);
     if (!clean) return;
     this.chain = this.chain.then(async () => {
-      const r = await this.synth(agentId, clean);
+      const r = await this.synth(agentId, clean, tagged.emotion);
       if (r) send(r.url);
     });
   }
@@ -145,11 +149,15 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
   }
 
   private say(messageId: string, u: Utterance, raw: string): void {
+    const tagged = takeEmotion(raw);
+    if (tagged.emotion) u.emotion = tagged.emotion;
     if (u.spoken >= MAX_CHARS) return;
-    const text = speakable(raw);
+    const text = speakable(tagged.text);
     if (!text) return;
+    if (u.batch && u.batchEmotion !== u.emotion) this.flush(messageId, u); // 감정이 바뀌면 따로 만든다
     u.spoken += text.length;
     u.batch = u.batch ? `${u.batch} ${text}` : text;
+    u.batchEmotion = u.emotion;
     if (u.seq === 0 || u.batch.length >= BATCH_CHARS) this.flush(messageId, u);
   }
 
@@ -159,18 +167,19 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
     u.batch = '';
     const seq = u.seq++;
     const { agentId, audience } = u;
+    const emotion = u.batchEmotion;
     this.chain = this.chain.then(async () => {
-      const r = await this.synth(agentId, text);
+      const r = await this.synth(agentId, text, emotion);
       if (r) this.hub.broadcast<ChatAudioData>(MessageType.ChatAudio, { agentId, messageId, seq, url: r.url, text, audience, seconds: r.seconds });
     });
   }
 
-  private async synth(voice: string, text: string): Promise<{ url: string; seconds: number } | undefined> {
+  private async synth(voice: string, text: string, emotion?: Emotion): Promise<{ url: string; seconds: number } | undefined> {
     try {
       const r = await fetch(`${TTS_URL}/tts`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ voice, text }),
+        body: JSON.stringify({ voice, text, emotion }),
         signal: AbortSignal.timeout(30_000),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);

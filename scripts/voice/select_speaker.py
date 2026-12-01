@@ -30,7 +30,7 @@ def seconds(path: str) -> float:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("id", choices=["noi", "sian"])
+    ap.add_argument("id")  # noi, sian, 또는 새 목소리를 따로 만들 때 sian2 같은 이름
     ap.add_argument("--max-minutes", type=float, default=30)
     a = ap.parse_args()
 

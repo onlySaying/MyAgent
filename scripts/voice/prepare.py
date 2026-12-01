@@ -121,7 +121,7 @@ def run_asr(sliced: str, out_dir: str) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("id", choices=["noi", "sian"])
+    ap.add_argument("id")  # noi, sian, 또는 새 목소리를 따로 만들 때 sian2 같은 이름
     ap.add_argument("--skip-uvr", action="store_true", help="배경음이 없는 깨끗한 녹음이면 분리를 건너뛴다")
     ap.add_argument("--start", choices=["uvr", "slice", "asr"], default="uvr", help="중간부터 다시(앞 단계 결과를 그대로 쓴다)")
     ap.add_argument("--max-minutes", type=float, default=25, help="학습에 쓸 최대 분량(넘으면 전체에서 고르게 뽑는다)")

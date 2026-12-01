@@ -43,6 +43,7 @@ import { Compactor } from './compactor.service.js';
 import { CharacterNotes } from '../prompt/character-notes.service.js';
 import { ExpressionJudge } from '../decision/expression-judge.service.js';
 import { TtsService } from '../voice/tts.service.js';
+import { TagStreamFilter, stripEmotionTags } from '../voice/emotion-tags.js';
 
 // 사용자 메시지를 대기열에 받아 하나씩 처리하고, 결과를 모든 기기에 방송합니다. (교재 7.3·7.4절 AgentRunner)
 //
@@ -74,6 +75,7 @@ export class AgentRunner implements OnApplicationBootstrap {
   private abort?: AbortController;
   private pending?: { data: PermissionRequestData; decide: (d: PermissionDecision) => void };
   private readonly room: RoomLine[] = [];
+  private readonly tagFilters = new Map<string, TagStreamFilter>(); // messageId → 감정 표시 지우개(화면·기록용)
   // 최근 방 대화 n줄("이름: 말"). 마스코트 대사(MascotVoice)가 분위기를 참고할 때 쓴다
   recentLines(n: number): string[] {
     return this.room.slice(-n).map((l) => `${l.speaker}: ${l.text.slice(0, 300)}`);
@@ -421,7 +423,7 @@ ${character}` : character;
         }
 
         this.agents.notifyContext(); // 이번 차례의 입력 합계로 미터를 고친다
-        const said = spokenText(span);
+        const said = stripEmotionTags(spokenText(span)); // 다른 에이전트·기억·표정 판정에는 표시 없이
         if (said) {
           const messageId = current.messageId;
           this.expressions.judge(agent.id, agent.profile.name, messageId, said, this.room.slice(-4).map((l) => `${l.speaker}: ${l.text}`), (e) => {
@@ -449,7 +451,7 @@ ${character}` : character;
         // 끝 표시 없이 빠져나왔다(오류, 중지). 기록을 고치고 화면의 진행 표시를 닫는다.
         current.agent.session.conversation.repairAfterFailure(current.span);
         this.endMessage(current.messageId, signal.aborted ? 'cancelled' : 'error');
-        this.saveTurn(current.agent, current.span, current.messageId, spokenText(current.span));
+        this.saveTurn(current.agent, current.span, current.messageId, stripEmotionTags(spokenText(current.span)));
         // 중지·오류여도 고쳐서 남은 기록은 저장한다. 안 그러면 다시 켰을 때 메모리와 DB가 어긋난다
       }
       for (const l of this.converseListeners) l(spokenThisTime.join('\n\n'));
@@ -482,9 +484,18 @@ ${character}` : character;
       case 'assistant':
       case 'thinking': {
         const kind = evt.kind === 'assistant' ? 'text' : 'thinking';
-        this.store.appendDelta(messageId, kind, evt.text);
-        this.hub.broadcast<ChatDeltaData>(MessageType.ChatDelta, { agentId, messageId, kind, text: evt.text });
-        if (kind === 'text') this.tts.delta(agentId, messageId, evt.text); // 문장이 끝나는 대로 목소리로
+        let shown = evt.text;
+        if (kind === 'text') {
+          // 감정 표시(〔걱정〕)는 목소리에만 쓰고 화면·기록에서는 지운다
+          let f = this.tagFilters.get(messageId);
+          if (!f) this.tagFilters.set(messageId, (f = new TagStreamFilter()));
+          shown = f.push(evt.text);
+          this.tts.delta(agentId, messageId, evt.text); // 문장이 끝나는 대로 목소리로(표시 포함)
+        }
+        if (shown) {
+          this.store.appendDelta(messageId, kind, shown);
+          this.hub.broadcast<ChatDeltaData>(MessageType.ChatDelta, { agentId, messageId, kind, text: shown });
+        }
         break;
       }
       case 'toolStart':
@@ -530,6 +541,12 @@ ${character}` : character;
         break;
       }
       case 'turnEnd': {
+        const rest = this.tagFilters.get(messageId)?.flush();
+        this.tagFilters.delete(messageId);
+        if (rest) {
+          this.store.appendDelta(messageId, 'text', rest);
+          this.hub.broadcast<ChatDeltaData>(MessageType.ChatDelta, { agentId, messageId, kind: 'text', text: rest });
+        }
         this.endMessage(messageId, evt.stopReason);
         const who = this.agents.get(agentId)?.profile.name ?? agentId;
         if (evt.stopReason === 'refusal') this.system('info', `안전 정책에 따라 ${who}의 답변이 중단되었습니다.`);

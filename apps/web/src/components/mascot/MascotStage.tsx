@@ -60,13 +60,13 @@ const FALLBACK_FACE: Record<string, string> = {
   'noi.dizzy': 'worried', 'sian.dizzy': 'sulky', 'noi.thrown': 'surprised', 'sian.thrown': 'surprised',
   'noi.landed': 'worried', 'sian.landed': 'neutral', 'noi.fell': 'flustered', 'sian.fell': 'neutral', 'noi.teleport': 'mischief', 'noi.greet': 'happy',
 }
-const STORAGE = 'mascotStage2' // 목소리 붙기 전까지는 기본으로 숨김(토큰·메모리 절약). 켜기 버튼으로 다시 켠다
+const STORAGE = 'mascotStage3' // 목소리가 붙어서 다시 기본으로 보인다. 끄기 버튼으로 끄면 그 선택을 기억한다
 
 const src = (id: Id, frame: string, facing: number) => `/characters/body/${id}_${frame}_${facing < 0 ? 'l' : 'r'}.png`
 const face = (id: Id, e: string) => `/characters/${id}_${e}.png`
 
 export function MascotStage() {
-  const [shown, setShown] = useState(() => localStorage.getItem(STORAGE) === 'on')
+  const [shown, setShown] = useState(() => localStorage.getItem(STORAGE) !== 'off')
   const [bubbles, setBubbles] = useState<Partial<Record<Id, Bubble>>>({})
   const stage = useRef<HTMLDivElement>(null)
   const els = useRef<Partial<Record<Id, HTMLImageElement>>>({})
