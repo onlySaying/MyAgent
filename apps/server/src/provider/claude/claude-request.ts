@@ -24,8 +24,9 @@ export function buildParams(request: ModelRequest) {
   return {
     model: request.model.id,
     max_tokens: request.maxTokens,
-    cache_control: { type: 'ephemeral' as const },
-    // 요청의 앞부분(System Prompt, Tool 정의, 앞선 대화)을 서버에 5분 저장해 다시 쓴다(4.3절)
+    cache_control: { type: 'ephemeral' as const, ttl: '1h' as const },
+    // 요청의 앞부분(System Prompt, Tool 정의, 앞선 대화)을 서버에 저장해 다시 쓴다(4.3절)
+    // 1시간: 저장 값은 5분짜리보다 비싸지만(2배 대 1.25배), 대화 사이가 5분 넘게 비면 5분짜리는 매번 새로 저장해서 더 비쌌다
     system: request.systemPrompt ? [{ type: 'text' as const, text: request.systemPrompt }] : undefined,
     tools: request.tools.length > 0 ? request.tools.map(toTool) : undefined,
     tool_choice: request.noToolCalls && request.tools.length > 0 ? { type: 'none' as const } : undefined,

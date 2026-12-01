@@ -26,6 +26,10 @@
   "ports": {
     "agent": 55558
   },
+  // 비용 줄이기(2026-12-01): 대화 기록이 4만 토큰을 넘으면 요약한다(기본 20만이면 한 번 말할 때마다 7만 토큰 넘게 보냈다)
+  "autoCompact": { "threshold": 40000 },
+  // 둘이 늘 같이 말하지 않고 필요할 때만 둘째가 끼어든다. /style로 바꿀 수 있다
+  "director": { "style": "economy" },
   "mcpServers": {
     // Google 캘린더·Tasks(공식 MCP Server). ~/.myagent/google-oauth.json 필요, 처음 한 번 설정 화면에서 Google 로그인
     // 보기는 read(묻지 않음), 만들기·고치기·지우기는 other(항상 묻는다): 밖의 내 계정을 바꾸는 일은 허락 없이 하지 않는다
