@@ -56,7 +56,7 @@ for vid in ("noi", "sian"):
         print(f"[tts] {vid}: 모델 없음, 건너뜀")
         continue
     cfg = TTS_Config({"custom": {
-        "device": "cuda", "is_half": True, "version": "v2",
+        "device": "cuda", "is_half": True, "version": (open(os.path.join(model, "version"), encoding="utf-8").read().strip() if os.path.exists(os.path.join(model, "version")) else "v2"),
         "t2s_weights_path": os.path.join(model, "gpt.ckpt"),
         "vits_weights_path": os.path.join(model, "sovits.pth"),
         "bert_base_path": "GPT_SoVITS/pretrained_models/chinese-roberta-wwm-ext-large",

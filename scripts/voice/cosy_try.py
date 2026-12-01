@@ -69,7 +69,16 @@ def pick_refs(n: int = 3) -> list[tuple[str, str]]:
     return [(w, t) for _, w, t in scored[:n]]
 
 
-refs = pick_refs()
+# REFS=model 이면 목소리 모델의 참고 음성(ref.json alts, 잔향 제거본)을 그대로 쓴다(GPT-SoVITS와 같은 조건으로 비교)
+if os.environ.get("REFS") == "model":
+    import json as _json
+
+    _j = _json.load(open(os.path.join(VOICE, "models", vid, "ref.json"), encoding="utf-8"))
+    refs = [(a["wav"], a["text"]) for a in _j.get("alts", [])][:3] or [(_j["wav"], _j["text"])]
+    out = os.path.join(VOICE, "cache", f"cosy_{vid}_clean")
+    os.makedirs(out, exist_ok=True)
+else:
+    refs = pick_refs()
 model = AutoModel(model_dir="pretrained_models/Fun-CosyVoice3-0.5B")
 import whisper  # noqa: E402
 
