@@ -123,7 +123,7 @@ export class ProactiveService implements OnApplicationBootstrap, OnApplicationSh
     this.log.log('아침 브리핑');
     // 웹 검색은 허락을 묻는 Tool이라, 날씨·뉴스는 서버가 미리 받아 넣는다
     const weather = await forecast(this.cfg.location).then(describeToday).catch((e) => void this.log.warn(`날씨 실패: ${String(e)}`));
-    const headlines = await news().catch((e) => void this.log.warn(`뉴스 실패: ${String(e)}`));
+    const headlines = await news(this.cfg.newsTopics).catch((e) => void this.log.warn(`뉴스 실패: ${String(e)}`));
     this.runner.enqueueEvent(
       '아침 브리핑',
       `[아침 브리핑] 지금은 ${date} ${time}. 주인님께 아침 인사를 하면서 오늘을 짧게 알려 줘. Tool로 직접 확인해:
@@ -131,7 +131,10 @@ export class ProactiveService implements OnApplicationBootstrap, OnApplicationSh
 2) ${weather ? `오늘 날씨(이미 확인함, 검색하지 마): ${weather}` : `${this.cfg.location} 오늘 날씨는 확인하지 못했어. 날씨는 말하지 마`}
 3) 어제부터 온 안 읽은 메일 중 중요해 보이는 것(mail 도구, query "is:unread newer_than:1d category:primary". 광고·뉴스레터·자동 알림은 빼고 사람이 보낸 것 위주, 최대 3개: 누가, 무슨 일로)
 4) 할 일(Tasks)에 오늘 것이 있으면 한두 개
-5) ${headlines ? `오늘 주요 뉴스 제목(이미 받아 옴, 검색하지 마). 이 중 2~3개만 골라 한 줄씩 쉽게:
+5) ${headlines ? `오늘 뉴스(이미 받아 옴, 검색하지 마).
+ - [큰 사건]은 대형 방송사 여러 곳이 다룬 일이야. 이건 꼭 말하고 조금 더 자세히(무슨 일인지, 지금 상황, 주인님 생활에 영향이 있으면 그것까지 2~3문장).
+ - [분야] 뉴스는 분야마다 한 줄씩: 무슨 일이고 주인님한테 왜 상관있는지. 관련 없어 보이면 그 분야는 건너뛰어도 돼.
+ - 제목과 관련 기사 제목에 없는 내용은 지어내지 마.
 ${headlines}` : '뉴스는 받아 오지 못했어. 뉴스는 말하지 마'}
 노이가 먼저 밝게 일정·날씨·할 일을 말하고, 시안이 메일과 뉴스를 정리하듯 받아치는 만담으로. 각자 4~6문장, 표나 긴 목록은 쓰지 마. 확인 못 한 건 못 했다고 하고, 없는 건 지어내지 마.`,
       ['noi', 'sian'],

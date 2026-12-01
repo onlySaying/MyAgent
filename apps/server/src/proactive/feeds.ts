@@ -52,12 +52,47 @@ function sky(code: number): string {
   return '뇌우';
 }
 
-export async function news(): Promise<string> {
-  // Google 뉴스 한국 주요 기사(RSS, 키 없음). 제목만 8개
-  const xml = await (await fetch('https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko', { signal: AbortSignal.timeout(10_000) })).text();
-  const titles = [...xml.matchAll(/<item>[\s\S]*?<title>([^<]+)<\/title>/g)].map((m) => decodeXml(m[1])).slice(0, 8);
-  if (!titles.length) throw new Error('기사 없음');
-  return titles.map((t) => `- ${t}`).join('\n');
+// 뉴스: 큰 사건(대형 방송사 여럿이 다룬 것) + 관심 분야별 1개씩. Google 뉴스 RSS(키 없음)
+// Google 뉴스는 같은 사건의 기사를 묶어서 주고, 묶음 안에 어느 언론사가 다뤘는지가 나온다.
+// 대형 방송사가 2곳 이상 들어 있으면 "큰 사건"으로 본다(묶음에는 최대 5곳만 보이므로 2곳이면 충분히 크게 다룬 것)
+const BROADCASTERS = ['KBS', 'MBC', 'SBS', 'JTBC', 'YTN', '연합뉴스TV', 'MBN', '채널A', 'TV조선'];
+const TOPIC: Record<string, string> = { IT: 'TECHNOLOGY', 과학: 'SCIENCE', 경제: 'BUSINESS', 스포츠: 'SPORTS', 연예: 'ENTERTAINMENT', 건강: 'HEALTH', 세계: 'WORLD' };
+const RSS = 'hl=ko&gl=KR&ceid=KR:ko';
+
+interface Story {
+  title: string;
+  sources: string[]; // 묶음 안 언론사
+  related: string[]; // 묶음 안 다른 기사 제목(무슨 일인지 감을 잡게)
+}
+
+async function feed(url: string): Promise<Story[]> {
+  const xml = await (await fetch(url, { signal: AbortSignal.timeout(10_000) })).text();
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => {
+    const it = m[1];
+    const title = decodeXml(it.match(/<title>([^<]*)<\/title>/)?.[1] ?? '');
+    const desc = decodeXml(it.match(/<description>([\s\S]*?)<\/description>/)?.[1] ?? '');
+    const sources = [...desc.matchAll(/<font color="#6f6f6f">([^<]*)<\/font>/g)].map((x) => x[1]);
+    const related = [...desc.matchAll(/<a [^>]*>([^<]*)<\/a>/g)].map((x) => x[1]).filter((t) => t && !title.startsWith(t)).slice(0, 3);
+    return { title, sources: sources.length ? sources : [it.match(/<source[^>]*>([^<]*)<\/source>/)?.[1] ?? ''], related };
+  });
+}
+
+const casters = (s: Story) => BROADCASTERS.filter((b) => s.sources.some((x) => x.includes(b)));
+
+export async function news(topics: string[] = ['IT', '게임', '경제']): Promise<string> {
+  const top = await feed(`https://news.google.com/rss?${RSS}`);
+  const big = top.filter((s) => casters(s).length >= 2).slice(0, 3);
+  const out: string[] = [];
+  for (const s of big) out.push(`[큰 사건 · 방송사 ${casters(s).join('·')} 등 ${s.sources.length}곳] ${s.title}${s.related.length ? `\n  관련 기사: ${s.related.join(' / ')}` : ''}`);
+  const seen = new Set(out.map((l) => l));
+  for (const t of topics) {
+    const url = TOPIC[t] ? `https://news.google.com/rss/headlines/section/topic/${TOPIC[t]}?${RSS}` : `https://news.google.com/rss/search?q=${encodeURIComponent(`${t} when:1d`)}&${RSS}`;
+    const list = await feed(url).catch(() => [] as Story[]);
+    const pick = list.find((s) => !big.some((b) => b.title === s.title));
+    if (pick && !seen.has(pick.title)) out.push(`[${t}] ${pick.title}${pick.related.length ? `\n  관련 기사: ${pick.related.join(' / ')}` : ''}`);
+  }
+  if (!out.length) throw new Error('기사 없음');
+  return out.join('\n');
 }
 
 function decodeXml(s: string): string {

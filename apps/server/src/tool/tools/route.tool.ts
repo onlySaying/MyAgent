@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import type { AgentSession } from '../../agent/agent-session.service.js';
@@ -21,6 +23,8 @@ const Input = z.object({
 });
 
 const KEY_FILE = path.join(AgentPaths.userConfigDir, 'kakao.json');
+// 지도 카드용 경로 파일(~/.myagent/routes/{id}.json → /routes/{id}.json). 최근 50개만 둔다
+export const ROUTE_DIR = path.join(os.homedir(), '.myagent', 'routes');
 
 interface Spot {
   name: string;
@@ -60,26 +64,41 @@ Driving only (no public transit API); say transit usually takes about 1.5-2x the
       }
       const lines: string[] = [];
       let totalMin = 0;
+      const legs: { coords: [number, number][]; min: number; km: number }[] = [];
       for (let i = 0; i < spots.length - 1; i++) {
         const a = spots[i];
         const b = spots[i + 1];
         const r = await fetch(`https://apis-navi.kakaomobility.com/v1/directions?origin=${a.x},${a.y}&destination=${b.x},${b.y}&priority=RECOMMEND`, { headers: H, signal });
         if (!r.ok) return ToolResult.error(`길찾기 실패(${r.status}): ${(await r.text()).slice(0, 200)}`);
-        const j = (await r.json()) as { routes?: { result_code: number; result_msg: string; summary?: { distance: number; duration: number; fare?: { taxi?: number; toll?: number } } }[] };
+        const j = (await r.json()) as {
+          routes?: { result_code: number; result_msg: string; summary?: { distance: number; duration: number; fare?: { taxi?: number; toll?: number } }; sections?: { roads?: { vertexes: number[] }[] }[] }[];
+        };
         const route = j.routes?.[0];
         if (!route?.summary) {
           lines.push(`${i + 1}. ${a.name} → ${b.name}: 경로 없음(${route?.result_msg ?? '알 수 없음'})`);
           continue;
         }
         const min = Math.round(route.summary.duration / 60);
+        // 지나는 길의 좌표(x,y,x,y…)를 [위도, 경도]로. 너무 많으면 솎는다
+        const pts: [number, number][] = [];
+        for (const sec of route.sections ?? []) for (const road of sec.roads ?? []) for (let k = 0; k + 1 < road.vertexes.length; k += 2) pts.push([road.vertexes[k + 1], road.vertexes[k]]);
+        const step = Math.max(1, Math.ceil(pts.length / 400));
+        legs.push({ coords: pts.filter((_, k) => k % step === 0 || k === pts.length - 1), min, km: route.summary.distance / 1000 });
         totalMin += min;
         const km = (route.summary.distance / 1000).toFixed(1);
         const taxi = route.summary.fare?.taxi ? `, 택시 약 ${route.summary.fare.taxi.toLocaleString()}원` : '';
         const toll = route.summary.fare?.toll ? `, 통행료 ${route.summary.fare.toll.toLocaleString()}원` : '';
         lines.push(`${i + 1}. ${a.name} → ${b.name}: 차로 약 ${min}분, ${km}km${taxi}${toll}`);
       }
+      const id = randomUUID().slice(0, 8);
+      fs.mkdirSync(ROUTE_DIR, { recursive: true });
+      fs.writeFileSync(path.join(ROUTE_DIR, `${id}.json`), JSON.stringify({ stops: spots.map((s) => ({ name: s.name, lat: Number(s.y), lng: Number(s.x) })), legs }));
+      const old = fs.readdirSync(ROUTE_DIR).map((f) => path.join(ROUTE_DIR, f)).sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs);
+      for (const f of old.slice(0, Math.max(0, old.length - 50))) fs.rmSync(f, { force: true });
       return ToolResult.success(
-        `${spots.map((s, i) => `${String.fromCharCode(65 + i)}. ${s.name} (${s.address})`).join('\n')}\n\n${lines.join('\n')}\n합계: 차로 약 ${totalMin}분 (지금 교통 기준. 대중교통은 보통 1.5~2배)`,
+        `지도: /routes/${id}.json
+(경로를 그린 지도가 이 결과 아래 화면에 자동으로 보인다. 지도 파일 주소는 말하지 마)
+${spots.map((s, i) => `${String.fromCharCode(65 + i)}. ${s.name} (${s.address})`).join('\n')}\n\n${lines.join('\n')}\n합계: 차로 약 ${totalMin}분 (지금 교통 기준. 대중교통은 보통 1.5~2배)`,
       );
     } catch (e) {
       return ToolResult.error(e instanceof Error ? e.message : String(e));
