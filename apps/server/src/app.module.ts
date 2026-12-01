@@ -16,6 +16,7 @@ import { PromptBuilder } from './prompt/prompt-builder.service.js';
 import { OfficeTool } from './tool/tools/office.tool.js';
 import { PcTool } from './tool/tools/pc.tool.js';
 import { MailDraftTool, MailTool } from './tool/tools/mail.tool.js';
+import { WatchTool } from './tool/tools/watch.tool.js';
 import { ProactiveService } from './proactive/proactive.service.js';
 import { ProactiveCommand } from './command/commands/proactive.command.js';
 import { ClaudeProvider } from './provider/claude/claude-provider.service.js';
@@ -126,10 +127,11 @@ class HealthController {
     PcTool, // PC 조작(열기·소리·화면 보기)
     MailTool, // Gmail 찾기·읽기(기본 API)
     MailDraftTool, // Gmail 답장 초안(보내기 없음)
+    WatchTool, // 조건 알림(새 메일, 비)
     {
       provide: AGENT_TOOLS,
       useFactory: (...tools) => tools,
-      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool, OfficeTool, PcTool, MailTool, MailDraftTool],
+      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool, OfficeTool, PcTool, MailTool, MailDraftTool, WatchTool],
     },
     // "모든 Tool" 목록입니다. 새 Tool은 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다.
     ToolRegistry,
