@@ -280,7 +280,7 @@ export const useApp = create<AppState>((set, get) => {
           navigator.geolocation.getCurrentPosition(
             (p) => reply({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
             (e) => reply({ error: e.code === e.PERMISSION_DENIED ? '위치 허락 안 됨' : e.code === e.TIMEOUT ? '위치 시간 초과' : '위치를 못 찾음' }),
-            { enableHighAccuracy: true, maximumAge: 60_000, timeout: 5_000 },
+            { enableHighAccuracy: true, maximumAge: 30_000, timeout: 9_000 },
           )
         break
       }

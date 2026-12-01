@@ -11,7 +11,7 @@ import { ConnectionHub } from '../realtime/connection-hub.service.js';
 //   100m 안으로 정확한 답이 오면 바로, 아니면 최대 6초 기다렸다가 받은 것 중 가장 정확한 것
 // 위치는 메모리에만 잠깐(3분) 둔다. 파일·대화 기록에 남기지 않는다.
 
-const WAIT_MS = 6000;
+const WAIT_MS = 10_000; // 휴대폰 GPS는 처음 잡을 때 몇 초 걸린다(5초로는 PC의 대략적인 위치만 오던 일이 있었다)
 const GOOD_M = 100;
 const CACHE_MS = 3 * 60_000;
 
@@ -19,12 +19,13 @@ export interface Here {
   lat: number;
   lng: number;
   accuracy: number;
+  device?: string; // 답한 화면(기기 이름)
 }
 
 @Injectable()
 export class LocationService {
   private readonly log = new Logger(LocationService.name);
-  private readonly waiting = new Map<string, (r: LocationResponseData) => void>();
+  private readonly waiting = new Map<string, (r: LocationResponseData, device?: string) => void>();
   private last?: Here & { at: number };
 
   constructor(private readonly hub: ConnectionHub) {}
@@ -39,9 +40,9 @@ export class LocationService {
     await new Promise<void>((resolve) => {
       let left = targets.length;
       const timer = setTimeout(resolve, WAIT_MS);
-      this.waiting.set(requestId, (r) => {
-        if (typeof r.lat === 'number' && typeof r.lng === 'number') got.push({ lat: r.lat, lng: r.lng, accuracy: r.accuracy ?? 99_999 });
-        else if (r.error) errors.push(r.error);
+      this.waiting.set(requestId, (r, device) => {
+        if (typeof r.lat === 'number' && typeof r.lng === 'number') got.push({ lat: r.lat, lng: r.lng, accuracy: r.accuracy ?? 99_999, device });
+        else if (r.error) errors.push(`${device ?? '화면'}: ${r.error}`);
         left--;
         if (got.some((g) => g.accuracy <= GOOD_M) || left <= 0) {
           clearTimeout(timer);
@@ -54,11 +55,11 @@ export class LocationService {
     if (!got.length) return `위치를 받지 못했습니다${errors.length ? `(${[...new Set(errors)].join(', ')})` : ''}. 휴대폰 화면에서 위치 허락이 켜져 있는지 확인이 필요합니다.`;
     const best = got.sort((a, b) => a.accuracy - b.accuracy)[0];
     this.last = { ...best, at: Date.now() };
-    this.log.log(`위치 받음(오차 약 ${Math.round(best.accuracy)}m, 답한 화면 ${got.length}개)`);
+    this.log.log(`위치 받음(${best.device ?? '화면'}, 오차 약 ${Math.round(best.accuracy)}m, 답한 화면 ${got.length}개${errors.length ? `, 못 준 화면: ${errors.join(' / ')}` : ''})`);
     return best;
   }
 
-  resolve(r: LocationResponseData): void {
-    this.waiting.get(r.requestId)?.(r);
+  resolve(r: LocationResponseData, device?: string): void {
+    this.waiting.get(r.requestId)?.(r, device);
   }
 }

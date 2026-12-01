@@ -213,7 +213,7 @@ export class MessageRouter {
       case MessageType.LocationResponse:
         // 위치 요청(location.request)에 화면이 답했다. 이 PC나 페어링한 기기만
         if (!(client.local || client.pairedId) || typeof data.requestId !== 'string') return;
-        this.location.resolve(data as unknown as LocationResponseData);
+        this.location.resolve(data as unknown as LocationResponseData, client.device ? `${client.device.name}(${client.device.kind})` : undefined);
         return;
 
       case MessageType.ChatCancel:
