@@ -44,7 +44,13 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
   private voices = new Set<string>();
   private timer?: NodeJS.Timeout;
   private readonly open = new Map<string, Utterance>(); // messageId → 읽는 중인 답
-  private chain: Promise<void> = Promise.resolve(); //   합성은 한 번에 하나, 순서대로
+  // 합성은 한 번에 하나(목소리 서버도 하나씩 만든다). 마스코트 한마디는 우선(prio): 긴 답을 만드는 동안 뒤로 밀리면
+  // 마스코트가 기다리다 글을 버린 뒤에 목소리만 한참 늦게 나왔다. 같은 답의 문장끼리는 순서를 지킨다
+  private readonly jobs: { prio: boolean; run: () => Promise<void> }[] = [];
+  private busy = false;
+  // 최근 답의 목소리(다시 읽기용): messageId → 문장들
+  private readonly said = new Map<string, { agentId: string; url: string; text: string; seconds: number }[]>();
+  private lastSaid?: string;
   private remote = false; //                              마지막 사용자 말이 휴대폰·태블릿에서 왔는지
 
   constructor(private readonly hub: ConnectionHub) {}
@@ -107,7 +113,7 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
     // 이 답의 목소리는 여기까지라고 알린다. 화면은 모으던 조각을 기다리지 않고 바로 틀기 시작한다
     const { agentId, audience } = u;
     const seq = u.seq++;
-    this.chain = this.chain.then(() => this.hub.broadcast<ChatAudioData>(MessageType.ChatAudio, { agentId, messageId, seq, url: '', text: '', audience, last: true }));
+    this.push(false, async () => this.hub.broadcast<ChatAudioData>(MessageType.ChatAudio, { agentId, messageId, seq, url: '', text: '', audience, last: true }));
   }
 
   // 마스코트 한마디(mascot.say)도 소리로. 물어본 기기에만
@@ -116,7 +122,7 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
     const tagged = takeEmotion(text);
     const clean = speakable(tagged.text);
     if (!clean) return;
-    this.chain = this.chain.then(async () => {
+    this.push(true, async () => {
       const r = await this.synth(agentId, clean, tagged.emotion);
       if (r) send(r.url);
     });
@@ -168,10 +174,56 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
     const seq = u.seq++;
     const { agentId, audience } = u;
     const emotion = u.batchEmotion;
-    this.chain = this.chain.then(async () => {
+    this.push(false, async () => {
       const r = await this.synth(agentId, text, emotion);
-      if (r) this.hub.broadcast<ChatAudioData>(MessageType.ChatAudio, { agentId, messageId, seq, url: r.url, text, audience, seconds: r.seconds });
+      if (!r) return;
+      this.hub.broadcast<ChatAudioData>(MessageType.ChatAudio, { agentId, messageId, seq, url: r.url, text, audience, seconds: r.seconds });
+      this.remember(messageId, { agentId, url: r.url, text, seconds: r.seconds });
     });
+  }
+
+  private push(prio: boolean, run: () => Promise<void>): void {
+    if (prio) {
+      let i = 0;
+      while (i < this.jobs.length && this.jobs[i].prio) i++;
+      this.jobs.splice(i, 0, { prio, run });
+    } else this.jobs.push({ prio, run });
+    void this.pump();
+  }
+
+  private async pump(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      for (let j = this.jobs.shift(); j; j = this.jobs.shift()) {
+        try {
+          await j.run();
+        } catch (e) {
+          this.log.warn(`목소리 작업 실패: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private remember(messageId: string, item: { agentId: string; url: string; text: string; seconds: number }): void {
+    const list = this.said.get(messageId) ?? [];
+    list.push(item);
+    this.said.set(messageId, list);
+    this.lastSaid = messageId;
+    while (this.said.size > 30) this.said.delete(this.said.keys().next().value as string);
+  }
+
+  // "다시 읽어줘": 마지막 답(또는 지정한 답)의 목소리를 그대로 다시 튼다. 새로 만들지 않는다(모델·합성 비용 없음)
+  // 물어본 쪽에서 나오게: 마스코트면 마스코트, PC 웹이면 웹, 휴대폰이면 휴대폰
+  replay(audience: VoiceAudience, messageId?: string): boolean {
+    const id = messageId ?? this.lastSaid;
+    const list = id ? this.said.get(id) : undefined;
+    if (!id || !list?.length) return false;
+    const rid = `${id}:replay:${Date.now()}`;
+    list.forEach((a, seq) => this.hub.broadcast<ChatAudioData>(MessageType.ChatAudio, { agentId: a.agentId, messageId: rid, seq, url: a.url, text: a.text, audience, seconds: a.seconds, last: seq === list.length - 1 }));
+    return true;
   }
 
   private async synth(voice: string, text: string, emotion?: Emotion): Promise<{ url: string; seconds: number } | undefined> {

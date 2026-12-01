@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json.Linq;
@@ -177,8 +177,11 @@ public sealed class MascotApp : MonoBehaviour
             case "chat.audio": // 답의 한 문장 목소리. PC에서 보낸 말이고 마스코트가 틀 차례일 때만(웹 화면과 겹치지 않게)
                 if ((string)d?["audience"] == "mascot") voice?.Enqueue((string)d["agentId"], (string)d["url"]);
                 break;
-            case "mascot.audio": // 방금 물어본 한마디의 목소리
-                if (!focus) voice?.Enqueue((string)d?["agentId"], (string)d?["url"]);
+            case "mascot.audio": // 방금 물어본 한마디의 목소리. 기다리다 지쳐 글을 버린 대사면 목소리도 버린다(글 없이 목소리만 나오지 않게)
+                {
+                    var key = (string)d?["agentId"] + "|" + (string)d?["event"];
+                    if (!focus && shownAt.TryGetValue(key, out var t0) && Time.time - t0 < 60f) voice?.Enqueue((string)d?["agentId"], (string)d?["url"]);
+                }
                 break;
             case "mascot.affinity":
                 if ((bool?)d?["leveledUp"] == true && bodies.TryGetValue((string)d["agentId"] ?? "", out var lv))
@@ -280,6 +283,7 @@ public sealed class MascotApp : MonoBehaviour
     readonly List<string[]> duets = new();
     readonly Dictionary<string, string> lastLine = new();
     readonly Dictionary<string, (string what, float at)> waiting = new(); // 서버 답을 기다리는 중(캐릭터별)
+    readonly Dictionary<string, float> shownAt = new(); // 화면에 띄운 대사(캐릭터|사건 → 시각). 목소리는 띄운 대사에만 튼다
     readonly Dictionary<string, float> lastAsk = new();
     readonly Queue<(string id, string text, string face, float at)> queued = new(); // 두 번째 줄(받아치기)은 조금 뒤에
     const float AskTimeout = 4f; // 이 안에 서버 답이 없으면 대사 파일로(Haiku 답은 보통 1~2초, 길면 4초)
@@ -387,6 +391,7 @@ public sealed class MascotApp : MonoBehaviour
             if (asker == null) return;
         }
         waiting.Remove(asker);
+        foreach (var l in arr) shownAt[(string)l["agentId"] + "|" + evt] = Time.time;
         // 만담(banter)은 3~4줄. 앞 줄을 다 읽을 시간만큼 기다렸다가 다음 줄(목소리도 앞 줄이 끝나야 나온다)
         var at = Time.time;
         string prev = null;

@@ -18,6 +18,7 @@ import { AgentRunner } from '../agent/agent-runner.service.js';
 import { MessageSpan } from '../conversation/conversation.js';
 import { AgentPaths } from '../core/agent-paths.js';
 import { AffinityService, LEVEL_NAMES } from '../memory/affinity.service.js';
+import { stripEmotionTags } from '../voice/emotion-tags.js';
 import { estimateCostUsd } from '../model/model.js';
 import { EVENT_FACES, faceGuide } from './expression-guide.js';
 import { TtsService } from '../voice/tts.service.js';
@@ -202,7 +203,7 @@ ${faceGuide(agentId, facesOf(agentId))}${duo && sister ? `\n${sister.profile.nam
       const lines: MascotSayLine[] = parsed.lines
         .filter((l) => (l.speaker === agentId || l.speaker === sisterId) && l.text.trim())
         .slice(0, event === 'banter' ? 4 : 2)
-        .map((l) => ({ agentId: l.speaker, text: l.text.trim().slice(0, 80), expression: facesOf(l.speaker).includes(l.expression) ? l.expression : facesOf(l.speaker)[0] }));
+        .map((l) => ({ agentId: l.speaker, text: stripEmotionTags(l.text).trim().slice(0, 80), expression: facesOf(l.speaker).includes(l.expression) ? l.expression : facesOf(l.speaker)[0] }));
       // 최근에 한 말과 똑같으면 버린다(마스코트가 대사 파일로 대신한다). Model이 지시를 어기고 되풀이할 때가 있었다
       if (lines.length === 0 || lines.some((l) => (this.said.get(l.agentId) ?? []).includes(l.text))) return;
       for (const l of lines) this.said.set(l.agentId, [...(this.said.get(l.agentId) ?? []), l.text].slice(-12));

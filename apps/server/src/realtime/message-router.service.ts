@@ -40,7 +40,7 @@ import { ReminderService } from '../remote/reminder.service.js';
 import { LocationService } from '../remote/location.service.js';
 
 // MessageRouter가 연결에게 바라는 것. 보통 연결(ClientConnection)과 게이트웨이를 거쳐 온 요청(RemoteClient, D단계)이 둘 다 맞춘다
-export type ClientLike = Pick<ClientConnection, 'send' | 'close' | 'local' | 'pairedId' | 'device' | 'teammate'> & { readonly id: string };
+export type ClientLike = Pick<ClientConnection, 'send' | 'close' | 'local' | 'pairedId' | 'device' | 'teammate' | 'app'> & { readonly id: string };
 import { ConnectionHub } from './connection-hub.service.js';
 import { compareIds, forReplay, isEventId } from './event-bus.js';
 import { PresenceService } from '../presence/presence.service.js';
@@ -49,11 +49,15 @@ import { MemoryRepository } from '../memory/memory-repository.service.js';
 import QRCode from 'qrcode';
 import { AffinityService } from '../memory/affinity.service.js';
 import { MascotVoice } from '../decision/mascot-voice.service.js';
+import { TtsService } from '../voice/tts.service.js';
 
 const MODE_LABEL: Record<PermissionModeName, string> = { manual: '수동(매번 묻기)', acceptEdits: '편집 자동 허용', plan: '계획' };
 
 // 어느 에이전트의 Model 설정인지 data.agentId로 정하는 종류들입니다. 대화·Mode·Permission은 방 전체라 agentId가 없습니다.
 const AGENT_SCOPED = new Set<string>([MessageType.SettingsSelectModel, MessageType.SettingsSetThinking, MessageType.SettingsSetEffort]);
+
+// 다시 읽어 달라는 짧은 말(문장 전체가 이것일 때만). 예: 다시 읽어줘, 한 번 더 말해 줘, 다시 들려줘
+const REPLAY = /^(@\S+\s*)?(다시|한\s?번\s?더|또)\s*(읽어|말해|들려)\s*(줘|주세요|줄래|줄래요|봐)?[.!?~]*$/;
 
 @Injectable()
 export class MessageRouter {
@@ -81,6 +85,7 @@ export class MessageRouter {
     private readonly reminders: ReminderService,
     private readonly voice: MascotVoice,
     private readonly location: LocationService,
+    private readonly tts: TtsService,
   ) {
     this.team.onUnexpectedExit((name, code) =>
       // Teammate가 보고 없이 죽으면 그 사실을 보고처럼 방에 넣는다. 시안이 계속 기다리지 않고 판단할 수 있게.
@@ -176,8 +181,16 @@ export class MessageRouter {
         if (typeof images === 'string') return fail(images);
         // 대기열에 넣고 바로 돌아온다. 진행 상황은 chat.* 방송으로 간다.
         const d = client.device;
+        // "다시 읽어줘": 노이·시안에게 묻지 않고 마지막 답의 목소리를 그대로 다시 튼다(물어본 기기에서)
+        if (REPLAY.test(text.trim()) && images.length === 0) {
+          const audience = client.app === 'mascot' ? 'mascot' : d && d.kind !== 'pc' ? 'remote' : 'local';
+          if (!this.tts.replay(audience)) fail('다시 읽을 목소리가 없어요(목소리 서버가 꺼져 있었거나 아직 답이 없어요).');
+          return;
+        }
         this.affinity.talked(this.agents.all().map((a) => a.id)); // 오늘 처음 말 걸면 함께한 날 +1
-        const reason = this.runner.enqueue(text, images, d && d.kind !== 'pc' ? { device: d.name } : {});
+        const meta = d && d.kind !== 'pc' ? { device: d.name } : {};
+        // 바탕화면 마스코트는 기기 종류가 'other'로 붙지만 같은 PC다. 이름표는 그대로, 목소리는 마스코트가 내게 한다
+        const reason = this.runner.enqueue(text, images, client.app === 'mascot' ? { ...meta, fromMascot: true } : meta);
         // PC가 아닌 기기에서 보냈으면 기기 이름을 붙인다. 노이·시안이 "폰이니 짧게"를 판단하고, 말풍선에도 보인다
         if (reason) fail(reason);
         return;

@@ -193,7 +193,7 @@ export class AgentRunner implements OnApplicationBootstrap {
     this.system(level, text);
   }
 
-  enqueue(text: string, images: { mediaType: string; data: string }[] = [], meta: { taskId?: string; caller?: string; device?: string } = {}): string | null {
+  enqueue(text: string, images: { mediaType: string; data: string }[] = [], meta: { taskId?: string; caller?: string; device?: string; fromMascot?: boolean } = {}): string | null {
     // 대기열에 넣습니다. 거절하면 이유를, 받으면 null을 돌려줍니다.
     // meta: 외부 에이전트가 MCP로 맡긴 작업이면 작업 id와 맡긴 쪽 이름(교재 19장)
     if (!text.trim() && images.length === 0) return '빈 메시지입니다.';
@@ -353,7 +353,7 @@ export class AgentRunner implements OnApplicationBootstrap {
       this.repo.saveLine(this.room.at(-1)!);
     });
     this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text, images: imageRefs, caller: msg.caller, device: msg.device });
-    this.tts.userSpoke(msg.device); // 휴대폰에서 보냈으면 목소리도 휴대폰에서
+    this.tts.userSpoke(msg.fromMascot ? undefined : msg.device); // 휴대폰에서 보냈으면 목소리도 휴대폰에서. 마스코트는 같은 PC라 마스코트가
 
     await this.speak(msg, msg.addressed ?? []);
   }
