@@ -33,6 +33,7 @@ export function toolLabel(b: ToolBlockData): string {
     case 'mail': return input.action === 'read' ? '메일 읽기' : `메일 찾기 · ${str('query')}`.replace(/ · $/, '')
     case 'mail_draft': return `답장 초안 · ${str('subject')}`.replace(/ · $/, '')
     case 'watch': return input.action === 'add' ? `조건 알림 넣기 · ${str('label')}`.replace(/ · $/, '') : input.action === 'remove' ? '조건 알림 지우기' : '조건 알림 보기'
+    case 'route': return input.action === 'plan' ? '동선 확인' : `장소 찾기 · ${str('query')}`.replace(/ · $/, '')
     case 'pc': return input.action === 'screen' ? '화면 보기' : input.action === 'volume' ? `소리 ${input.mute === true ? '끄기' : input.mute === false ? '켜기' : `${String(input.level ?? '')}%`}` : `열기 · ${str('target')}`
   }
   const short = n.replace(/^mcp__[^_]+__/, '')
