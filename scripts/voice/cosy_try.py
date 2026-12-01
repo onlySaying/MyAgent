@@ -50,6 +50,8 @@ TEXTS = {
 def pick_refs(n: int = 3) -> list[tuple[str, str]]:
     """목록에서 5~9초짜리 중 높낮이 변화가 큰 구간을 고른다."""
     rows = [ln.strip().split("|") for ln in open(os.path.join(VOICE, "work", vid, f"{vid}.list"), encoding="utf-8") if ln.strip()]
+    if sum(r[2] == "KO" for r in rows) >= 30:  # 한국어 녹음이면 한국어 조각만 참고로
+        rows = [r for r in rows if r[2] == "KO"]
     random.seed(1)
     random.shuffle(rows)
     scored = []

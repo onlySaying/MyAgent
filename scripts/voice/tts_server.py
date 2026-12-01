@@ -72,6 +72,8 @@ class Req(BaseModel):
     voice: str
     text: str
     speed: float = 1.0
+    top_k: int = 15  # 낮을수록 또박또박(덜 흔들림), 높을수록 표현이 다양
+    temperature: float = 1.0
 
 
 @app.get("/health")
@@ -91,7 +93,7 @@ def tts(req: Req):
         sr, audio = next(engine.run({
             "text": text, "text_lang": "auto",  # 한국어 문장에 영어 단어가 섞여도 읽게
             "ref_audio_path": ref["wav"], "prompt_text": ref["text"], "prompt_lang": ref["lang"],
-            "text_split_method": "cut0", "speed_factor": req.speed, "top_k": 15, "top_p": 1.0, "temperature": 1.0,
+            "text_split_method": "cut5", "speed_factor": req.speed, "top_k": req.top_k, "top_p": 1.0, "temperature": req.temperature,
         }))
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
