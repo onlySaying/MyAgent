@@ -98,7 +98,7 @@ def tts(req: Req):
         ref = {**ref, **ref["alts"][req.ref]}
     with lock:
         sr, audio = next(engine.run({
-            "text": text, "text_lang": "auto",  # 한국어 문장에 영어 단어가 섞여도 읽게
+            "text": text, "text_lang": "ko",  # 한국어로 고정(auto면 한국어를 중국어로 판별해 엉뚱한 소리가 나왔다). ko 모드도 섞인 영어 단어는 읽는다
             "ref_audio_path": ref["wav"], "prompt_text": ref["text"], "prompt_lang": ref["lang"],
             "text_split_method": "cut0", "speed_factor": req.speed, "top_k": req.top_k or ref.get("top_k", 15), "top_p": 1.0, "temperature": req.temperature or ref.get("temperature", 1.0),
         }))
