@@ -46,7 +46,7 @@ def main() -> None:
 
     work = os.path.join(VOICE, "work", a.id)
     inp_text = os.path.join(work, f"{a.id}.list")
-    inp_wav = os.path.join(work, "sliced")
+    inp_wav = os.path.join(work, "sliced_dry") if os.path.isdir(os.path.join(work, "sliced_dry")) else os.path.join(work, "sliced")  # 잔향 제거본이 있으면 그것으로
     exp = f"{a.id}_voice"
     opt_dir = os.path.join(SOVITS, "logs", exp)
     os.makedirs(opt_dir, exist_ok=True)

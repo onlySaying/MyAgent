@@ -14,6 +14,10 @@ import { AgentSettings } from './core/agent-settings.js';
 import { ModelRegistry } from './model/model-registry.service.js';
 import { PromptBuilder } from './prompt/prompt-builder.service.js';
 import { OfficeTool } from './tool/tools/office.tool.js';
+import { PcTool } from './tool/tools/pc.tool.js';
+import { MailDraftTool, MailTool } from './tool/tools/mail.tool.js';
+import { ProactiveService } from './proactive/proactive.service.js';
+import { ProactiveCommand } from './command/commands/proactive.command.js';
 import { ClaudeProvider } from './provider/claude/claude-provider.service.js';
 import { MODEL_PROVIDERS } from './provider/model-provider.js';
 import { ProviderRegistry } from './provider/provider-registry.service.js';
@@ -90,6 +94,7 @@ class HealthController {
     // DI에 등록하지 않고 AgentHub가 settings.json의 agents 수만큼 만든다(교재 12장 확장).
     AgenticLoop,
     ReminderService, // 일정·할 일 알림(Google 캘린더·Tasks, 1분마다)
+    ProactiveService, // 먼저 말 걸기(아침 브리핑, 늦은 밤, 빈 시간)
     AffinityService, // 호감도(쓰다듬기·함께한 날)
     ExpressionJudge, // 마스코트 표정 판정(Haiku, 마스코트가 붙어 있을 때만)
     MascotVoice, // 마스코트 짧은 말(Haiku, 마스코트가 물어볼 때만)
@@ -118,10 +123,13 @@ class HealthController {
     RecallTool, //   장기 기억: 지난 대화 검색
     MemoryNoteTool, // 장기 기억: 주인님에 대한 노트
     OfficeTool, // PPT·Excel·Word·PDF 읽기·고치기(Claude API Agent Skills)
+    PcTool, // PC 조작(열기·소리·화면 보기)
+    MailTool, // Gmail 찾기·읽기(기본 API)
+    MailDraftTool, // Gmail 답장 초안(보내기 없음)
     {
       provide: AGENT_TOOLS,
       useFactory: (...tools) => tools,
-      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool, OfficeTool],
+      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool, OfficeTool, PcTool, MailTool, MailDraftTool],
     },
     // "모든 Tool" 목록입니다. 새 Tool은 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다.
     ToolRegistry,
@@ -133,7 +141,8 @@ class HealthController {
     MemoryCommand,
     AutoCompactCommand,
     AlarmCommand,
-    { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand, MemoryCommand, AutoCompactCommand, AlarmCommand] },
+    ProactiveCommand,
+    { provide: AGENT_COMMANDS, useFactory: (...commands) => commands, inject: [ClearCommand, CompactCommand, StyleCommand, MemoryCommand, AutoCompactCommand, AlarmCommand, ProactiveCommand] },
     // "모든 Command" 목록입니다. 새 Command는 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다(Tool과 같은 방식).
     CommandRegistry,
 

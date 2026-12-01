@@ -30,6 +30,9 @@ export function toolLabel(b: ToolBlockData): string {
     case 'skill': return `스킬 · ${str('name')}`.replace(/ · $/, '')
     case 'team': return '팀원에게 맡기기'
     case 'office': return `${input.edit ? '문서 고치기' : '문서 읽기'} · ${file(str('path'))}`.replace(/ · $/, '')
+    case 'mail': return input.action === 'read' ? '메일 읽기' : `메일 찾기 · ${str('query')}`.replace(/ · $/, '')
+    case 'mail_draft': return `답장 초안 · ${str('subject')}`.replace(/ · $/, '')
+    case 'pc': return input.action === 'screen' ? '화면 보기' : input.action === 'volume' ? `소리 ${input.mute === true ? '끄기' : input.mute === false ? '켜기' : `${String(input.level ?? '')}%`}` : `열기 · ${str('target')}`
   }
   const short = n.replace(/^mcp__[^_]+__/, '')
   if (/tasks?/.test(n) && /gtasks|task/.test(n)) return /tasklist/.test(short) ? `할 일 목록 ${verb(short, '확인')}` : /list/.test(short) ? '할 일 목록 확인' : `할 일 ${verb(short, '처리')}`

@@ -71,6 +71,15 @@ const SettingsSchema = z.object({
     })
     .prefault({}),
   // 연결할 MCP Server 목록(이름 → 설정)
+  proactive: z
+    .object({
+      enabled: z.boolean().default(true), //      노이·시안이 먼저 말 걸기(ProactiveService) 전체
+      briefing: z.string().regex(/^\d{1,2}:\d{2}$/).default('08:30'), // 아침 브리핑 시각(서울). 이 뒤 처음 화면이 켜져 있을 때 하루 한 번
+      location: z.string().default('서울'), //   브리핑 날씨 지역
+      lateNight: z.boolean().default(true), //    새벽 1~5시에 PC를 쓰면 시안이 잔소리
+      gaps: z.boolean().default(true), //         일정 사이가 1시간 넘게 비면 노이가 알림
+    })
+    .prefault({}),
 });
 
 export type AgentSettingsData = z.infer<typeof SettingsSchema>;

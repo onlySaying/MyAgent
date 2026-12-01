@@ -64,6 +64,7 @@ import { TtsService } from '../voice/tts.service.js';
 // "주인님: …", "노이: …"처럼 이름을 붙여 한 덩어리로 넣습니다(digest). 자기 말은 이미 assistant로 들어 있습니다.
 
 type QueuedMessage = RoomInput;
+const EVENT = 'event'; // 서버가 먼저 말을 거는 일(enqueueEvent)의 화자
 
 @Injectable()
 export class AgentRunner implements OnApplicationBootstrap {
@@ -207,6 +208,18 @@ export class AgentRunner implements OnApplicationBootstrap {
     void this.drain();
   }
 
+  enqueueEvent(label: string, text: string, addressed: string[] = []): void {
+    // 서버가 먼저 말을 거는 일(ProactiveService). 사용자 메시지가 아니라 "알림"으로 방에 올리고, addressed 순서로 먼저 말하게 한다.
+    // 화면에는 안내 한 줄(🔔 label)만, 노이·시안에게는 text(무엇을 해야 하는지)가 "알림: …"으로 보인다
+    this.queue.push({ id: randomUUID(), text, event: label, addressed });
+    this.broadcastStatus();
+    void this.drain();
+  }
+
+  get idle(): boolean {
+    return !this.running && this.queue.length === 0;
+  }
+
   onConverseDone(listener: (text: string) => void): void {
     // 대화 한 차례(사용자 메시지 하나에 대한 응답 전부)가 끝나면 그 답을 알려 줍니다.
     // Teammate 프로세스의 TeamLink가 구독해 Team Lead에게 보고합니다.
@@ -303,6 +316,12 @@ export class AgentRunner implements OnApplicationBootstrap {
     }
 
     if (msg.from) return this.converseFromTeammate(msg, lead);
+    if (msg.event) {
+      this.system('info', `🔔 ${msg.event}`);
+      this.room.push({ speaker: EVENT, text: msg.text });
+      this.repo.transaction(() => this.repo.saveLine(this.room.at(-1)!));
+      return this.speak(msg, msg.addressed ?? []);
+    }
 
     const userMessageId = randomUUID();
     const imageRefs = msg.images ? this.imageStore.save(msg.images) : undefined;
@@ -443,7 +462,7 @@ ${character}` : character;
     const fresh = this.room.slice(agent.seen).filter((l) => l.speaker !== agent.id);
     agent.seen = this.room.length;
     const label = (id: string) =>
-      id === USER ? (Runtime.isTeammate ? 'Team Lead' : '주인님') : id.startsWith('team:') ? `팀원 ${id.slice(5)}` : (this.agents.get(id)?.profile.name ?? id);
+      id === USER ? (Runtime.isTeammate ? 'Team Lead' : '주인님') : id === EVENT ? '알림(주인님이 쓴 말이 아님, 너희가 먼저 말을 거는 차례)' : id.startsWith('team:') ? `팀원 ${id.slice(5)}` : (this.agents.get(id)?.profile.name ?? id);
     // Teammate 프로세스에서 "사용자"는 Team Lead다. 팀원 보고는 "팀원 alice: …"로 보인다.
     const said = fresh.map((l) => `${label(l.speaker)}: ${l.text}`).join('\n\n');
     return attachment ? `${said}\n\n${attachment}` : said;

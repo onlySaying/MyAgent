@@ -76,7 +76,7 @@ export class TurnDirector {
     const members = this.agents.all();
     if (members.length === 1) return last.speaker === members[0].id ? USER : members[0].id;
     // 에이전트가 하나뿐이면(Teammate 프로세스) 물을 것이 없다. 보조 Model을 부르지 않는다.
-    const sinceUser = lines.slice(lines.findLastIndex((l) => l.speaker === USER) + 1);
+    const sinceUser = lines.slice(lines.findLastIndex((l) => l.speaker === USER || l.speaker === 'event') + 1); // 서버의 알림(먼저 말 걸기)도 한 차례의 시작
     const allowed = members
       .map((a) => a.id)
       .filter((id) => id !== last.speaker) // 같은 사람 두 번 연속은 없다
@@ -132,7 +132,7 @@ ${this.style === 'economy' ? ECONOMY_RULES : LIVELY_RULES}`;
 
   private question(lines: readonly RoomLine[], turnsTaken: number, allowed: string[]): string {
     const name = (id: string) =>
-      id === USER ? 'user' : id.startsWith('team:') ? `teammate ${id.slice(5)} (report)` : (this.agents.get(id)?.profile.name ?? id) + ` (${id})`;
+      id === USER ? 'user' : id === 'event' ? 'notice (server-triggered, not the user)' : id.startsWith('team:') ? `teammate ${id.slice(5)} (report)` : (this.agents.get(id)?.profile.name ?? id) + ` (${id})`;
     const recent = lines
       .slice(-12)
       .map((l) => `${name(l.speaker)}: ${l.text.length > 400 ? l.text.slice(0, 400) + '…' : l.text}`)

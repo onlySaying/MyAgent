@@ -39,6 +39,8 @@
     },
     // Gmail(공식 MCP Server). 메일 찾기·읽기는 묻지 않고, 그 밖(초안·라벨·휴지통 등)은 늘 묻는다(적지 않은 Tool은 other)
     // 보내기·답장·전달은 아예 숨긴다: 초안만 써 두고, 보내기는 주인님이 Gmail에서
+    // 메일 찾기·읽기·초안은 숨기고 우리 mail·mail_draft Tool(Gmail 기본 API)을 쓴다: 이 서버는 이 계정의 메일을 전부 DATA_PROTECTION_POLICY로 빼고 돌려줬다
+    // 남은 것: 라벨 붙이기·떼기, 휴지통·스팸(늘 묻는다). mail 검색 결과의 id를 그대로 쓴다
     "gmail": {
       "url": "https://gmailmcp.googleapis.com/mcp/v1",
       "oauth": "google",
@@ -46,7 +48,8 @@
         "search_threads": "read", "get_thread": "read", "get_message": "read", "list_labels": "read",
         "list_drafts": "read", "get_draft": "read", "list_filters": "read"
       },
-      "hiddenTools": ["send_message", "reply", "forward", "apply_sensitive_thread_label", "apply_sensitive_message_label", "create_filter"]
+      "hiddenTools": ["send_message", "reply", "forward", "apply_sensitive_thread_label", "apply_sensitive_message_label", "create_filter",
+        "search_threads", "get_thread", "get_message", "list_drafts", "get_draft", "create_draft", "update_draft"]
     },
     "gtasks": {
       "url": "https://tasksmcp.googleapis.com/mcp/v1",
