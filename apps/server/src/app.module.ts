@@ -18,6 +18,7 @@ import { PcTool } from './tool/tools/pc.tool.js';
 import { MailDraftTool, MailTool } from './tool/tools/mail.tool.js';
 import { WatchTool } from './tool/tools/watch.tool.js';
 import { RouteTool } from './tool/tools/route.tool.js';
+import { LocationService } from './remote/location.service.js';
 import { ProactiveService } from './proactive/proactive.service.js';
 import { ProactiveCommand } from './command/commands/proactive.command.js';
 import { ClaudeProvider } from './provider/claude/claude-provider.service.js';
@@ -97,6 +98,7 @@ class HealthController {
     AgenticLoop,
     ReminderService, // 일정·할 일 알림(Google 캘린더·Tasks, 1분마다)
     ProactiveService, // 먼저 말 걸기(아침 브리핑, 늦은 밤, 빈 시간)
+    LocationService, // 지금 위치(화면에 물어본다, 허락은 브라우저에서 한 번)
     AffinityService, // 호감도(쓰다듬기·함께한 날)
     ExpressionJudge, // 마스코트 표정 판정(Haiku, 마스코트가 붙어 있을 때만)
     MascotVoice, // 마스코트 짧은 말(Haiku, 마스코트가 물어볼 때만)

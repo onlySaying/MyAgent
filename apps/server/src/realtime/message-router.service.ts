@@ -17,6 +17,7 @@ import {
   type WelcomeData,
   type PairCodeData,
   type PairDevicesData,
+  type LocationResponseData,
 } from '@myagent/protocol';
 import { EFFORT_ORDER } from '../model/model.js';
 import { ModelRegistry } from '../model/model-registry.service.js';
@@ -36,6 +37,7 @@ import { McpConnector } from '../mcp/mcp-connector.service.js';
 import { instructionPaths } from '../prompt/instruction-files.js';
 import { ClientConnection } from './client-connection.js';
 import { ReminderService } from '../remote/reminder.service.js';
+import { LocationService } from '../remote/location.service.js';
 
 // MessageRouter가 연결에게 바라는 것. 보통 연결(ClientConnection)과 게이트웨이를 거쳐 온 요청(RemoteClient, D단계)이 둘 다 맞춘다
 export type ClientLike = Pick<ClientConnection, 'send' | 'close' | 'local' | 'pairedId' | 'device' | 'teammate'> & { readonly id: string };
@@ -78,6 +80,7 @@ export class MessageRouter {
     private readonly affinity: AffinityService,
     private readonly reminders: ReminderService,
     private readonly voice: MascotVoice,
+    private readonly location: LocationService,
   ) {
     this.team.onUnexpectedExit((name, code) =>
       // Teammate가 보고 없이 죽으면 그 사실을 보고처럼 방에 넣는다. 시안이 계속 기다리지 않고 판단할 수 있게.
@@ -205,6 +208,12 @@ export class MessageRouter {
         // 알림 카드의 [완료]·[10분 뒤]. 이 PC나 페어링한 기기만
         if (!(client.local || client.pairedId) || typeof data.id !== 'string' || (data.action !== 'done' && data.action !== 'snooze')) return;
         void this.reminders.act(data.id, data.action);
+        return;
+
+      case MessageType.LocationResponse:
+        // 위치 요청(location.request)에 화면이 답했다. 이 PC나 페어링한 기기만
+        if (!(client.local || client.pairedId) || typeof data.requestId !== 'string') return;
+        this.location.resolve(data as unknown as LocationResponseData);
         return;
 
       case MessageType.ChatCancel:

@@ -6,6 +6,8 @@ import {
   type ChatExpressionData,
   type MascotAlertData,
   type ReminderAction,
+  type LocationRequestData,
+  type LocationResponseData,
   type ReminderResolvedData,
   type ChatHistoryData,
   type ChatStatusData,
@@ -265,6 +267,21 @@ export const useApp = create<AppState>((set, get) => {
         const d = msg.data as ReminderResolvedData
         if (d.ok) set({ alerts: get().alerts.filter((a) => a.id !== d.id) })
         else set({ lastError: d.message ?? '알림을 처리하지 못했어요.' })
+        break
+      }
+
+      case MessageType.LocationRequest: {
+        // 서버가 지금 위치를 물었다(동선·근처 찾기). 주인님을 거치지 않고 바로 답한다
+        // 브라우저 허락은 처음 한 번만 뜬다. 거절했거나 위치 기능이 없으면 이유를 돌려준다(서버가 다른 화면의 답을 쓴다)
+        const { requestId } = msg.data as LocationRequestData
+        const reply = (d: Omit<LocationResponseData, 'requestId'>) => client?.send(MessageType.LocationResponse, { requestId, ...d })
+        if (!navigator.geolocation) reply({ error: '이 화면은 위치 기능이 없음' })
+        else
+          navigator.geolocation.getCurrentPosition(
+            (p) => reply({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
+            (e) => reply({ error: e.code === e.PERMISSION_DENIED ? '위치 허락 안 됨' : e.code === e.TIMEOUT ? '위치 시간 초과' : '위치를 못 찾음' }),
+            { enableHighAccuracy: true, maximumAge: 60_000, timeout: 5_000 },
+          )
         break
       }
 

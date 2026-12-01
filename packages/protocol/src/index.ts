@@ -83,6 +83,8 @@ export const MessageType = {
   MascotAlert: 'mascot.alert', //       S→C  { id, kind, title, at, when, minutes } 일정·할 일 알림. 마스코트가 뛰어다니며 알리고, 웹은 카드로
   ReminderAct: 'reminder.act', //       C→S  { id, action: 'done' | 'snooze' } 알림 카드의 [완료]·[10분 뒤]. 이 PC나 페어링한 기기만
   ReminderResolved: 'reminder.resolved', // S→C  { id, action, ok, message? } 그 알림을 처리했다(모든 기기의 카드를 닫는다)
+  LocationRequest: 'location.request', //   S→C  { requestId } 지금 위치를 알려 달라(동선·근처 찾기). 화면이 브라우저 위치 기능으로 바로 답한다
+  LocationResponse: 'location.response', // C→S  { requestId, lat?, lng?, accuracy?, error? } 이 PC나 페어링한 기기만
   MascotPet: 'mascot.pet', //           C→S  { agentId } 마스코트에서 머리를 쓰다듬었다(호감도 +2)
   MascotReact: 'mascot.react', //       C→S  { agentId, event } 마스코트에서 일이 생겼다(쓰다듬기·던지기·혼잣말 차례 등). 이 PC의 마스코트만
   MascotSay: 'mascot.say', //           S→C  { event, lines: [{ agentId, text, expression }] } 그 일에 대한 짧은 말(Haiku가 만든다). 물어본 마스코트에게만
@@ -196,6 +198,8 @@ export interface MascotAlertData { id: string; kind: 'event' | 'task'; title: st
 export type ReminderAction = 'done' | 'snooze';
 export interface ReminderActData { id: string; action: ReminderAction }
 export interface ReminderResolvedData { id: string; action: ReminderAction; ok: boolean; message?: string }
+export interface LocationRequestData { requestId: string }
+export interface LocationResponseData { requestId: string; lat?: number; lng?: number; accuracy?: number; error?: string }
 export const MASCOT_EVENTS = ['pet', 'grab', 'dizzy', 'thrown', 'landed', 'fell', 'climb', 'hang', 'teleport', 'idle', 'banter', 'greet'] as const;
 // landed: 주인님이 놓거나 던져서 세게 떨어짐 / fell: 스스로 뛰어내리거나 미끄러져 떨어짐 / banter: 둘이 주고받는 만담(3~4줄)
 export type MascotEvent = (typeof MASCOT_EVENTS)[number];

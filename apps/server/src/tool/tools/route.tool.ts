@@ -6,6 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import type { AgentSession } from '../../agent/agent-session.service.js';
 import { AgentPaths } from '../../core/agent-paths.js';
+import { LocationService } from '../../remote/location.service.js';
 import { AgentTool, ToolResult } from '../agent-tool.js';
 
 // 동선 정리입니다. 카카오 API(장소 검색 + 카카오모빌리티 자동차 길찾기)를 부른다.
@@ -18,8 +19,9 @@ import { AgentTool, ToolResult } from '../agent-tool.js';
 
 const Input = z.object({
   action: z.enum(['place', 'plan']),
-  query: z.string().optional().describe('place: place name or address, e.g. "강남역", "판교 카카오"'),
-  stops: z.array(z.string()).optional().describe('plan: 2+ places in visiting order, e.g. ["집 주소", "강남역", "판교역"]'),
+  query: z.string().optional().describe('place: place name or address, e.g. "강남역", "판교 카카오", or a category like "카페" with near=true'),
+  near: z.boolean().optional().describe(`place: search around the user's current location (e.g. "근처 카페"). Returns up to 5 nearest`),
+  stops: z.array(z.string()).optional().describe(`plan: 2+ places in visiting order, e.g. ["현재 위치", "강남역", "판교역"]. "현재 위치" = the user's location right now (fetched automatically)`),
 });
 
 const KEY_FILE = path.join(AgentPaths.userConfigDir, 'kakao.json');
@@ -40,8 +42,25 @@ export class RouteTool extends AgentTool<typeof Input> {
   readonly description = `Korean maps (Kakao). Plans travel between places.
 - action "place": look up a place/address → exact address.
 - action "plan": stops in order (2 or more) → for each leg: driving distance, driving time, taxi fare estimate. Use for "동선 정리", "몇 시에 출발해야 해?", schedules with locations.
+"현재 위치" works as a stop (the user's device location is fetched automatically, no need to ask). place with near=true finds nearby places.
 Driving only (no public transit API); say transit usually takes about 1.5-2x the driving time.`;
   readonly inputSchema = Input;
+
+  constructor(private readonly location: LocationService) {
+    super();
+  }
+
+  private async here(H: Record<string, string>, signal?: AbortSignal): Promise<Spot | string> {
+    // 주인님 기기의 지금 위치 → 주소(카카오 좌표→주소)
+    const h = await this.location.current();
+    if (typeof h === 'string') return h;
+    const j = (await (await fetch(`https://dapi.kakao.com/v2/local/geo/coord2address.json?x=${h.lng}&y=${h.lat}`, { headers: H, signal })).json()) as {
+      documents?: { road_address?: { address_name: string; building_name?: string } | null; address?: { address_name: string } }[];
+    };
+    const d = j.documents?.[0];
+    const addr = d?.road_address?.address_name ?? d?.address?.address_name ?? `${h.lat.toFixed(4)}, ${h.lng.toFixed(4)}`;
+    return { name: '현재 위치', address: `${addr}${h.accuracy > 300 ? ` (오차 약 ${Math.round(h.accuracy / 1000)}km)` : ''}`, x: String(h.lng), y: String(h.lat) };
+  }
 
   protected async run(args: z.infer<typeof Input>, _s: AgentSession, signal?: AbortSignal): Promise<ToolResult> {
     const key = readKey();
@@ -50,6 +69,16 @@ Driving only (no public transit API); say transit usually takes about 1.5-2x the
     try {
       if (args.action === 'place') {
         if (!args.query) return ToolResult.error('query is required.');
+        if (args.near) {
+          const me = await this.here(H, signal);
+          if (typeof me === 'string') return ToolResult.error(me);
+          const near = (await (await fetch(`https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(args.query)}&x=${me.x}&y=${me.y}&radius=3000&sort=distance&size=5`, { headers: H, signal })).json()) as {
+            documents?: { place_name: string; road_address_name: string; address_name: string; distance: string; phone: string }[];
+          };
+          if (!near.documents?.length) return ToolResult.success(`현재 위치(${me.address}) 3km 안에 "${args.query}"가 없습니다.`);
+          const list = near.documents.map((d) => `- ${d.place_name} (${d.distance}m) ${d.road_address_name || d.address_name}${d.phone ? `, ${d.phone}` : ''}`);
+          return ToolResult.success([`현재 위치: ${me.address}`, ...list].join('\n'));
+        }
         const s = await find(args.query, H, signal);
         return s ? ToolResult.success(`${s.name} — ${s.address}`) : ToolResult.error(`"${args.query}"를 찾지 못했습니다.`);
       }
@@ -58,6 +87,12 @@ Driving only (no public transit API); say transit usually takes about 1.5-2x the
       if (stops.length > 8) return ToolResult.error('Too many stops (max 8).');
       const spots: Spot[] = [];
       for (const q of stops) {
+        if (/^(현재\s*위치|내\s*위치|지금\s*위치|여기|현위치)$/.test(q.trim())) {
+          const me = await this.here(H, signal);
+          if (typeof me === 'string') return ToolResult.error(me);
+          spots.push(me);
+          continue;
+        }
         const s = await find(q, H, signal);
         if (!s) return ToolResult.error(`"${q}"를 찾지 못했습니다. 더 정확한 이름이나 주소로 다시.`);
         spots.push(s);
