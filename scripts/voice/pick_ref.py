@@ -36,7 +36,7 @@ ap.add_argument("--n", type=int, default=10)
 a = ap.parse_args()
 vid = a.id
 work = os.path.join(VOICE, "work", vid)
-out = os.path.join(VOICE, "cache", f"pick_{vid}")
+out = os.path.join(VOICE, "cache", f"pick_{vid}{os.environ.get('TAG', '')}")
 os.makedirs(out, exist_ok=True)
 
 
@@ -64,7 +64,7 @@ for wav, _, _, text in rows:
         continue
     y, sr = librosa.load(wav, sr=16000)
     med, low = pitch(y, sr)
-    if med < 200 or low > 0.03:
+    if med < 180 or low > 0.03:
         continue
     cands.append((wav, text, med))
 cands = cands[: a.n]
@@ -93,7 +93,7 @@ try:
     for ci, (wav, text, med) in enumerate(cands):
         json.dump({**orig, "alts": [{"wav": wav, "text": text}]}, open(ref_path, "w", encoding="utf-8"), ensure_ascii=False)
         post("http://127.0.0.1:9880/reload")
-        accs, lows, sims, files = [], [], [], []
+        accs, lows, sims, meds, files = [], [], [], [], []
         for ti, t in enumerate(TESTS):
             data = post("http://127.0.0.1:9880/tts", {"voice": vid, "text": t})
             f = f"c{ci}_{ti}.wav"
@@ -103,13 +103,18 @@ try:
             heard = asr.transcribe(y16, language="ko", fp16=False)["text"]
             strip = lambda s: "".join(ch for ch in s if ch.isalnum())  # noqa: E731
             accs.append(difflib.SequenceMatcher(None, strip(t), strip(heard)).ratio())
-            lows.append(pitch(y16, 16000)[1])
+            med_o, low_o = pitch(y16, 16000)
+            lows.append(low_o)
+            meds.append(med_o)
             e = enc.embed_utterance(preprocess_wav(y16, source_sr=16000))
             sims.append(float(np.dot(e / np.linalg.norm(e), base)))
             files.append((f, heard))
-        score = np.mean(accs) - np.mean(lows) + (np.mean(sims) - 0.7)
-        results.append({"wav": wav, "text": text, "acc": np.mean(accs), "low": np.mean(lows), "sim": np.mean(sims), "score": score, "files": files, "ci": ci})
-        print(f"c{ci}: 정확도 {np.mean(accs):.2f} 남자음역 {np.mean(lows) * 100:.0f}% 닮음 {np.mean(sims):.2f} → {score:.2f} | {text[:30]}", flush=True)
+        # TARGET_HZ가 있으면(낮고 쿨한 목소리 등) 결과 목소리 높이가 그쪽에 가까울수록 가산점
+        target = float(os.environ.get("TARGET_HZ", "0"))
+        pitch_pen = abs(np.mean(meds) - target) / 300 if target else 0.0
+        score = np.mean(accs) - np.mean(lows) + (np.mean(sims) - 0.7) - pitch_pen
+        results.append({"wav": wav, "text": text, "acc": np.mean(accs), "low": np.mean(lows), "sim": np.mean(sims), "hz": np.mean(meds), "score": score, "files": files, "ci": ci})
+        print(f"c{ci}: 정확도 {np.mean(accs):.2f} 남자음역 {np.mean(lows) * 100:.0f}% 닮음 {np.mean(sims):.2f} 높이 {np.mean(meds):.0f}Hz → {score:.2f} | {text[:30]}", flush=True)
 finally:
     results.sort(key=lambda r: -r["score"])
     best = results[:3] if results else []
@@ -124,7 +129,7 @@ html = ['<!doctype html><meta charset="utf-8"><title>pick</title><style>body{fon
         '.s{margin:12px 0;padding:10px;background:#1b1d22;border-radius:10px}audio{height:28px}small{color:#888}</style>',
         f"<h2>{vid} 참고 음성 고르기 (점수 높은 순)</h2>"]
 for rank, r in enumerate(results):
-    html.append(f'<div class="s"><b>{rank + 1}위</b> 점수 {r["score"]:.2f} · 정확도 {r["acc"]:.2f} · 남자 음역 {r["low"] * 100:.0f}% · 닮음 {r["sim"]:.2f}<br><small>참고: {r["text"]}</small>')
+    html.append(f'<div class="s"><b>{rank + 1}위</b> 점수 {r["score"]:.2f} · 정확도 {r["acc"]:.2f} · 남자 음역 {r["low"] * 100:.0f}% · 닮음 {r["sim"]:.2f} · 높이 {r["hz"]:.0f}Hz<br><small>참고: {r["text"]}</small>')
     for f, heard in r["files"]:
         html.append(f'<div><audio controls preload="none" src="{f}"></audio> <small>{heard}</small></div>')
     html.append("</div>")
