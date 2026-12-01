@@ -101,6 +101,10 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
     if (!u) return;
     this.drain(messageId, u, true);
     this.open.delete(messageId);
+    // 이 답의 목소리는 여기까지라고 알린다. 화면은 모으던 조각을 기다리지 않고 바로 틀기 시작한다
+    const { agentId, audience } = u;
+    const seq = u.seq++;
+    this.chain = this.chain.then(() => this.hub.broadcast<ChatAudioData>(MessageType.ChatAudio, { agentId, messageId, seq, url: '', text: '', audience, last: true }));
   }
 
   // 마스코트 한마디(mascot.say)도 소리로. 물어본 기기에만
@@ -109,8 +113,8 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
     const clean = speakable(text);
     if (!clean) return;
     this.chain = this.chain.then(async () => {
-      const url = await this.synth(agentId, clean);
-      if (url) send(url);
+      const r = await this.synth(agentId, clean);
+      if (r) send(r.url);
     });
   }
 
@@ -156,12 +160,12 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
     const seq = u.seq++;
     const { agentId, audience } = u;
     this.chain = this.chain.then(async () => {
-      const url = await this.synth(agentId, text);
-      if (url) this.hub.broadcast<ChatAudioData>(MessageType.ChatAudio, { agentId, messageId, seq, url, text, audience });
+      const r = await this.synth(agentId, text);
+      if (r) this.hub.broadcast<ChatAudioData>(MessageType.ChatAudio, { agentId, messageId, seq, url: r.url, text, audience, seconds: r.seconds });
     });
   }
 
-  private async synth(voice: string, text: string): Promise<string | undefined> {
+  private async synth(voice: string, text: string): Promise<{ url: string; seconds: number } | undefined> {
     try {
       const r = await fetch(`${TTS_URL}/tts`, {
         method: 'POST',
@@ -171,9 +175,11 @@ export class TtsService implements OnApplicationBootstrap, OnApplicationShutdown
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const name = `${Date.now()}-${randomUUID().slice(0, 8)}.wav`;
-      fs.writeFileSync(path.join(VOICE_CACHE, name), Buffer.from(await r.arrayBuffer()));
+      const buf = Buffer.from(await r.arrayBuffer());
+      fs.writeFileSync(path.join(VOICE_CACHE, name), buf);
       this.prune();
-      return `/voice/${name}`;
+      const byteRate = buf.length > 44 ? buf.readUInt32LE(28) : 0; // wav 머리의 초당 바이트 수
+      return { url: `/voice/${name}`, seconds: byteRate ? (buf.length - 44) / byteRate : 0 };
     } catch (e) {
       this.log.warn(`목소리 합성 실패(${voice}): ${e instanceof Error ? e.message : String(e)}`);
       return undefined;

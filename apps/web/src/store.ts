@@ -289,7 +289,7 @@ export const useApp = create<AppState>((set, get) => {
         // 답의 한 문장 목소리. 누가 틀지는 서버가 정한 audience로(같은 PC에서 마스코트와 웹이 겹치지 않게)
         const d = msg.data as ChatAudioData
         const mine = d.audience === 'remote' ? !get().local : d.audience === 'local' && get().local
-        if (mine) enqueueVoice(d.url, d.agentId)
+        if (mine) enqueueVoice(d.url, d.agentId, { messageId: d.messageId, seconds: d.seconds, last: d.last })
         break
       }
 

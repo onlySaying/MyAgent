@@ -211,7 +211,11 @@ export interface MascotSayData { event: MascotEvent; lines: MascotSayLine[] }
 //   mascot: PC에서 보냈고 마스코트가 붙어 있다 → 마스코트가 튼다
 //   local:  PC에서 보냈고 마스코트가 없다 → PC의 웹 화면이 튼다
 export type VoiceAudience = 'remote' | 'mascot' | 'local';
-export interface ChatAudioData extends AgentRef { messageId: string; seq: number; url: string; text: string; audience: VoiceAudience }
+export interface ChatAudioData extends AgentRef {
+  messageId: string; seq: number; url: string; text: string; audience: VoiceAudience
+  seconds?: number // 이 조각의 소리 길이. 화면이 몇 초 모아 두었다가 이어서 튼다(조각 사이가 비지 않게)
+  last?: boolean //   이 답의 마지막 표시(url은 빈 글). 모으던 것을 바로 틀기 시작한다
+}
 export interface MascotAudioData extends AgentRef { event: MascotEvent; url: string }
 export interface MascotAffinityData extends AgentRef { level: number; points: number; leveledUp: boolean }
 
