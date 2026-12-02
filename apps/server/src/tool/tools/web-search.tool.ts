@@ -16,6 +16,7 @@ export class WebSearchTool extends AgentTool<typeof Input> {
   // 보조 Model(Haiku)에게 Claude 서버의 검색 기능을 시키고, 제목·주소·날짜 목록만 받아 옵니다. 본문은 읽지 않습니다.
 
   readonly name = 'web_search';
+  readonly kind = 'read' as const; // 검색은 아무것도 바꾸지 않는다 → 묻지 않고 실행(페이지를 직접 여는 web_fetch는 계속 묻는다)
   readonly description = `Allows the assistant to search the web and use the results to inform responses.
 - Provides up-to-date information for current events and recent data.
 - Returns search results as a JSON array of titles, URLs, and page ages.
