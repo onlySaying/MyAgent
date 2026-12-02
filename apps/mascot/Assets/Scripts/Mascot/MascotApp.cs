@@ -20,6 +20,7 @@ public sealed class MascotApp : MonoBehaviour
     Config config;
     Camera cam;
     readonly Dictionary<string, Body> bodies = new();
+    readonly Dictionary<string, (string agent, string pose)> activeWork = new();
     readonly Dictionary<string, Bubble> bubbles = new() { ["noi"] = new Bubble(), ["sian"] = new Bubble() };
     RealtimeClient client;
 
@@ -199,6 +200,14 @@ public sealed class MascotApp : MonoBehaviour
                 }
                 break;
             case "mascot.alert": Alert(d); break;
+            case "chat.tool": TrackWork(d); break;
+            case "chat.status":
+                if ((bool?)d?["busy"] == false) activeWork.Clear();
+                break;
+            case "team.task":
+                if (bodies.TryGetValue("sian", out var teammate))
+                    teammate.PlayTouchReaction("type", 1.2f);
+                break;
             case "mascot.say": OnSay(d); break;
             case "chat.audio": // 답의 한 문장 목소리. PC에서 보낸 말이고 마스코트가 틀 차례일 때만(웹 화면과 겹치지 않게)
                 if ((string)d?["audience"] == "mascot") { voice?.Enqueue((string)d["agentId"], (string)d["url"], (string)d["text"]); lastChatAudioAt = Time.time; }
@@ -209,8 +218,13 @@ public sealed class MascotApp : MonoBehaviour
                     if (!focus && shownAt.TryGetValue(key, out var t0) && Time.time - t0 < 60f) voice?.Enqueue((string)d?["agentId"], (string)d?["url"], (string)d?["text"]); // 글을 같이 → 목소리가 나올 때 그 대사를 말풍선에
                 }
                 break;
-            case "mascot.action": // 대화 답의 동작 표시(〔춤〕) → 그 캐릭터가 그 동작을(메뉴의 "춤추기"와 같은 동작)
-                if ((string)d?["action"] == "dance" && bodies.TryGetValue((string)d["agentId"] ?? "", out var dancer)) dancer.PlayTouchReaction("dance", 4f);
+            case "mascot.action": // 대화 답의 동작 표시(〔춤〕〔달리기〕 등) → 그 캐릭터가 그 동작을(대화와 캐릭터를 잇는다)
+                if (bodies.TryGetValue((string)d?["agentId"] ?? "", out var actor))
+                {
+                    var act = (string)d["action"];
+                    var secs = act switch { "dance" => 4f, "run" => 2.5f, "jump" => 1.2f, "type" => 3.5f, "read_note" => 3.5f, _ => 0f };
+                    if (secs > 0) actor.PlayTouchReaction(act, secs);
+                }
                 break;
             case "mascot.affinity":
                 if (bodies.TryGetValue((string)d?["agentId"] ?? "", out var af)) Floater(af, "호감도 ♥+", new Color(1f, 0.55f, 0.75f));
@@ -240,7 +254,19 @@ public sealed class MascotApp : MonoBehaviour
         foreach (var b in bodies.Values) { b.Look.SetSuppressed(hide); b.Quiet = focus || asleep || (chatOpen && b == chatTarget); } // 말 거는 동안 그 캐릭터는 제자리에
         if (hide) { TransparentWindow.SetClickThrough(true); menuOpen = false; if (chatOpen) CloseChat(); wasLeft = wasRight = false; return; }
         HandleMouse();
-        if (voice?.Speaking is string speaking && bodies.TryGetValue(speaking, out var talker)) talker.Look.Talk(); // 목소리가 나오는 동안 입을 움직인다
+        var speaking = voice?.Speaking;
+        var mouthOpen = voice != null && voice.SampleMouth();
+        if (client == null || !client.Connected) activeWork.Clear();
+        foreach (var b in bodies.Values)
+        {
+            b.Look.VoiceActive = speaking == b.Look.Id;
+            b.Look.MouthOpen = b.Look.VoiceActive && mouthOpen;
+            if (b.Look.VoiceActive) b.Look.Talk();
+            b.WorkPose = null;
+        }
+        foreach (var work in activeWork.Values)
+            if (bodies.TryGetValue(work.agent, out var worker) && worker.WorkPose != "read_note")
+                worker.WorkPose = work.pose;
         Pomodoro();
         IdleExpressions();
         Sleepiness();
@@ -532,6 +558,17 @@ public sealed class MascotApp : MonoBehaviour
         React(who, UnityEngine.Random.value < 0.5f ? "banter" : "idle");
     }
 
+    void TrackWork(JObject data)
+    {
+        var id = (string)data?["toolUseId"];
+        var actor = (string)data?["agentId"];
+        if (string.IsNullOrEmpty(id)) return;
+        if ((string)data["phase"] != "start") { activeWork.Remove(id); return; }
+        if (string.IsNullOrEmpty(actor) || !bodies.ContainsKey(actor)) return;
+        var tool = (string)data["name"];
+        activeWork[id] = (actor, tool == "mail" ? "read_note" : "type");
+    }
+
     void Alert(JObject d)
     {
         // 일정·할 일 알림: 노이가 바닥으로 내려와 30초 동안 뛰어다니며 알리고, 띵동 소리. 집중 모드여도 알린다
@@ -539,7 +576,9 @@ public sealed class MascotApp : MonoBehaviour
         var soon = (string)d?["when"] == "soon";
         var minutes = (int?)d?["minutes"] ?? 0;
         var noi = bodies["noi"];
-        noi.Alarm(30f);
+        var cursor = TransparentWindow.CursorScreen();
+        var target = cam.ScreenToWorldPoint(new Vector3(cursor.x, cursor.y, 10f));
+        noi.Alarm(8f, target.x);
         noi.Look.SetExpression(soon ? "surprised" : "shocked");
         Say("noi", soon ? $"주인님! {minutes}분 뒤에 '{title}'이에요!" : $"'{title}' 시간이에요! 지금이요, 지금!", 30f);
         Say("sian", soon ? "준비해." : "지금이야, 주인님.", 8f);
