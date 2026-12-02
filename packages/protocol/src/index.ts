@@ -200,7 +200,8 @@ export interface ReminderActData { id: string; action: ReminderAction }
 export interface ReminderResolvedData { id: string; action: ReminderAction; ok: boolean; message?: string }
 export interface LocationRequestData { requestId: string }
 export interface LocationResponseData { requestId: string; lat?: number; lng?: number; accuracy?: number; error?: string }
-export const MASCOT_EVENTS = ['pet', 'grab', 'dizzy', 'thrown', 'landed', 'fell', 'climb', 'hang', 'teleport', 'idle', 'banter', 'greet'] as const;
+export const MASCOT_EVENTS = ['pet', 'grab', 'dizzy', 'thrown', 'landed', 'fell', 'climb', 'hang', 'teleport', 'idle', 'banter', 'greet', 'poke_head', 'poke_body', 'wave', 'wake'] as const;
+// poke_head/poke_body: 주인님이 한 번 콕 찔렀다(머리/몸) / wave: 커서가 가까이 와서 알아챘다 / wake: 자리 비운 동안 졸다가 주인님이 돌아왔다
 // landed: 주인님이 놓거나 던져서 세게 떨어짐 / fell: 스스로 뛰어내리거나 미끄러져 떨어짐 / banter: 둘이 주고받는 만담(3~4줄)
 export type MascotEvent = (typeof MASCOT_EVENTS)[number];
 export interface MascotReactData extends AgentRef { event: MascotEvent; where?: 'desktop' | 'web' } // where: PC 바탕화면 마스코트 / 웹 화면(휴대폰)의 캐릭터 띠

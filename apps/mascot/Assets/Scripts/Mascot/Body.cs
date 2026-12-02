@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 
 // 캐릭터 한 명의 "몸"입니다. 어디에 서 있고, 어떻게 움직이는지(물리와 행동)를 맡고, 그리기는 Character가 맡습니다.
@@ -162,6 +162,11 @@ public sealed class Body : MonoBehaviour
 
         var alarm = Time.time < alarmUntil;
         if (alarm) Now = State.Walk;
+        if (approachUntil > Time.time && !Quiet && !alarm) // 커서 쪽으로 다가가는 중(노이)
+        {
+            if (Mathf.Abs(p.x - approachX) < Look.Width * 0.6f) { approachUntil = 0; Now = State.Idle; nextDecision = Time.time + 4f; }
+            else { Now = State.Walk; walkDir = approachX > p.x ? 1 : -1; }
+        }
         if (Now == State.Walk && (!Quiet || alarm))
         {
             p.x += walkDir * (alarm ? WalkSpeed * 3.5f : WalkSpeed) * dt;
@@ -298,6 +303,23 @@ public sealed class Body : MonoBehaviour
     }
 
     // 알림: 바닥으로 내려와(창 위면 순간이동) seconds 동안 뛰어다닌다
+    float approachX, approachUntil;
+
+    // 가만히 서 있거나 앉아 있으면 그쪽을 쳐다본다(커서가 가까이 왔을 때)
+    public void LookAt(float x)
+    {
+        if (Now == State.Idle) Look.Face(x > transform.position.x ? 1 : -1);
+    }
+
+    // 바닥에 있으면 x 쪽으로 몇 초 동안 걸어간다(노이가 커서를 따라온다)
+    public void Approach(float x, float seconds)
+    {
+        if (Now != State.Idle && Now != State.Walk) return;
+        approachX = x;
+        approachUntil = Time.time + seconds;
+        sitting = false;
+    }
+
     public void Alarm(float seconds)
     {
         alarmUntil = Time.time + seconds;

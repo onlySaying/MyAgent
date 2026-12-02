@@ -52,4 +52,8 @@ export const EVENT_FACES: Record<MascotEvent, { noi: Expression[]; sian: Express
   idle: { noi: ['neutral', 'happy', 'mischief', 'proud', 'sulky', 'sleepy'], sian: ['neutral', 'proud', 'mischief', 'worried', 'sleepy'] },
   greet: { noi: ['happy', 'proud', 'neutral'], sian: ['neutral', 'proud', 'happy'] },
   banter: { noi: ['happy', 'mischief', 'proud', 'sulky', 'surprised', 'neutral'], sian: ['neutral', 'mischief', 'proud', 'sulky', 'worried'] },
+  poke_head: { noi: ['surprised', 'sulky', 'flustered', 'happy'], sian: ['sulky', 'surprised', 'neutral'] },
+  poke_body: { noi: ['flustered', 'surprised', 'happy', 'mischief'], sian: ['flustered', 'sulky', 'surprised'] },
+  wave: { noi: ['happy', 'mischief', 'proud'], sian: ['neutral', 'happy', 'mischief'] },
+  wake: { noi: ['sleepy', 'flustered', 'happy'], sian: ['sleepy', 'neutral', 'flustered'] },
 };

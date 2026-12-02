@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.IO;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -27,6 +28,21 @@ public sealed class MascotApp : MonoBehaviour
     Body dragging, lastClicked;
     float lastClickAt = -10f;
     Vector2 lastCursor;
+    // ── 상호작용(쓰다듬기 표시·콕 찌르기·커서 반응·졸기) ──
+    readonly List<(Vector2 gui, float t0, string text, Color color)> floaters = new(); // 떠오르는 하트·글자
+    Body hoverHead;                 // 지금 머리 위에 커서(쓰다듬기 손 표시)
+    float nextHeart;
+    Vector2 downCursor; float downAt; // 콕 찌르기: 짧게 누르고 거의 안 움직였으면
+    Body pokeBody; string pokeWhat; float pokeAt = -1;
+    readonly Dictionary<string, float> nearSince = new(), lastWave = new(), lastApproach = new();
+    bool asleep;                    // 자리 비움(입력 없음 5분) → 둘 다 꾸벅
+    [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput li);
+    static float IdleSeconds()
+    {
+        var li = new LastInput { cbSize = (uint)Marshal.SizeOf<LastInput>() };
+        return GetLastInputInfo(ref li) ? unchecked((uint)Environment.TickCount - li.dwTime) / 1000f : 0f;
+    }
     float petMeter, petCooldown;
     float grabbedAt;
     // 메뉴
@@ -192,6 +208,7 @@ public sealed class MascotApp : MonoBehaviour
                 }
                 break;
             case "mascot.affinity":
+                if (bodies.TryGetValue((string)d?["agentId"] ?? "", out var af)) Floater(af, "호감도 ♥+", new Color(1f, 0.55f, 0.75f));
                 if ((bool?)d?["leveledUp"] == true && bodies.TryGetValue((string)d["agentId"] ?? "", out var lv))
                 {
                     var level = (int)d["level"];
@@ -215,13 +232,14 @@ public sealed class MascotApp : MonoBehaviour
         cam.orthographicSize = Screen.height / 200f; // 창 크기가 실행 직후 화면 전체로 바뀐다
         Desktop.Refresh(TransparentWindow.Hwnd);
         var hide = Desktop.FullscreenAppInFront; // 게임·영상·화면 공유 중이면 숨는다
-        foreach (var b in bodies.Values) { b.Look.SetSuppressed(hide); b.Quiet = focus || (chatOpen && b == chatTarget); } // 말 거는 동안 그 캐릭터는 제자리에
+        foreach (var b in bodies.Values) { b.Look.SetSuppressed(hide); b.Quiet = focus || asleep || (chatOpen && b == chatTarget); } // 말 거는 동안 그 캐릭터는 제자리에
         if (hide) { TransparentWindow.SetClickThrough(true); menuOpen = false; if (chatOpen) CloseChat(); wasLeft = wasRight = false; return; }
         HandleMouse();
         if (voice?.Speaking is string speaking && bodies.TryGetValue(speaking, out var talker)) talker.Look.Talk(); // 목소리가 나오는 동안 입을 움직인다
         Pomodoro();
         IdleExpressions();
-        Chatter();
+        Sleepiness();
+        if (!asleep) Chatter();
     }
 
     void HandleMouse()
@@ -246,6 +264,8 @@ public sealed class MascotApp : MonoBehaviour
             if (over == lastClicked && Time.time - lastClickAt < 0.35f) OpenChat(over); // 더블클릭: 말 걸기
             lastClicked = over;
             lastClickAt = Time.time;
+            if (over == lastClicked && Time.time - lastClickAt < 0.35f) pokeAt = -1; // 더블클릭이면 콕 찌르기 취소
+            downCursor = cursor; downAt = Time.time;
             dragging = over;
             over.BeginDrag(cursor);
             over.Look.SetExpression("surprised");
@@ -257,7 +277,24 @@ public sealed class MascotApp : MonoBehaviour
             if (grabbedAt > 0 && Time.time - grabbedAt > 0.6f) { grabbedAt = 0; React(dragging, "grab"); }
         }
         if (!left) grabbedAt = 0;
-        if (dragging != null && !left) { dragging.EndDrag(); dragging = null; }
+        if (dragging != null && !left)
+        {
+            // 짧게 누르고 거의 안 움직였으면 콕 찌르기(더블클릭일 수 있어 조금 기다렸다가)
+            if (Time.time - downAt < 0.3f && (cursor - downCursor).magnitude < 0.12f && !chatOpen)
+            {
+                pokeBody = dragging;
+                pokeWhat = downCursor.y > dragging.Feet.y + dragging.Look.Height * 0.62f ? "poke_head" : "poke_body";
+                pokeAt = Time.time + 0.37f;
+            }
+            dragging.EndDrag(); dragging = null;
+        }
+        if (pokeAt > 0 && Time.time >= pokeAt && pokeBody != null)
+        {
+            pokeAt = -1;
+            pokeBody.Plop(0.6f);
+            Floater(pokeBody, pokeWhat == "poke_head" ? "콕!" : "꾹!", new Color(1f, 0.9f, 0.4f));
+            React(pokeBody, pokeWhat);
+        }
 
         if (right && !wasRight && over != null)
         {
@@ -269,14 +306,22 @@ public sealed class MascotApp : MonoBehaviour
         // 쓰다듬기: 누르지 않고 머리 위에서 커서를 좌우로 문지르면
         petCooldown -= Time.deltaTime;
         petMeter = Mathf.Max(0, petMeter - Time.deltaTime * 1.5f);
-        if (!left && over != null && over.OverHead(cursor)) petMeter += Mathf.Abs(cursor.x - lastCursor.x);
+        hoverHead = !left && dragging == null && over != null && over.OverHead(cursor) ? over : null;
+        if (hoverHead != null)
+        {
+            var rub = Mathf.Abs(cursor.x - lastCursor.x);
+            petMeter += rub;
+            if (rub > 0.02f && Time.time > nextHeart) { nextHeart = Time.time + 0.22f; Floater(hoverHead, "♥", new Color(1f, 0.45f, 0.65f)); }
+        }
         if (petMeter > 2.2f && petCooldown <= 0 && over != null)
         {
             petMeter = 0;
             petCooldown = 4f;
+            for (var i = 0; i < 5; i++) Floater(over, "♥", new Color(1f, 0.4f, 0.6f), i * 0.08f);
             React(over, "pet");
             client.Post("mascot.pet", new JObject { ["agentId"] = over.Look.Id }); // 호감도 +2
         }
+        if (dragging == null && !asleep) CursorNear(cursor);
         lastCursor = cursor;
 
         wasLeft = left;
@@ -336,6 +381,10 @@ public sealed class MascotApp : MonoBehaviour
     static readonly Dictionary<string, string> Faces = new()
     {
         ["noi.pet"] = "happy", ["sian.pet"] = "flustered",
+        ["noi.poke_head"] = "surprised", ["sian.poke_head"] = "sulky",
+        ["noi.poke_body"] = "flustered", ["sian.poke_body"] = "flustered",
+        ["noi.wave"] = "happy", ["sian.wave"] = "neutral",
+        ["noi.wake"] = "sleepy", ["sian.wake"] = "sleepy",
         ["noi.grab"] = "surprised", ["sian.grab"] = "surprised",
         ["noi.dizzy"] = "worried", ["sian.dizzy"] = "sulky",
         ["noi.thrown"] = "surprised", ["sian.thrown"] = "surprised",
@@ -358,7 +407,7 @@ public sealed class MascotApp : MonoBehaviour
         if (focus || bubbles[id].streaming) return; // 집중 모드거나 서버 답을 말하는 중이면 끼어들지 않는다
         // 혼자 하는 행동(벽 타기·떨어짐·순간이동·혼잣말)은 목소리가 아직 앞 대사를 읽는 중이면 건너뛴다.
         // 대사가 목소리보다 자주 생겨 목소리가 밀리고, 말풍선의 새 대사와 목소리의 옛 대사가 어긋났다. 주인님이 한 일(잡기·쓰다듬기·인사)은 그대로
-        if (voice != null && voice.Busy && what is not ("grab" or "pet" or "greet" or "thrown" or "dizzy" or "landed")) return;
+        if (voice != null && voice.Busy && what is not ("grab" or "pet" or "greet" or "thrown" or "dizzy" or "landed" or "poke_head" or "poke_body" or "wave" or "wake")) return;
         // 서버에 물어본다. 방금 물어봤으면(던지기 → 착지처럼 연달아) 기다리지 않고 바로 대사 파일로
         if (client != null && client.Connected && Time.time - lastAsk.GetValueOrDefault(id, -10f) > 3f)
         {
@@ -538,6 +587,61 @@ public sealed class MascotApp : MonoBehaviour
         else { Say("noi", "5분 휴식이에요! 스트레칭하세요, 저 보고 있어요."); bodies["noi"].Look.SetExpression("happy"); }
     }
 
+    // 떠오르는 하트·글자(머리 위에서 위로 올라가며 사라진다)
+    void Floater(Body b, string text, Color color, float delay = 0f)
+    {
+        var p = cam.WorldToScreenPoint(b.Look.HeadTop);
+        var gui = new Vector2(p.x + UnityEngine.Random.Range(-28f, 28f), Screen.height - p.y + 6);
+        floaters.Add((gui, Time.time + delay, text, color));
+    }
+
+    // 커서가 가까이 오면: 쳐다보고, 처음 다가왔을 때 손 흔들기 대사(1분 반에 한 번). 노이는 근처에 오래 있으면 다가온다
+    void CursorNear(Vector2 cursor)
+    {
+        foreach (var b in bodies.Values)
+        {
+            var id = b.Look.Id;
+            var center = b.Feet + new Vector2(0, b.Look.Height * 0.5f);
+            var d = (cursor - center).magnitude;
+            if (d < 2.2f) b.LookAt(cursor.x);
+            if (d < 1.6f && !b.HitTest(cursor))
+            {
+                if (!nearSince.ContainsKey(id)) nearSince[id] = Time.time;
+                if (Time.time - nearSince[id] > 0.8f && Time.time - lastWave.GetValueOrDefault(id, -999f) > 90f)
+                {
+                    lastWave[id] = Time.time;
+                    Floater(b, id == "noi" ? "(손 흔들흔들)" : "(힐끗)", new Color(0.85f, 0.9f, 1f));
+                    React(b, "wave");
+                }
+            }
+            else if (d > 2.4f) nearSince.Remove(id);
+            // 노이: 커서가 조금 떨어진 곳에 머물면 가끔 그쪽으로 걸어온다(1분에 한 번)
+            if (id == "noi" && d > 2.5f && d < 6f && (cursor - lastCursor).magnitude < 0.02f && b.Now == Body.State.Idle
+                && Time.time - lastApproach.GetValueOrDefault(id, -999f) > 60f && UnityEngine.Random.value < 0.004f)
+            {
+                lastApproach[id] = Time.time;
+                b.Approach(cursor.x, 6f);
+            }
+        }
+    }
+
+    // 자리 비움: 키보드·마우스 입력이 5분 없으면 둘 다 꾸벅꾸벅(제자리, 졸린 얼굴, Zzz). 돌아오면 깨서 인사
+    void Sleepiness()
+    {
+        var idle = IdleSeconds();
+        if (!asleep && idle > 300f && !focus && !chatOpen)
+        {
+            asleep = true;
+            foreach (var b in bodies.Values) b.Look.SetExpression("sleepy");
+        }
+        else if (asleep && idle < 1.5f)
+        {
+            asleep = false;
+            React(bodies["noi"], "wake");
+        }
+        if (asleep) foreach (var b in bodies.Values) if (b.Look.Expression != "sleepy") b.Look.SetExpression("sleepy");
+    }
+
     void IdleExpressions()
     {
         var hour = DateTime.Now.Hour;
@@ -592,6 +696,34 @@ public sealed class MascotApp : MonoBehaviour
             GUI.Label(new Rect(tx, rect.y + 6, width - 24, 18), id == "noi" ? "노이" : "시안", nameStyle);
             GUI.Label(new Rect(tx, rect.y + 24, width - 24, height - 28), content, textStyle);
         }
+
+        // 떠오르는 하트·글자
+        for (var i = floaters.Count - 1; i >= 0; i--)
+        {
+            var (gui, t0, text, color) = floaters[i];
+            var age = Time.time - t0;
+            if (age < 0) continue;
+            if (age > 1.4f) { floaters.RemoveAt(i); continue; }
+            var c = color; c.a = 1f - age / 1.4f;
+            var oldColor = hintStyle.normal.textColor; var oldSize = hintStyle.fontSize;
+            hintStyle.normal.textColor = c; hintStyle.fontSize = text == "♥" ? 22 : 15;
+            GUI.Label(new Rect(gui.x - 80, gui.y - 26 - age * 55f, 160, 30), text, hintStyle);
+            hintStyle.normal.textColor = oldColor; hintStyle.fontSize = oldSize;
+        }
+        // 머리 위에 커서: 쓰다듬을 수 있다는 표시
+        if (hoverHead != null && !chatOpen)
+        {
+            var mp = TransparentWindow.CursorScreen();
+            GUI.Label(new Rect(mp.x + 14, Screen.height - mp.y - 6, 160, 24), "✋ 문질러서 쓰다듬기", hintStyle);
+        }
+        // 졸 때 Zzz
+        if (asleep)
+            foreach (var b in bodies.Values)
+            {
+                var hp = cam.WorldToScreenPoint(b.Look.HeadTop);
+                var bob = Mathf.Sin(Time.time * 2f + (b.Look.Id == "noi" ? 0 : 1.5f)) * 4f;
+                GUI.Label(new Rect(hp.x - 10, Screen.height - hp.y - 30 + bob, 80, 26), "Zzz…", hintStyle);
+            }
 
         if (pomodoroEnd > 0)
         {
