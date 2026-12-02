@@ -60,7 +60,7 @@ cands = []
 for wav, _, _, text in rows:
     if len(cands) >= a.n * 2:
         break
-    if not os.path.exists(wav) or not 6 <= dur(wav) <= 16:
+    if not os.path.exists(wav) or not float(os.environ.get("MIN_DUR", "6")) <= dur(wav) <= 16:  # KSS처럼 문장이 짧은 데이터는 MIN_DUR=4
         continue
     y, sr = librosa.load(wav, sr=16000)
     med, low = pitch(y, sr)

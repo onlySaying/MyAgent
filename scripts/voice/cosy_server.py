@@ -36,7 +36,7 @@ from pydantic import BaseModel  # noqa: E402
 VOICE = os.path.join(os.path.expanduser("~"), ".myagent", "voice")
 PORT = int(os.environ.get("TTS_PORT", "9880"))
 # 노이·시안 + 새로 만드는 중인 목소리(sian2 등, 비교용). models/{id}/ref.json이 있는 것만
-VOICES = [v for v in ("noi", "sian", "sian2") if os.path.exists(os.path.join(VOICE, "models", v, "ref.json"))] or ["noi", "sian"]
+VOICES = [v for v in ("noi", "sian", "sian2", "acriil", "noi_kss") if os.path.exists(os.path.join(VOICE, "models", v, "ref.json"))] or ["noi", "sian"]
 PROMPT = "You are a helpful assistant.<|endofprompt|>"
 
 model = AutoModel(model_dir="pretrained_models/Fun-CosyVoice3-0.5B")  # fp16은 빨라지지 않아서 쓰지 않는다
