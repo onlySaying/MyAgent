@@ -36,7 +36,8 @@ export class PushService {
       fs.writeFileSync(VAPID_FILE, JSON.stringify(keys, null, 2), { mode: 0o600 });
     }
     this.publicKey = keys.publicKey;
-    webpush.setVapidDetails('mailto:noreply@localhost', keys.publicKey, keys.privateKey);
+    // 애플 푸시 서버는 연락처가 localhost면 403(BadJwtToken)으로 거절한다. 개인 주소는 넣지 않는다(PUSH_SUBJECT로 바꿀 수 있다)
+    webpush.setVapidDetails(process.env.PUSH_SUBJECT ?? 'mailto:noreply@example.com', keys.publicKey, keys.privateKey);
   }
 
   get count(): number {
@@ -68,7 +69,7 @@ export class PushService {
         } catch (e) {
           const code = (e as { statusCode?: number }).statusCode;
           if (code === 404 || code === 410) dead.push(s.endpoint);
-          else this.log.warn(`푸시 실패(${s.name ?? '기기'}): ${code ?? ''} ${(e as Error).message}`);
+          else this.log.warn(`푸시 실패(${s.name ?? '기기'}): ${code ?? ''} ${(e as Error).message} ${String((e as { body?: string }).body ?? '').slice(0, 120)}`);
         }
       }),
     );
