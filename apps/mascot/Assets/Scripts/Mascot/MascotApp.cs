@@ -7,7 +7,7 @@ using UnityEngine;
 
 // 바탕화면 마스코트 본체입니다. 장면(Scene)에 아무것도 놓지 않고 코드로 다 만든다(명령줄로 빌드하려고).
 //   - 노이·시안이 각자 바탕화면을 돌아다닌다(Body): 작업 표시줄·창 윗변에 서고, 걷고, 노이는 가끔 순간이동
-//   - 마우스: 잡아서 끌기·던지기, 세게 흔들면 어지러워함, 머리를 문지르면 좋아함, 짧게 클릭하면 콕 찌르기, 머리 옆 💬 버튼(또는 오른쪽 클릭 메뉴 "말 걸기")으로 대화창
+//   - 마우스: 잡아서 끌기·던지기, 세게 흔들면 어지러워함, 머리를 문지르면 좋아함, 짧게 클릭 = 콕 찌르기, 더블클릭 = 찌르기 + 대화창, 누른 채 끌기 = 들어 올리기
 //   - 우클릭 메뉴: 채팅 열기 / 여기로 와 / 순간이동 / 집중 모드 / 포모도로 / 끄기
 //   - 서버의 답 조각은 머리 위 말풍선에, 표정은 chat.expression으로
 //   - 전체화면 앱(게임·영상·화면 공유) 앞에서는 숨는다
@@ -27,7 +27,6 @@ public sealed class MascotApp : MonoBehaviour
     bool wasLeft, wasRight;
     Body dragging, lastClicked;
     Body pressed;            // 왼쪽 버튼을 누른 캐릭터(아직 들지 않음: 짧게 떼면 콕 찌르기)
-    Body talkFor; float talkUntil; Rect talkRect; // 말 걸기 버튼(💬)
     float lastClickAt = -10f;
     Vector2 lastCursor;
     // ── 상호작용(쓰다듬기 표시·콕 찌르기·커서 반응·졸기) ──
@@ -253,13 +252,7 @@ public sealed class MascotApp : MonoBehaviour
         foreach (var b in bodies.Values) if (b.HitTest(cursor)) over = b;
         var overMenu = menuOpen && menuRect.Contains(guiPos);
         var overChat = chatOpen && chatRect.Contains(guiPos);
-        // 말 걸기 버튼(💬): 캐릭터에 커서를 올리면 머리 옆에 뜬다. 커서를 버튼으로 옮길 수 있게 벗어나도 1.5초 남는다
-        if (over != null && dragging == null && !chatOpen) { talkFor = over; talkUntil = Time.time + 1.5f; }
-        if (talkFor != null && (Time.time > talkUntil || chatOpen)) talkFor = null;
-        if (talkFor != null) { var hp = cam.WorldToScreenPoint(talkFor.Look.HeadTop); talkRect = new Rect(hp.x + 26, Screen.height - hp.y - 6, 46, 28); }
-        var overTalk = talkFor != null && talkRect.Contains(guiPos);
-        if (overTalk) talkUntil = Time.time + 1.5f;
-        TransparentWindow.SetClickThrough(over == null && dragging == null && pressed == null && !overMenu && !overChat && !overTalk); // 캐릭터·메뉴·입력창·버튼 밖은 뒤 창으로
+        TransparentWindow.SetClickThrough(over == null && dragging == null && pressed == null && !overMenu && !overChat); // 캐릭터·메뉴·입력창 밖은 뒤 창으로
 
         var left = TransparentWindow.LeftDown();
         var right = TransparentWindow.RightDown();
@@ -267,11 +260,11 @@ public sealed class MascotApp : MonoBehaviour
         if (menuOpen && left && !wasLeft && !overMenu) menuOpen = false; // 메뉴 밖을 누르면 닫는다
         if (chatOpen && left && !wasLeft && !overChat && over == null) CloseChat(); // 입력창 밖을 누르면 닫는다
 
-        if (left && !wasLeft && overTalk) { OpenChat(talkFor); talkFor = null; } // 💬: 말 걸기
-        // 왼쪽 버튼은 하나라 동작을 나눈다: 짧게 클릭 = 콕 찌르기, 누른 채 움직이거나 잠깐 누르고 있으면 = 들어 올리기.
-        // 전에는 누르자마자 들어 올려서, 찌르려고 클릭해도 캐릭터가 들썩였다. 말 걸기는 💬 버튼, 메뉴는 오른쪽 클릭
-        else if (left && !wasLeft && over != null && !overMenu && !overChat)
+        // 왼쪽 버튼: 짧게 클릭 = 콕 찌르기, 더블클릭 = 콕 찌르기 + 대화창(말 걸기), 누른 채 끌기 = 들어 올리기
+        // 전에는 누르자마자 들어 올려서 클릭만 해도 캐릭터가 들썩였다
+        if (left && !wasLeft && over != null && !overMenu && !overChat)
         {
+            if (over == lastClicked && Time.time - lastClickAt < 0.35f) OpenChat(over); // 더블클릭: 찌르기와 함께 대화창
             lastClicked = over;
             lastClickAt = Time.time;
             downCursor = cursor; downAt = Time.time;
@@ -715,14 +708,6 @@ public sealed class MascotApp : MonoBehaviour
             hintStyle.normal.textColor = c; hintStyle.fontSize = text == "♥" ? 22 : 15;
             GUI.Label(new Rect(gui.x - 80, gui.y - 26 - age * 55f, 160, 30), text, hintStyle);
             hintStyle.normal.textColor = oldColor; hintStyle.fontSize = oldSize;
-        }
-        // 말 걸기 버튼
-        if (talkFor != null && !chatOpen && talkFor.Now != Body.State.Teleport)
-        {
-            GUI.DrawTexture(talkRect, menuTex);
-            var oldSize = hintStyle.fontSize; hintStyle.fontSize = 14;
-            GUI.Label(talkRect, "대화", hintStyle); // 이모지는 글꼴에 없을 수 있어 글자로
-            hintStyle.fontSize = oldSize;
         }
         // 머리 위에 커서: 쓰다듬을 수 있다는 표시
         if (hoverHead != null && !chatOpen)
