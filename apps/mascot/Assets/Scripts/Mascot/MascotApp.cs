@@ -200,7 +200,7 @@ public sealed class MascotApp : MonoBehaviour
             case "mascot.alert": Alert(d); break;
             case "mascot.say": OnSay(d); break;
             case "chat.audio": // 답의 한 문장 목소리. PC에서 보낸 말이고 마스코트가 틀 차례일 때만(웹 화면과 겹치지 않게)
-                if ((string)d?["audience"] == "mascot") voice?.Enqueue((string)d["agentId"], (string)d["url"], (string)d["text"]);
+                if ((string)d?["audience"] == "mascot") { voice?.Enqueue((string)d["agentId"], (string)d["url"], (string)d["text"]); lastChatAudioAt = Time.time; }
                 break;
             case "mascot.audio": // 방금 물어본 한마디의 목소리. 기다리다 지쳐 글을 버린 대사면 목소리도 버린다(글 없이 목소리만 나오지 않게)
                 {
@@ -281,7 +281,7 @@ public sealed class MascotApp : MonoBehaviour
         {
             // 짧은 클릭 = 콕 찌르기(표시는 매번, 대사는 2.5초에 한 번까지: 연달아 찌르면 대사가 쏟아졌다)
             var what = downCursor.y > pressed.Feet.y + pressed.Look.Height * 0.62f ? "poke_head" : "poke_body";
-            pressed.Plop(0.5f);
+            pressed.PlayTouchReaction(what, 0.42f);
             Floater(pressed, what == "poke_head" ? "콕!" : "꾹!", new Color(1f, 0.9f, 0.4f));
             if (Time.time - pokeAt > 2.5f) { pokeAt = Time.time; React(pressed, what); }
             else pressed.Look.SetExpression(what == "poke_head" ? "sulky" : "flustered");
@@ -305,20 +305,23 @@ public sealed class MascotApp : MonoBehaviour
         // 쓰다듬기: 누르지 않고 머리 위에서 커서를 좌우로 문지르면
         petCooldown -= Time.deltaTime;
         petMeter = Mathf.Max(0, petMeter - Time.deltaTime * 1.5f);
+        var previousHead = hoverHead;
         hoverHead = !left && dragging == null && over != null && over.OverHead(cursor) ? over : null;
-        if (hoverHead != null)
+        if (hoverHead != previousHead) petMeter = 0f;
+        if (hoverHead != null && hoverHead == previousHead)
         {
             var rub = Mathf.Abs(cursor.x - lastCursor.x);
             petMeter += rub;
             if (rub > 0.02f && Time.time > nextHeart) { nextHeart = Time.time + 0.22f; Floater(hoverHead, "♥", new Color(1f, 0.45f, 0.65f)); }
         }
-        if (petMeter > 2.2f && petCooldown <= 0 && over != null)
+        if (petMeter > 2.2f && petCooldown <= 0 && hoverHead != null)
         {
             petMeter = 0;
             petCooldown = 4f;
-            for (var i = 0; i < 5; i++) Floater(over, "♥", new Color(1f, 0.4f, 0.6f), i * 0.08f);
-            React(over, "pet");
-            client.Post("mascot.pet", new JObject { ["agentId"] = over.Look.Id }); // 호감도 +2
+            for (var i = 0; i < 5; i++) Floater(hoverHead, "♥", new Color(1f, 0.4f, 0.6f), i * 0.08f);
+            hoverHead.PlayTouchReaction("pet", 0.82f);
+            React(hoverHead, "pet");
+            client.Post("mascot.pet", new JObject { ["agentId"] = hoverHead.Look.Id }); // 호감도 +2
         }
         if (dragging == null && !asleep) CursorNear(cursor);
         lastCursor = cursor;
@@ -667,6 +670,9 @@ public sealed class MascotApp : MonoBehaviour
         foreach (var (id, b) in bubbles)
         {
             var useSub = !string.IsNullOrEmpty(b.sub) && Time.time < b.subUntil; // 목소리로 말하는 중이면 그 문장을 띄운다
+            // 목소리가 나올 답이면 글 전체를 먼저 띄우지 않는다(글이 다 뜬 뒤 목소리가 같은 문장을 자막으로 다시 띄워 대화를 두 번 하는 것처럼 보였다).
+            // 전체 글은 대화창에 있다. 목소리가 안 오면(목소리 서버 꺼짐 등) 기다림이 끝난 뒤 글을 보여 준다
+            if (!useSub && b.fromChat && WaitingVoice()) continue;
             if (!useSub && (string.IsNullOrEmpty(b.text) || Time.time > b.until)) continue;
             // 대화 답도 머리 위에(대화창이 열려 있어도). 전에는 대화창 안에만 보여서, 대화 중에 머리 위엔 혼자 노는 대사만 떴다
             var body = bodies[id];
@@ -750,6 +756,10 @@ public sealed class MascotApp : MonoBehaviour
     //     (Windows 설정 → 개인 정보 → 음성 → "온라인 음성 인식"이 켜져 있어야 한다. 소리는 Microsoft 서버로 간다)
     //   - 보낸 뒤에도 열어 둔다. Esc·✕·바깥 클릭으로 닫고, 아무것도 안 하고 60초 지나면 닫힌다
     bool chatOpen;
+    float lastSendAt = -100f, lastChatAudioAt = -100f; // 목소리가 올 답인지(머리 위에 글을 먼저 띄울지) 판단용
+
+    // 목소리로 읽어 줄 답을 기다리는 중인지: 목소리 켬 + (재생·대기 중이거나, 방금 문장 목소리가 왔거나, 막 말을 보냈거나)
+    bool WaitingVoice() => voice != null && voice.Enabled && (voice.Busy || Time.time - lastChatAudioAt < 8f || Time.time - lastSendAt < 12f);
     Vector2 chatScroll; // 대화창 스크롤(새 말이 오면 맨 아래로)
     float chatContent;
     Rect chatRect;
@@ -824,6 +834,7 @@ public sealed class MascotApp : MonoBehaviour
         if (text.Length == 0 || client == null) return;
         if (!text.Contains("@") && chatTo != "") text = $"@{NameOf(chatTo)} {text}";
         client.Post("chat.send", new JObject { ["text"] = text });
+        lastSendAt = Time.time;
         if (chatTo != "" && bodies.TryGetValue(chatTo, out var b)) b.Look.SetExpression("surprised");
     }
 
