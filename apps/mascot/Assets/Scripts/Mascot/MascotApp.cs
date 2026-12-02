@@ -188,7 +188,7 @@ public sealed class MascotApp : MonoBehaviour
             case "mascot.audio": // 방금 물어본 한마디의 목소리. 기다리다 지쳐 글을 버린 대사면 목소리도 버린다(글 없이 목소리만 나오지 않게)
                 {
                     var key = (string)d?["agentId"] + "|" + (string)d?["event"];
-                    if (!focus && shownAt.TryGetValue(key, out var t0) && Time.time - t0 < 60f) voice?.Enqueue((string)d?["agentId"], (string)d?["url"]);
+                    if (!focus && shownAt.TryGetValue(key, out var t0) && Time.time - t0 < 60f) voice?.Enqueue((string)d?["agentId"], (string)d?["url"], (string)d?["text"]); // 글을 같이 → 목소리가 나올 때 그 대사를 말풍선에
                 }
                 break;
             case "mascot.affinity":
@@ -356,6 +356,9 @@ public sealed class MascotApp : MonoBehaviour
         if (Faces.TryGetValue(key, out var face)) b.Look.SetExpression(face);
         if (what == "dizzy") b.Plop(1.8f); // 내려놓으면 잠깐 털썩 주저앉아 있다
         if (focus || bubbles[id].streaming) return; // 집중 모드거나 서버 답을 말하는 중이면 끼어들지 않는다
+        // 혼자 하는 행동(벽 타기·떨어짐·순간이동·혼잣말)은 목소리가 아직 앞 대사를 읽는 중이면 건너뛴다.
+        // 대사가 목소리보다 자주 생겨 목소리가 밀리고, 말풍선의 새 대사와 목소리의 옛 대사가 어긋났다. 주인님이 한 일(잡기·쓰다듬기·인사)은 그대로
+        if (voice != null && voice.Busy && what is not ("grab" or "pet" or "greet" or "thrown" or "dizzy" or "landed")) return;
         // 서버에 물어본다. 방금 물어봤으면(던지기 → 착지처럼 연달아) 기다리지 않고 바로 대사 파일로
         if (client != null && client.Connected && Time.time - lastAsk.GetValueOrDefault(id, -10f) > 3f)
         {

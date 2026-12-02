@@ -211,7 +211,7 @@ ${faceGuide(agentId, facesOf(agentId))}${duo && sister ? `\n${sister.profile.nam
       this.log.log(`대사(${agentId}, ${event}, ${where}): ${lines.map((l) => `${l.agentId}: ${l.text}`).join(' / ')}`); // 이상한 말이 나오면 여기서 찾는다
       send({ event, lines });
       // 글은 바로 보내고 목소리는 만들어지는 대로(1~2초 뒤). 기다리면 대사가 늦게 떠서 대사 파일로 넘어간다
-      if (sendAudio) for (const l of lines) this.tts.line(l.agentId, l.text, (url) => sendAudio({ agentId: l.agentId, event, url }));
+      if (sendAudio) for (const l of lines) this.tts.line(l.agentId, l.text, (url) => sendAudio({ agentId: l.agentId, event, url, text: l.text }));
     } catch (e) {
       this.log.warn(`마스코트 대사 실패(${agentId}, ${event}): ${e instanceof Error ? e.message : String(e)}`);
     }

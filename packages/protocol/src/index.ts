@@ -216,7 +216,7 @@ export interface ChatAudioData extends AgentRef {
   seconds?: number // 이 조각의 소리 길이. 화면이 몇 초 모아 두었다가 이어서 튼다(조각 사이가 비지 않게)
   last?: boolean //   이 답의 마지막 표시(url은 빈 글). 모으던 것을 바로 틀기 시작한다
 }
-export interface MascotAudioData extends AgentRef { event: MascotEvent; url: string }
+export interface MascotAudioData extends AgentRef { event: MascotEvent; url: string; text?: string } // text: 그 목소리의 대사(마스코트가 목소리와 말풍선을 맞춘다)
 export interface MascotAffinityData extends AgentRef { level: number; points: number; leveledUp: boolean }
 
 // ── 밖에서 접속하는 기기 (실시간 동기화 C단계) ──

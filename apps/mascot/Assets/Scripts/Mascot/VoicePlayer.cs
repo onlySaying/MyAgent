@@ -26,6 +26,9 @@ public sealed class VoicePlayer : MonoBehaviour
     // 문장 하나를 틀기 시작할 때(캐릭터, 그 문장 글, 길이초). 말풍선에 지금 말하는 문장을 자막처럼 띄운다
     public event Action<string, string, float> Started;
 
+    // 틀고 있거나 줄 서 있는 목소리가 있다(혼잣말을 더 만들면 목소리가 밀려 말풍선과 어긋난다)
+    public bool Busy => current != null || queue.Count > 0;
+
     public string Speaking => current != null && source != null && source.isPlaying ? current.agentId : null;
 
     public void Init(string web)
