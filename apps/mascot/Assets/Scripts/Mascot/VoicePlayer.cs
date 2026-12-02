@@ -15,6 +15,11 @@ public sealed class VoicePlayer : MonoBehaviour
     readonly Queue<Item> queue = new();
     AudioSource source;
     Item current;
+    readonly float[] outputSamples = new float[256];
+    float mouthEnvelope;
+    float mouthPeak;
+    AudioClip mouthClip;
+    bool mouthOpen;
     string baseUrl = "http://localhost:55558/";
 
     public bool Enabled
@@ -30,6 +35,27 @@ public sealed class VoicePlayer : MonoBehaviour
     public bool Busy => current != null || queue.Count > 0;
 
     public string Speaking => current != null && source != null && source.isPlaying ? current.agentId : null;
+
+    public bool SampleMouth()
+    {
+        if (Speaking == null) { mouthEnvelope = mouthPeak = 0f; mouthOpen = false; mouthClip = null; return false; }
+        if (mouthClip != source.clip)
+        {
+            mouthClip = source.clip;
+            mouthEnvelope = mouthPeak = 0f;
+            mouthOpen = false;
+        }
+        source.GetOutputData(outputSamples, 0);
+        var energy = 0f;
+        foreach (var sample in outputSamples) energy += sample * sample;
+        var rms = Mathf.Sqrt(energy / outputSamples.Length);
+        var rate = rms > mouthEnvelope ? 65f : 30f;
+        mouthEnvelope = Mathf.Lerp(mouthEnvelope, rms, 1f - Mathf.Exp(-rate * Time.unscaledDeltaTime));
+        mouthPeak = Mathf.Max(mouthEnvelope, mouthPeak * Mathf.Exp(-1.4f * Time.unscaledDeltaTime));
+        var threshold = Mathf.Clamp(mouthPeak * 0.18f, 0.003f, 0.022f);
+        mouthOpen = mouthEnvelope >= threshold * (mouthOpen ? 0.70f : 1f);
+        return mouthOpen;
+    }
 
     public void Init(string web)
     {

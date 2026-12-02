@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
@@ -41,12 +41,52 @@ public sealed class Character : MonoBehaviour
         ["glance"] = (new[] { "glance" }, 0),
         ["wall_release"] = (new[] { "wallrelease" }, 0),
         ["dance"] = (new[] { "dance1", "dance2" }, 5),
+        ["turn"] = (new[] { "stand" }, 0),
+        ["read_note"] = (new[] { "readnote" }, 0),
+        ["type"] = (new[] { "type1", "type2" }, 6),
         ["land"] = (new[] { "land1", "land2" }, 6), // 한 번만 재생(마지막 장에서 멈춘다)
     };
     static readonly string[] SmoothWalk = { "walk1", "walkmid1", "walk2", "walkmid2",
         "walk3", "walkmid3", "walk4", "walkmid4" };
+    static readonly string[] WalkTweens = { "walktween1", "walktween2", "walktween3", "walktween4",
+        "walktween5", "walktween6", "walktween7", "walktween8" };
+    static readonly string[] FullWalk = MakeFullWalk();
+    static readonly string[] SteadyWalk = System.Array.ConvertAll(
+        new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 }, i => $"steadywalk{i}");
+    static readonly string[] Stride = System.Array.ConvertAll(
+        System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Range(1,8)), i => $"stride{i:D2}");
+    static readonly string[] WallReach = System.Array.ConvertAll(
+        System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Range(1,8)), i => $"wallreach{i:D2}");
+    readonly HashSet<string> strideDirections = new();
+    readonly HashSet<string> reachDirections = new();
+    public const float DanceSeconds = 6.9f;
+    // Millisecond cues from the reference animation. Each cue selects a zero-based sprite.
+    static readonly (int ms, int frame)[] DanceCues = {
+        (0,0),(160,1),(300,2),(430,3),(660,4),(800,6),(930,7),(1060,8),(1200,9),(1360,10),(1460,11),
+        (1600,16),(1760,17),(1930,18),(2150,20),(2300,19),(2450,18),(2600,17),(2830,21),(3000,22),
+        (3130,23),(3300,24),(3500,25),(3650,26),(3860,27),(4100,24),(4300,25),(4460,27),(4660,28),
+        (4900,24),(5050,25),(5200,30),(5350,31),(5500,32),(5700,33),(5900,34),(6100,30),(6200,31),
+        (6400,32),(6600,34),(6750,35)
+    };
+
+    static readonly string[] SwayDance = System.Array.ConvertAll(
+        System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Range(1, 36)), i => $"swaydance{i:D2}");
+    static readonly string[] FullClimb = { "wallclimb1", "walltween1", "wallclimb2", "walltween2",
+        "wallclimb3", "walltween3", "wallclimb4", "walltween4" };
+
+    static string[] MakeFullWalk()
+    {
+        var frames = new string[SmoothWalk.Length * 2];
+        for (var i = 0; i < SmoothWalk.Length; i++)
+        {
+            frames[2 * i] = SmoothWalk[i];
+            frames[2 * i + 1] = WalkTweens[i];
+        }
+        return frames;
+    }
+
     static readonly HashSet<string> Once = new() { "land", "jump", "doze", "poke_head", "poke_body", "pet", "teleport_out", "teleport_in" };
-    static readonly string[] ExtraFrames = { "run1", "run2", "run3", "run4", "jump1", "jump2", "doze1", "doze2", "wallclimb1", "wallclimb2", "wallclimb3", "wallclimb4", "pokehead1", "pokehead2", "pokebody1", "pokebody2", "pet1", "pet2", "warpout1", "warpout2", "warpin1", "warpin2", "stumble", "wake", "glance", "wallrelease", "dance1", "dance2", "walkmid1", "walkmid2", "walkmid3", "walkmid4" };
+    static readonly string[] ExtraFrames = { "run1", "run2", "run3", "run4", "jump1", "jump2", "doze1", "doze2", "wallclimb1", "wallclimb2", "wallclimb3", "wallclimb4", "pokehead1", "pokehead2", "pokebody1", "pokebody2", "pet1", "pet2", "warpout1", "warpout2", "warpin1", "warpin2", "stumble", "wake", "glance", "wallrelease", "dance1", "dance2", "talkstandclosed", "talkstandopen", "talksitclosed", "talksitopen", "readnote", "type1", "type2", "walkmid1", "walkmid2", "walkmid3", "walkmid4" };
     // 벽 프레임은 칸의 한쪽(벽)에 붙어 그려져 있다: 피벗에서 벽까지 약 145px(cut-sprites.py의 결과)
     const float WallOffsetPx = 145f;
 
@@ -54,13 +94,20 @@ public sealed class Character : MonoBehaviour
     public string Expression { get; private set; } = "neutral";
     public string Pose { get; private set; } = "stand";
     public bool HasBody { get; private set; }
+    public bool MouthOpen { get; set; }
+    public bool VoiceActive { get; set; }
 
     readonly Dictionary<string, Sprite> faces = new();
     readonly Dictionary<string, Texture2D> faceTex = new();
     readonly Dictionary<string, Sprite> body = new(); // "walk1_r" 같은 키
     readonly Dictionary<Sprite, float> wallContacts = new();
+    readonly Dictionary<string, Sprite> frontFacing = new();
+    bool hasSwayDance;
     readonly HashSet<string> smoothWalkDirections = new();
-    SpriteRenderer front, back; // 상반신 모드: back = 바뀌기 전 표정(사라지는 중), front = 새 표정. 몸 모드: front만
+    readonly HashSet<string> fullWalkDirections = new();
+    readonly HashSet<string> steadyWalkDirections = new();
+    readonly HashSet<string> fullClimbDirections = new();
+    SpriteRenderer front, back, mouthOverlay; // 상반신 모드: back = 바뀌기 전 표정(사라지는 중), front = 새 표정. 몸 모드: front만
     float fade = 1f;
     float talkUntil;
     float breathPhase;
@@ -82,10 +129,12 @@ public sealed class Character : MonoBehaviour
         c.breathPhase = id == "noi" ? 0f : 1.7f; // 둘이 똑같이 숨쉬면 어색하다
         c.back = c.MakeRenderer("back", order);
         c.front = c.MakeRenderer("front", order + 1);
+        c.mouthOverlay = c.MakeRenderer("mouthOverlay", order + 2);
+        c.mouthOverlay.transform.SetParent(c.front.transform, false);
         c.Load();
         c.SetExpression("neutral", instant: true);
         c.ShowPose();
-        c.noise = NoiseParticles.Create(go.transform, order + 2, c.HasBody ? 2.9f : 3.0f, ambient: id == "noi");
+        c.noise = NoiseParticles.Create(go.transform, order + 3, c.HasBody ? 2.9f : 3.0f, ambient: id == "noi");
         return c;
     }
 
@@ -118,7 +167,8 @@ public sealed class Character : MonoBehaviour
             faces[e] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f);
         }
         var missing = 0;
-        foreach (var f in System.Linq.Enumerable.Concat(BodyFrames, ExtraFrames))
+        var layers = new[] { BodyFrames, ExtraFrames, WalkTweens, SteadyWalk, FullClimb, Stride, WallReach, new[] { "walkmouth" } };
+        foreach (var f in new HashSet<string>(System.Linq.Enumerable.SelectMany(layers, layer => layer)))
             foreach (var d in new[] { "r", "l" })
             {
                 var path = Path.Combine(dir, "body", $"{Id}_{f}_{d}.png");
@@ -126,12 +176,31 @@ public sealed class Character : MonoBehaviour
                 var tex = ReadPng(path);
                 var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f);
                 body[$"{f}_{d}"] = sprite;
-                if (f.StartsWith("wallclimb") || f.StartsWith("climb") || f.StartsWith("cling") || f == "wallrelease")
+                if (f.StartsWith("wallreach") || f.StartsWith("wallclimb") || f.StartsWith("walltween") || f.StartsWith("climb") || f.StartsWith("cling") || f == "wallrelease")
                     wallContacts[sprite] = FindWallContact(tex, d == "r" ? 1 : -1);
             }
         foreach (var d in new[] { "r", "l" })
-            if (System.Array.TrueForAll(SmoothWalk, frame => body.ContainsKey($"{frame}_{d}")))
-                smoothWalkDirections.Add(d);
+        {
+            if (System.Array.TrueForAll(Stride, frame => body.ContainsKey($"{frame}_{d}"))) strideDirections.Add(d);
+            if (System.Array.TrueForAll(WallReach, frame => body.ContainsKey($"{frame}_{d}"))) reachDirections.Add(d);
+            if (System.Array.TrueForAll(SteadyWalk, frame => body.ContainsKey($"{frame}_{d}")))
+                steadyWalkDirections.Add(d);
+            if (System.Array.TrueForAll(FullClimb, frame => body.ContainsKey($"{frame}_{d}")))
+                fullClimbDirections.Add(d);
+            if (!System.Array.TrueForAll(SmoothWalk, frame => body.ContainsKey($"{frame}_{d}"))) continue;
+            smoothWalkDirections.Add(d);
+            if (System.Array.TrueForAll(WalkTweens, frame => body.ContainsKey($"{frame}_{d}")))
+                fullWalkDirections.Add(d);
+        }
+        foreach (var f in System.Linq.Enumerable.Append(SwayDance, "turnfront"))
+        {
+            var path = Path.Combine(dir, "body", $"{Id}_{f}.png");
+            if (!File.Exists(path)) continue;
+            var tex = ReadPng(path);
+            frontFacing[f] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f);
+        }
+        hasSwayDance = System.Array.TrueForAll(SwayDance, frontFacing.ContainsKey);
+        Debug.Log($"[Mascot] {Id}: turn={frontFacing.ContainsKey("turnfront")}, dance={frontFacing.Keys.Count - (frontFacing.ContainsKey("turnfront") ? 1 : 0)}, climbDirections={fullClimbDirections.Count}");
         HasBody = missing == 0;
         if (!HasBody) Debug.LogWarning($"[Mascot] {Id}: 몸 프레임 {missing}장 없음 → 상반신 그림으로 표시");
     }
@@ -139,14 +208,26 @@ public sealed class Character : MonoBehaviour
     static float FindWallContact(Texture2D tex, int direction)
     {
         var pixels = tex.GetPixels32();
-        for (var x = direction > 0 ? tex.width - 1 : 0; x >= 0 && x < tex.width; x -= direction)
+        var outer = -1;
+        var from = direction > 0 ? tex.width - 1 : 0;
+        for (var x = from; x >= 0 && x < tex.width; x -= direction)
         {
             var opaque = 0;
+            var hand = 0;
             for (var y = 0; y < tex.height; y++)
-                if (pixels[y * tex.width + x].a >= 160 && ++opaque >= 3)
-                    return (x + 0.5f - tex.width * 0.5f) / 100f;
+            {
+                var color = pixels[y * tex.width + x];
+                if (color.a < 170) continue;
+                opaque++;
+                if (y >= tex.height * 0.42f && color.r > 170 && color.g > 128
+                    && color.r > color.g + 8 && color.g > color.b + 5) hand++;
+            }
+            if (outer < 0 && opaque >= 4) outer = x;
+            if (outer < 0) continue;
+            if (Mathf.Abs(x - outer) > 26) break;
+            if (hand >= 5) return (x + 0.5f - tex.width * 0.5f) / 100f;
         }
-        return direction * WallOffsetPx / 100f;
+        return outer < 0 ? direction * WallOffsetPx / 100f : (outer + 0.5f - tex.width * 0.5f) / 100f;
     }
 
     public void SetExpression(string e, bool instant = false)
@@ -163,7 +244,20 @@ public sealed class Character : MonoBehaviour
     }
 
     // 말풍선 옆에 그릴 지금 표정의 상반신 그림(몸 모드에서만 의미가 있다)
-    public Texture2D Portrait => HasBody && faceTex.TryGetValue(Expression, out var t) ? t : null;
+    public Texture2D Portrait
+    {
+        get
+        {
+            if (!HasBody) return null;
+            if (VoiceActive)
+            {
+                var mouth = MouthOpen ? "open" : "closed";
+                if (body.TryGetValue($"talkstand{mouth}_{(facing < 0 ? "l" : "r")}", out var sprite))
+                    return sprite.texture;
+            }
+            return faceTex.TryGetValue(Expression, out var face) ? face : null;
+        }
+    }
 
     // 동작을 바꾼다(같은 동작이면 프레임을 이어서)
     public void SetPose(string pose, bool restart = false)
@@ -184,18 +278,56 @@ public sealed class Character : MonoBehaviour
 
     void ShowPose()
     {
+        mouthOverlay.sprite = null;
         if (!HasBody) return;
+        if (Pose == "turn" && frontFacing.TryGetValue("turnfront", out var center))
+        {
+            front.sprite = center;
+            return;
+        }
+        if (Pose == "dance" && hasSwayDance)
+        {
+            var elapsedMs = (Time.time - poseStarted) * 1000f;
+            var cue = DanceCues.Length - 1;
+            while (cue > 0 && elapsedMs < DanceCues[cue].ms) cue--;
+            var frame = DanceCues[cue].frame;
+            front.sprite = frontFacing[SwayDance[frame]];
+            return;
+        }
         var (frames, fps) = Poses[Pose];
         var dir = facing < 0 ? "l" : "r";
-        if (Pose == "walk" && smoothWalkDirections.Contains(dir))
-            (frames, fps) = (SmoothWalk, fps * 2);
-        if (Pose == "climb" && !body.ContainsKey($"wallclimb4_{dir}"))
-            (frames, fps) = (new[] { "climb1", "climb2" }, 4);
+        if (Pose == "walk")
+        {
+            if (strideDirections.Contains(dir) || steadyWalkDirections.Contains(dir))
+            {
+                (frames, fps) = strideDirections.Contains(dir) ? (Stride, 10) : (SteadyWalk, 20);
+                if (VoiceActive && MouthOpen && body.TryGetValue($"walkmouth_{dir}", out var lips))
+                    mouthOverlay.sprite = lips;
+            }
+            else if (fullWalkDirections.Contains(dir)) (frames, fps) = (FullWalk, fps * 4);
+            else if (smoothWalkDirections.Contains(dir)) (frames, fps) = (SmoothWalk, fps * 2);
+        }
+        if (Pose == "climb")
+        {
+            if (reachDirections.Contains(dir)) (frames, fps) = (WallReach, 12);
+            else if (fullClimbDirections.Contains(dir)) (frames, fps) = (FullClimb, fps * 2);
+            else if (!body.ContainsKey($"wallclimb4_{dir}")) (frames, fps) = (new[] { "climb1", "climb2" }, 4);
+        }
         var step = fps <= 0 ? 0 : (int)((Time.time - poseStarted) * fps);
+        if (VoiceActive && (Pose is "stand" or "sit"))
+        {
+            var talk = Pose == "sit" ? "talksit" : "talkstand";
+            var mouth = MouthOpen ? "open" : "closed";
+            if (body.TryGetValue($"{talk}{mouth}_{dir}", out var talkingSprite))
+            {
+                front.sprite = talkingSprite;
+                return;
+            }
+        }
         var i = Once.Contains(Pose) ? Mathf.Min(step, frames.Length - 1) : step % frames.Length;
         if (!body.TryGetValue($"{frames[i]}_{dir}", out var sprite))
         {
-            var fallback = Pose switch { "run" => $"walk{i + 1}", "doze" => "sit", "jump" => "flail", "wall_release" => "cling1", _ => "stand" };
+            var fallback = Pose switch { "run" => $"walk{i + 1}", "doze" => "sit", "jump" => "flail", "wall_release" => "cling1", "type" => "sit", _ => "stand" };
             body.TryGetValue($"{fallback}_{dir}", out sprite);
         }
         front.sprite = sprite;
@@ -224,9 +356,9 @@ public sealed class Character : MonoBehaviour
         var breath = Pose == "pet" ? 1f - 0.055f * Mathf.Sin(Mathf.Clamp01((t - poseStarted) / 0.12f) * Mathf.PI * 0.5f)
             : still ? 1f + 0.008f * Mathf.Sin(t * 1.6f + breathPhase) : 1f; // 숨쉬기(움직일 때는 프레임이 대신한다)
         transform.localScale = new Vector3(baseScale.x, baseScale.y * breath, baseScale.z);
-        var bounce = IsTalking && still ? Mathf.Abs(Mathf.Sin(t * 14f)) * 0.06f : 0f; // 말하는 동안 통통
-        if (Pose == "dance") bounce = Mathf.Abs(Mathf.Sin((t - poseStarted) * Mathf.PI * 5f)) * 0.055f;
-        front.transform.localRotation = Pose == "dance"
+        var bounce = IsTalking && !VoiceActive && still ? Mathf.Abs(Mathf.Sin(t * 14f)) * 0.06f : 0f; // 말하는 동안 통통
+        if (Pose == "dance" && !hasSwayDance) bounce = Mathf.Abs(Mathf.Sin((t - poseStarted) * Mathf.PI * 5f)) * 0.055f;
+        front.transform.localRotation = Pose == "dance" && !hasSwayDance
             ? Quaternion.Euler(0, 0, Mathf.Sin((t - poseStarted) * Mathf.PI * 5f) * 5f) : Quaternion.identity;
         var wallShift = front.sprite != null && wallContacts.TryGetValue(front.sprite, out var contact)
             ? facing * WallOffsetPx / 100f - contact : 0f;
@@ -284,7 +416,7 @@ public sealed class Character : MonoBehaviour
     void LateUpdate()
     {
         var show = !hidden && !suppressed;
-        front.enabled = back.enabled = show;
+        front.enabled = back.enabled = mouthOverlay.enabled = show;
         noise?.SetVisible(!suppressed);
     }
 }

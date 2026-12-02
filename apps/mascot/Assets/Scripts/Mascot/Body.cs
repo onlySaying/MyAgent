@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 
 // 캐릭터 한 명의 "몸"입니다. 어디에 서 있고, 어떻게 움직이는지(물리와 행동)를 맡고, 그리기는 Character가 맡습니다.
@@ -13,18 +13,23 @@ public sealed class Body : MonoBehaviour
     public Character Look { get; private set; }
     public State Now { get; private set; } = State.Fall;
     public Vector2 Feet => transform.position;
+    public string WorkPose { get; set; }
     public bool Quiet; // 집중 모드: 돌아다니지 않는다
 
     const float Gravity = -32f;  // 유닛/초² (3200px/초²)
     const float WalkSpeed = 1.1f;
     const float ClimbSpeed = 0.7f;
     bool jumping;
+    float? alarmTargetX;
     float alarmUntil; // 알림 중: 바닥을 빠르게 뛰어다닌다
     Vector2 vel;
     IntPtr standingOn; // 서 있는 창(없으면 바닥)
     float standingX;   // 그 창의 왼쪽 끝 기준 위치(창이 움직이면 같이 움직이려고)
     float nextDecision;
     int walkDir = 1;
+    const float TurnSeconds = 0.32f;
+    int turnDirection, lookCandidate;
+    float turnStarted, lookCandidateAt, lookCooldownUntil, lastLookSample;
     bool sitting;      // 가만히 있을 때 앉아 있는지
     string touchPose;
     float touchUntil;
@@ -39,7 +44,7 @@ public sealed class Body : MonoBehaviour
     bool flailing;     // 던져져서 날아가는 중
     bool fromHand;     // 지금 떨어지는 게 주인님이 놓거나 던져서인지(아니면 스스로 뛰어내리거나 미끄러진 것)
     // 벽 타기
-    float wallX, wallTop, climbTo, clingUntil;
+    float wallX, wallTop, climbTo, clingUntil, climbElapsed;
     int wallSide;      // 1 = 오른쪽 벽, -1 = 왼쪽 벽
     // 끌기·흔들기
     Vector2 dragOffset, lastDragPos, dragVel;
@@ -68,7 +73,11 @@ public sealed class Body : MonoBehaviour
     void Update()
     {
         var dt = Mathf.Min(Time.deltaTime, 0.05f);
-        if (Now is not (State.Idle or State.Walk)) touchUntil = 0f;
+        if (Now is not (State.Idle or State.Walk))
+        {
+            touchUntil = 0f;
+            turnDirection = lookCandidate = 0;
+        }
         switch (Now)
         {
             case State.Drag: break; // MascotApp이 위치를 정한다
@@ -85,6 +94,13 @@ public sealed class Body : MonoBehaviour
     // 지금 상태에 맞는 그림 동작
     string PickPose()
     {
+        if (turnDirection != 0 && (Now is State.Idle or State.Walk))
+        {
+            var elapsed = Time.time - turnStarted;
+            return elapsed >= 0.07f && elapsed < 0.23f ? "turn" : "stand";
+        }
+        if ((Now is State.Idle or State.Walk) && Time.time >= alarmUntil && !TouchActive
+            && Time.time >= Mathf.Max(landUntil, stumbleUntil) && WorkPose != null) return WorkPose;
         switch (Now)
         {
             case State.Drag:
@@ -177,16 +193,45 @@ public sealed class Body : MonoBehaviour
         p.y = y;
 
         var alarm = Time.time < alarmUntil;
-        if (!alarm && (TouchActive || Time.time < stumbleUntil))
+        if (!alarm && (TouchActive || Time.time < stumbleUntil || WorkPose != null))
         {
+            turnDirection = 0;
             transform.position = p; // 서 있던 창은 계속 따라간다
             return;
         }
-        if (alarm) Now = State.Walk;
+        if (alarm)
+        {
+            Now = State.Walk;
+            if (alarmTargetX.HasValue)
+            {
+                var margin = Mathf.Min(Look.Width * 0.3f, (x2 - x1) * 0.5f);
+                var target = Mathf.Clamp(alarmTargetX.Value, x1 + margin, x2 - margin);
+                var distance = target - p.x;
+                if (Mathf.Abs(distance) <= WalkSpeed * 3.5f * dt + 0.02f)
+                {
+                    p.x = target;
+                    if (standingOn != IntPtr.Zero) standingX = p.x - x1;
+                    transform.position = p;
+                    Now = State.Idle;
+                    alarmUntil = 0f;
+                    alarmTargetX = null;
+                    nextDecision = Time.time + 2f;
+                    return;
+                }
+                walkDir = distance > 0f ? 1 : -1;
+            }
+        }
         if (approachUntil > Time.time && !Quiet && !alarm) // 커서 쪽으로 다가가는 중(노이)
         {
             if (Mathf.Abs(p.x - approachX) < Look.Width * 0.6f) { approachUntil = 0; Now = State.Idle; nextDecision = Time.time + 4f; }
             else { Now = State.Walk; walkDir = approachX > p.x ? 1 : -1; }
+        }
+        if (Now == State.Walk && (!Quiet || alarm) && turnDirection == 0 && Look.Facing != walkDir)
+            BeginGroundTurn(walkDir);
+        if (UpdateGroundTurn())
+        {
+            transform.position = p;
+            return;
         }
         if (Now == State.Walk && (!Quiet || alarm))
         {
@@ -264,6 +309,7 @@ public sealed class Body : MonoBehaviour
         wallTop = top;
         climbTo = UnityEngine.Random.Range(floorY + 1.5f, maxY);
         wallReleaseUntil = 0f;
+        climbElapsed = 0f;
         clingUntil = Time.time + 0.4f; // 벽에 먼저 붙고
         Look.Face(side);
         transform.position = new Vector2(wall - side * Look.WallOffset, floorY + 0.05f);
@@ -277,8 +323,9 @@ public sealed class Body : MonoBehaviour
         p.x = wallX - wallSide * Look.WallOffset;
         if (Time.time >= clingUntil && p.y < climbTo)
         {
-            p.y = Mathf.Min(climbTo, p.y + ClimbSpeed * dt);
-            if (UnityEngine.Random.value < dt * 0.15f) clingUntil = Time.time + UnityEngine.Random.Range(0.8f, 1.6f); // 가끔 쉬었다가
+            var before = ClimbTravel(climbElapsed);
+            climbElapsed += dt;
+            p.y = Mathf.Min(climbTo, p.y + ClimbTravel(climbElapsed) - before);
             if (p.y >= climbTo) clingUntil = Time.time + UnityEngine.Random.Range(1.5f, 3.5f); // 다 오르면 잠깐 매달려 있다가
         }
         else if (p.y >= climbTo && Time.time >= clingUntil)
@@ -287,6 +334,15 @@ public sealed class Body : MonoBehaviour
             else if (Time.time >= wallReleaseUntil) { transform.position = p; LetGo(); return; }
         }
         transform.position = p;
+    }
+
+    static float ClimbTravel(float elapsed)
+    {
+        const float strokeSeconds = 1f / 3f;
+        var stroke = elapsed / strokeSeconds;
+        var whole = Mathf.Floor(stroke);
+        var pull = Mathf.InverseLerp(0.18f, 0.91f, stroke - whole);
+        return (whole + Mathf.SmoothStep(0f, 1f, pull)) * ClimbSpeed * strokeSeconds;
     }
 
     // ── 창 끝에 매달리기 ──
@@ -342,7 +398,34 @@ public sealed class Body : MonoBehaviour
     // 가만히 서 있거나 앉아 있으면 그쪽을 쳐다본다(커서가 가까이 왔을 때)
     public void LookAt(float x)
     {
-        if (Now == State.Idle && !TouchActive) Look.Face(x > transform.position.x ? 1 : -1);
+        if (Now != State.Idle || TouchActive || turnDirection != 0 || Time.time < lookCooldownUntil) return;
+        var distance = x - Feet.x;
+        var direction = Mathf.Abs(distance) < Look.Width * 0.20f ? 0 : distance > 0f ? 1 : -1;
+        if (direction != lookCandidate || Time.time - lastLookSample > 0.10f)
+        {
+            lookCandidate = direction;
+            lookCandidateAt = Time.time;
+        }
+        lastLookSample = Time.time;
+        if (direction != 0 && direction != Look.Facing && Time.time - lookCandidateAt >= 0.19f)
+            BeginGroundTurn(direction);
+    }
+
+    void BeginGroundTurn(int direction)
+    {
+        turnDirection = direction;
+        turnStarted = Time.time;
+    }
+
+    bool UpdateGroundTurn()
+    {
+        if (turnDirection == 0) return false;
+        var elapsed = Time.time - turnStarted;
+        if (elapsed >= 0.23f) Look.Face(turnDirection);
+        if (elapsed < TurnSeconds) return true;
+        turnDirection = lookCandidate = 0;
+        lookCooldownUntil = Time.time + 0.28f;
+        return false;
     }
 
     // 바닥에 있으면 x 쪽으로 몇 초 동안 걸어간다(노이가 커서를 따라온다)
@@ -354,9 +437,10 @@ public sealed class Body : MonoBehaviour
         sitting = false;
     }
 
-    public void Alarm(float seconds)
+    public void Alarm(float seconds, float? targetX = null)
     {
         alarmUntil = Time.time + seconds;
+        alarmTargetX = targetX;
         sitting = false;
         if (standingOn != IntPtr.Zero || Now is State.Fall or State.Climb or State.Hang)
         {
@@ -389,6 +473,7 @@ public sealed class Body : MonoBehaviour
     {
         if (Now is not (State.Idle or State.Walk) || Time.time < Mathf.Max(landUntil, stumbleUntil) || Time.time < alarmUntil) return;
         Now = State.Idle;
+        turnDirection = lookCandidate = 0;
         var samePose = touchPose == pose && Time.time < touchUntil;
         touchPose = pose;
         touchUntil = Time.time + seconds;
