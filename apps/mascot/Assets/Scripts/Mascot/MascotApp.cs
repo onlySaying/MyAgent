@@ -7,7 +7,7 @@ using UnityEngine;
 
 // 바탕화면 마스코트 본체입니다. 장면(Scene)에 아무것도 놓지 않고 코드로 다 만든다(명령줄로 빌드하려고).
 //   - 노이·시안이 각자 바탕화면을 돌아다닌다(Body): 작업 표시줄·창 윗변에 서고, 걷고, 노이는 가끔 순간이동
-//   - 마우스: 잡아서 끌기·던지기, 세게 흔들면 어지러워함, 머리를 문지르면 좋아함, 더블클릭은 말 걸기(최근 대화가 보이는 입력창)
+//   - 마우스: 잡아서 끌기·던지기, 세게 흔들면 어지러워함, 머리를 문지르면 좋아함, 짧게 클릭하면 콕 찌르기, 오른쪽 클릭 메뉴 "말 걸기"로 대화창
 //   - 우클릭 메뉴: 채팅 열기 / 여기로 와 / 순간이동 / 집중 모드 / 포모도로 / 끄기
 //   - 서버의 답 조각은 머리 위 말풍선에, 표정은 chat.expression으로
 //   - 전체화면 앱(게임·영상·화면 공유) 앞에서는 숨는다
@@ -33,7 +33,7 @@ public sealed class MascotApp : MonoBehaviour
     Body hoverHead;                 // 지금 머리 위에 커서(쓰다듬기 손 표시)
     float nextHeart;
     Vector2 downCursor; float downAt; // 콕 찌르기: 짧게 누르고 거의 안 움직였으면
-    Body pokeBody; string pokeWhat; float pokeAt = -1;
+    float pokeAt = -10f; // 마지막으로 콕 찌르기 대사를 물어본 시각
     readonly Dictionary<string, float> nearSince = new(), lastWave = new(), lastApproach = new();
     bool asleep;                    // 자리 비움(입력 없음 5분) → 둘 다 꾸벅
     [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint cbSize; public uint dwTime; }
@@ -261,10 +261,9 @@ public sealed class MascotApp : MonoBehaviour
 
         if (left && !wasLeft && over != null && !overMenu && !overChat)
         {
-            if (over == lastClicked && Time.time - lastClickAt < 0.35f) OpenChat(over); // 더블클릭: 말 걸기
+            // 더블클릭으로 대화창을 열던 것은 없앴다(연달아 콕 찌르면 대화창이 열렸다). 대화창은 오른쪽 클릭 메뉴의 "말 걸기"
             lastClicked = over;
             lastClickAt = Time.time;
-            if (over == lastClicked && Time.time - lastClickAt < 0.35f) pokeAt = -1; // 더블클릭이면 콕 찌르기 취소
             downCursor = cursor; downAt = Time.time;
             dragging = over;
             over.BeginDrag(cursor);
@@ -279,21 +278,17 @@ public sealed class MascotApp : MonoBehaviour
         if (!left) grabbedAt = 0;
         if (dragging != null && !left)
         {
-            // 짧게 누르고 거의 안 움직였으면 콕 찌르기(더블클릭일 수 있어 조금 기다렸다가)
+            // 짧게 누르고 거의 안 움직였으면 콕 찌르기
             if (Time.time - downAt < 0.3f && (cursor - downCursor).magnitude < 0.12f && !chatOpen)
             {
-                pokeBody = dragging;
-                pokeWhat = downCursor.y > dragging.Feet.y + dragging.Look.Height * 0.62f ? "poke_head" : "poke_body";
-                pokeAt = Time.time + 0.37f;
+                // 클릭할 때마다 바로 반응(표시는 매번, 대사는 2.5초에 한 번까지: 연달아 찌르면 대사가 쏟아졌다)
+                var what = downCursor.y > dragging.Feet.y + dragging.Look.Height * 0.62f ? "poke_head" : "poke_body";
+                dragging.Plop(0.5f);
+                Floater(dragging, what == "poke_head" ? "콕!" : "꾹!", new Color(1f, 0.9f, 0.4f));
+                if (Time.time - pokeAt > 2.5f) { pokeAt = Time.time; React(dragging, what); }
+                else dragging.Look.SetExpression(what == "poke_head" ? "sulky" : "flustered");
             }
             dragging.EndDrag(); dragging = null;
-        }
-        if (pokeAt > 0 && Time.time >= pokeAt && pokeBody != null)
-        {
-            pokeAt = -1;
-            pokeBody.Plop(0.6f);
-            Floater(pokeBody, pokeWhat == "poke_head" ? "콕!" : "꾹!", new Color(1f, 0.9f, 0.4f));
-            React(pokeBody, pokeWhat);
         }
 
         if (right && !wasRight && over != null)
