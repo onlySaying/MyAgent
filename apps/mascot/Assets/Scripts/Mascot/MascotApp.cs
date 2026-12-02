@@ -222,6 +222,8 @@ public sealed class MascotApp : MonoBehaviour
                     teammate.PlayTouchReaction("type", 1.2f);
                 break;
             case "mascot.say": OnSay(d); break;
+            case "permission.request": OnPermission(d); break;
+            case "permission.resolved": if (perm != null && (string)d?["toolUseId"] == (string)perm["toolUseId"]) perm = null; break;
             case "chat.audio": // 답의 한 문장 목소리. PC에서 보낸 말이고 마스코트가 틀 차례일 때만(웹 화면과 겹치지 않게)
                 if ((string)d?["audience"] == "mascot") { voice?.Enqueue((string)d["agentId"], (string)d["url"], (string)d["text"]); lastChatAudioAt = Time.time; }
                 break;
@@ -861,6 +863,7 @@ public sealed class MascotApp : MonoBehaviour
     readonly List<(string who, string text)> chatLog = new(); // 최근 대화(나·noi·sian)
     readonly Dictionary<string, string> streamingText = new();  // 답이 흐르는 중인 말(끝나면 chatLog로)
     VoiceInput ears;   // 마이크(이름 부르기·말하기 버튼)
+    JObject perm;      // 답을 기다리는 허락 질문(permission.request). 대화창에 [허락] [거절]을 띄운다
     bool hearing;      // 지금 할 말을 듣는 중(말하기 버튼을 눌렀거나, 이름만 부른 뒤)
     float hearUntil;
     float voiceBusyAt = -9f;
@@ -879,6 +882,7 @@ public sealed class MascotApp : MonoBehaviour
     void LoadHistory(JObject d)
     {
         // 연결하면 서버가 대화 기록을 보낸다. 마지막 것들을 대화창의 최근 대화로
+        if (d?["pendingPermission"] is JObject waitingPerm) OnPermission(waitingPerm); // 켜기 전에 이미 묻고 있던 허락 질문
         chatLog.Clear();
         if (d?["messages"] is not JArray arr) return;
         foreach (var m in arr)
@@ -950,6 +954,8 @@ public sealed class MascotApp : MonoBehaviour
 
     void HearTick()
     {
+        // 허락 질문이 기다리는데 대화창이 닫혀 있으면 연다(답할 때까지 일이 멈춰 있다)
+        if (perm != null && !chatOpen && bodies.TryGetValue((string)perm["agentId"] ?? "noi", out var asker)) OpenChat(asker, false);
         if (ears == null) return;
         if (voice != null && voice.Busy) voiceBusyAt = Time.time;
         ears.Paused = Time.time - voiceBusyAt < 0.6f;
@@ -1002,9 +1008,44 @@ public sealed class MascotApp : MonoBehaviour
         if (!WakeOn) ears.StopListening();
     }
 
+    // 허락 질문: Tool을 실행해도 되는지 서버가 모든 기기에 묻는다. 전에는 마스코트에 이 창이 없어서, 마스코트로 시킨 일이 웹 화면을 열 때까지 멈춰 있었다
+    static readonly Dictionary<string, string> ToolNames = new()
+    {
+        ["web_search"] = "웹 검색", ["web_fetch"] = "웹 페이지 읽기", ["mail_send"] = "메일 보내기", ["mail_draft"] = "메일 초안 만들기",
+        ["pc"] = "PC 조작", ["write_file"] = "파일 쓰기", ["edit_file"] = "파일 고치기", ["create_event"] = "일정 만들기",
+    };
+
+    void OnPermission(JObject d)
+    {
+        if (d == null) return;
+        perm = d;
+        chatActiveAt = Time.time;
+        var id = (string)d["agentId"] ?? "noi";
+        if (!chatOpen && bodies.TryGetValue(id, out var body)) OpenChat(body, false);
+    }
+
+    string PermText()
+    {
+        var name = (string)perm["name"] ?? "";
+        var input = perm["input"];
+        var detail = input is JObject o ? o.ToString(Newtonsoft.Json.Formatting.None) : input?.ToString() ?? "";
+        if (input is JValue v && v.Type == JTokenType.String) { try { detail = JObject.Parse((string)v).ToString(Newtonsoft.Json.Formatting.None); } catch { /* 글 그대로 */ } }
+        if (detail.Length > 110) detail = detail.Substring(0, 110) + " ...";
+        return $"{NameOf((string)perm["agentId"] ?? "")}: {(ToolNames.TryGetValue(name, out var ko) ? ko : name)} 허락이 필요해요" + (detail.Length > 2 ? "\n" + detail : "");
+    }
+
+    void Decide(string decision)
+    {
+        if (perm == null || client == null) return;
+        client.Post("permission.decide", new JObject { ["toolUseId"] = (string)perm["toolUseId"], ["decision"] = decision });
+        perm = null;
+        chatActiveAt = Time.time;
+        chatFocusPending = true;
+    }
+
     void DrawChat()
     {
-        if (chatText.Length == 0 && streamingText.Count == 0 && !hearing && Time.time - chatActiveAt > ChatIdleClose) { CloseChat(); return; }
+        if (chatText.Length == 0 && streamingText.Count == 0 && !hearing && perm == null && Time.time - chatActiveAt > ChatIdleClose) { CloseChat(); return; }
 
         // 대화 내용: 끝에서부터 높이가 찰 때까지
         var items = new List<(string who, string text, bool live)>();
@@ -1028,7 +1069,8 @@ public sealed class MascotApp : MonoBehaviour
         chatContent = content;
 
         var noticeH = chatNotice.Length > 0 ? 34f : 0f;
-        var h0 = 30f + total + noticeH + 46f;
+        var permH = perm != null ? 76f : 0f;
+        var h0 = 30f + total + permH + noticeH + 46f;
         // 화면 오른쪽 아래(작업 표시줄 위)에 고정. 전에는 캐릭터 머리 옆을 따라다녀서, 캐릭터가 걷거나 벽을 타면 입력창이 같이 움직였다
         var x = Screen.width - PanelW - 16;
         var y = Mathf.Max(4, Screen.height - h0 - 56);
@@ -1068,6 +1110,15 @@ public sealed class MascotApp : MonoBehaviour
         }
         GUI.EndScrollView();
         if (layout.Count == 0) GUI.Label(new Rect(x + pad, y + 30, PanelW - 2 * pad, 20), "무슨 얘기 할까요?", logStyle);
+
+        // 허락 질문: 무엇을 하려는지 + [허락] [거절]
+        if (perm != null)
+        {
+            var py = y + 30 + total;
+            GUI.Label(new Rect(x + pad, py + 2, PanelW - 2 * pad, 38), PermText(), logStyle);
+            if (GUI.Button(new Rect(x + PanelW - 152, py + 42, 68, 28), "허락", micStyle)) Decide("allow");
+            if (perm != null && GUI.Button(new Rect(x + PanelW - 78, py + 42, 68, 28), "거절", micOnStyle)) Decide("deny");
+        }
 
         // 안내(음성 인식)
         if (noticeH > 0) GUI.Label(new Rect(x + pad, y + h0 - 46 - noticeH + 4, PanelW - 2 * pad, noticeH - 6), chatNotice, logStyle);
