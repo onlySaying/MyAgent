@@ -14,7 +14,7 @@ public sealed class MascotApp : MonoBehaviour
 {
     [Serializable] class Config { public string server = "ws://127.0.0.1:55558/ws"; public string web = "http://localhost:55558/"; public float scale = 0.5f; }
 
-    class Bubble { public string text = ""; public float until; public bool streaming; public bool fromChat; }
+    class Bubble { public string text = ""; public float until; public bool streaming; public bool fromChat; public string sub = ""; public float subUntil; } // sub: 지금 목소리로 나오는 문장(자막)
 
     Config config;
     Camera cam;
@@ -126,6 +126,14 @@ public sealed class MascotApp : MonoBehaviour
         client.OnMessage += Handle;
         voice = gameObject.AddComponent<VoicePlayer>();
         voice.Init(config.web);
+        // 목소리가 문장을 틀 때마다 그 문장을 말풍선에 자막처럼(답 글은 먼저 다 와도, 말은 문장마다 늦게 나온다 → 말하는 것과 글을 맞춘다)
+        voice.Started += (id, text, len) =>
+        {
+            if (string.IsNullOrEmpty(text) || !bubbles.TryGetValue(id, out var b)) return;
+            b.sub = text;
+            b.subUntil = Time.time + len + 0.6f;
+            b.fromChat = true;
+        };
     }
 
     VoicePlayer voice; // 노이·시안 목소리(서버의 GPT-SoVITS가 만든 wav)
@@ -175,7 +183,7 @@ public sealed class MascotApp : MonoBehaviour
             case "mascot.alert": Alert(d); break;
             case "mascot.say": OnSay(d); break;
             case "chat.audio": // 답의 한 문장 목소리. PC에서 보낸 말이고 마스코트가 틀 차례일 때만(웹 화면과 겹치지 않게)
-                if ((string)d?["audience"] == "mascot") voice?.Enqueue((string)d["agentId"], (string)d["url"]);
+                if ((string)d?["audience"] == "mascot") voice?.Enqueue((string)d["agentId"], (string)d["url"], (string)d["text"]);
                 break;
             case "mascot.audio": // 방금 물어본 한마디의 목소리. 기다리다 지쳐 글을 버린 대사면 목소리도 버린다(글 없이 목소리만 나오지 않게)
                 {
@@ -550,12 +558,13 @@ public sealed class MascotApp : MonoBehaviour
         var drawn = new List<Rect>(); // 둘이 가까이 있으면 말풍선이 겹친다 → 나중 것을 위로 올린다
         foreach (var (id, b) in bubbles)
         {
-            if (string.IsNullOrEmpty(b.text) || Time.time > b.until) continue;
+            var useSub = !string.IsNullOrEmpty(b.sub) && Time.time < b.subUntil; // 목소리로 말하는 중이면 그 문장을 띄운다
+            if (!useSub && (string.IsNullOrEmpty(b.text) || Time.time > b.until)) continue;
             if (chatOpen && b.fromChat) continue; // 대화창이 열려 있으면 답은 대화창 안에 나온다
             var body = bodies[id];
             if (body.Now == Body.State.Teleport) continue;
             var p = cam.WorldToScreenPoint(body.Look.HeadTop);
-            var shown = b.text.Length > 320 ? "…" + b.text.Substring(b.text.Length - 320) : b.text; // 긴 답은 끝부분(지금 말하는 곳)
+            var shown = useSub ? b.sub : b.text.Length > 320 ? "…" + b.text.Substring(b.text.Length - 320) : b.text; // 긴 답은 끝부분(지금 말하는 곳)
             var content = new GUIContent(shown);
             var width = Mathf.Clamp(textStyle.CalcSize(content).x + 28, 160f, 380f); // 짧은 말은 좁게, 긴 말은 넓게
             var height = textStyle.CalcHeight(content, width - 24) + 32;
@@ -605,6 +614,8 @@ public sealed class MascotApp : MonoBehaviour
     //     (Windows 설정 → 개인 정보 → 음성 → "온라인 음성 인식"이 켜져 있어야 한다. 소리는 Microsoft 서버로 간다)
     //   - 보낸 뒤에도 열어 둔다. Esc·✕·바깥 클릭으로 닫고, 아무것도 안 하고 60초 지나면 닫힌다
     bool chatOpen;
+    Vector2 chatScroll; // 대화창 스크롤(새 말이 오면 맨 아래로)
+    float chatContent;
     Rect chatRect;
     string chatText = "";
     Body chatTarget;
@@ -735,19 +746,20 @@ public sealed class MascotApp : MonoBehaviour
         foreach (var kv in streamingText) items.Add((kv.Key, kv.Value, true));
         const float pad = 10f, bubbleMaxW = PanelW - 2 * pad - 40;
         var layout = new List<(string who, string text, bool live, float w, float h)>();
-        var total = 0f;
-        for (var i = items.Count - 1; i >= 0 && total < ConvMaxH; i--)
+        var content = 0f;
+        for (var i = Mathf.Max(0, items.Count - 30); i < items.Count; i++) // 최근 30개까지, 글은 자르지 않는다(넘치면 스크롤)
         {
             var (who, text, live) = items[i];
-            var shown = text.Length > 400 ? (live ? "…" + text.Substring(text.Length - 400) : text.Substring(0, 400) + "…") : text;
-            if (live) shown += " ▍";
+            var shown = live ? text + " ▍" : text;
             var c = new GUIContent(shown);
             var w = Mathf.Min(bubbleMaxW, chatTextStyle.CalcSize(c).x + 20);
             var h = chatTextStyle.CalcHeight(c, w - 20) + 12 + (who == "나" ? 0 : 16);
-            if (total + h > ConvMaxH && layout.Count > 0) break;
-            layout.Insert(0, (who, shown, live, w, h));
-            total += h + 6;
+            layout.Add((who, shown, live, w, h));
+            content += h + 6;
         }
+        var total = Mathf.Min(content, ConvMaxH);
+        if (content > chatContent + 1f) chatScroll.y = content; // 새 말이 오거나 늘어나면 맨 아래로
+        chatContent = content;
 
         var noticeH = chatNotice.Length > 0 ? 34f : 0f;
         var h0 = 30f + total + noticeH + 46f;
@@ -771,12 +783,13 @@ public sealed class MascotApp : MonoBehaviour
         if (GUI.Button(new Rect(x + PanelW - 92, y + 5, 52, 20), "웹에서", nameStyle)) Application.OpenURL(config.web);
         if (GUI.Button(new Rect(x + PanelW - 30, y + 5, 22, 20), "✕", nameStyle)) { CloseChat(); return; }
 
-        // 대화
-        var cy = y + 30;
+        // 대화(스크롤)
+        chatScroll = GUI.BeginScrollView(new Rect(x, y + 30, PanelW, total), chatScroll, new Rect(0, 0, PanelW - 16, content), false, false);
+        var cy = 0f;
         foreach (var (who, text, live, w, h) in layout)
         {
             var mine = who == "나";
-            var bx = mine ? x + PanelW - pad - w : x + pad;
+            var bx = mine ? PanelW - 16 - pad - w : pad;
             var r = new Rect(bx, cy, w, h);
             GUI.DrawTexture(r, mine ? mineTex : theirsTex);
             var ty = r.y + 6;
@@ -789,7 +802,8 @@ public sealed class MascotApp : MonoBehaviour
             GUI.Label(new Rect(r.x + 10, ty, w - 20, h - (ty - r.y) - 4), text, chatTextStyle);
             cy += h + 6;
         }
-        if (layout.Count == 0) GUI.Label(new Rect(x + pad, cy, PanelW - 2 * pad, 20), "무슨 얘기 할까요?", logStyle);
+        GUI.EndScrollView();
+        if (layout.Count == 0) GUI.Label(new Rect(x + pad, y + 30, PanelW - 2 * pad, 20), "무슨 얘기 할까요?", logStyle);
 
         // 안내(음성 인식)
         if (noticeH > 0) GUI.Label(new Rect(x + pad, y + h0 - 46 - noticeH + 4, PanelW - 2 * pad, noticeH - 6), chatNotice, logStyle);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -10,7 +10,7 @@ using UnityEngine.Networking;
 //   - 지금 말하는 캐릭터를 Speaking으로 알려 준다(입을 움직이고 들썩이게)
 public sealed class VoicePlayer : MonoBehaviour
 {
-    sealed class Item { public string agentId; public string url; public AudioClip clip; public bool done; }
+    sealed class Item { public string agentId; public string url; public string text; public AudioClip clip; public bool done; }
 
     readonly Queue<Item> queue = new();
     AudioSource source;
@@ -22,6 +22,9 @@ public sealed class VoicePlayer : MonoBehaviour
         get => PlayerPrefs.GetInt("voice", 1) == 1;
         set { PlayerPrefs.SetInt("voice", value ? 1 : 0); if (!value) Stop(); }
     }
+
+    // 문장 하나를 틀기 시작할 때(캐릭터, 그 문장 글, 길이초). 말풍선에 지금 말하는 문장을 자막처럼 띄운다
+    public event Action<string, string, float> Started;
 
     public string Speaking => current != null && source != null && source.isPlaying ? current.agentId : null;
 
@@ -35,10 +38,10 @@ public sealed class VoicePlayer : MonoBehaviour
         source.spatialBlend = 0f;
     }
 
-    public void Enqueue(string agentId, string url)
+    public void Enqueue(string agentId, string url, string text = null)
     {
         if (!Enabled || string.IsNullOrEmpty(url)) return;
-        var item = new Item { agentId = agentId, url = baseUrl + url.TrimStart('/') };
+        var item = new Item { agentId = agentId, url = baseUrl + url.TrimStart('/'), text = text };
         queue.Enqueue(item);
         StartCoroutine(Fetch(item)); // 바로 받기 시작(앞 문장을 트는 동안)
     }
@@ -68,6 +71,7 @@ public sealed class VoicePlayer : MonoBehaviour
             source.clip = current.clip;
             source.Play();
             Debug.Log($"[Voice] {current.agentId} {current.clip.length:0.0}초");
+            Started?.Invoke(current.agentId, current.text, current.clip.length);
             return;
         }
         if (current?.clip != null) Destroy(current.clip);
