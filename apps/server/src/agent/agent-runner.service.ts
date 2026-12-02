@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import {
+  type MascotActionData,
   MessageType,
   type ChatDeltaData,
   type ChatHistoryData,
@@ -490,6 +491,8 @@ ${character}` : character;
           let f = this.tagFilters.get(messageId);
           if (!f) this.tagFilters.set(messageId, (f = new TagStreamFilter()));
           shown = f.push(evt.text);
+          // 동작 표시(〔춤〕)가 있었으면 바탕화면 캐릭터에게 그 동작을 시킨다
+          for (const action of f.actions.splice(0)) this.hub.broadcast<MascotActionData>(MessageType.MascotAction, { agentId, action });
           this.tts.delta(agentId, messageId, evt.text); // 문장이 끝나는 대로 목소리로(표시 포함)
         }
         if (shown) {

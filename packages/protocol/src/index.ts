@@ -88,6 +88,7 @@ export const MessageType = {
   MascotPet: 'mascot.pet', //           C→S  { agentId } 마스코트에서 머리를 쓰다듬었다(호감도 +2)
   MascotReact: 'mascot.react', //       C→S  { agentId, event } 마스코트에서 일이 생겼다(쓰다듬기·던지기·혼잣말 차례 등). 이 PC의 마스코트만
   MascotSay: 'mascot.say', //           S→C  { event, lines: [{ agentId, text, expression }] } 그 일에 대한 짧은 말(Haiku가 만든다). 물어본 마스코트에게만
+  MascotAction: 'mascot.action', // S→C  { agentId, action } 대화 답의 동작 표시(〔춤〕 등) → 바탕화면 캐릭터가 그 동작을
   MascotAffinity: 'mascot.affinity', // S→C  { agentId, level, points, leveledUp } 호감도가 바뀌었다
   ChatExpression: 'chat.expression', // S→C  { agentId, messageId, expression } 그 말을 할 때의 표정. 화면(웹·마스코트)이 붙어 있을 때 판정하고 기록(expression)에도 남긴다
   ChatAudio: 'chat.audio', //           S→C  { agentId, messageId, seq, url, text, audience } 답의 한 문장을 그 목소리로 읽은 wav(/voice/…). seq 순서로 튼다
@@ -219,6 +220,8 @@ export interface ChatAudioData extends AgentRef {
 }
 export interface MascotAudioData extends AgentRef { event: MascotEvent; url: string; text?: string } // text: 그 목소리의 대사(마스코트가 목소리와 말풍선을 맞춘다)
 export interface MascotAffinityData extends AgentRef { level: number; points: number; leveledUp: boolean }
+export type MascotAction = 'dance';
+export interface MascotActionData extends AgentRef { action: MascotAction }
 
 // ── 밖에서 접속하는 기기 (실시간 동기화 C단계) ──
 
