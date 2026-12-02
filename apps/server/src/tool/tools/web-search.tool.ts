@@ -16,7 +16,7 @@ export class WebSearchTool extends AgentTool<typeof Input> {
   // 보조 Model(Haiku)에게 Claude 서버의 검색 기능을 시키고, 제목·주소·날짜 목록만 받아 옵니다. 본문은 읽지 않습니다.
 
   readonly name = 'web_search';
-  readonly kind = 'read' as const; // 검색은 아무것도 바꾸지 않는다 → 묻지 않고 실행(페이지를 직접 여는 web_fetch는 계속 묻는다)
+  readonly kind = 'read' as const; // 검색은 아무것도 바꾸지 않는다 → 묻지 않고 실행(web_fetch는 검색에 나온 주소만 묻지 않고, 나머지는 계속 묻는다)
   readonly description = `Allows the assistant to search the web and use the results to inform responses.
 - Provides up-to-date information for current events and recent data.
 - Returns search results as a JSON array of titles, URLs, and page ages.
@@ -32,7 +32,7 @@ IMPORTANT - Use the current year in search queries for recent information.`;
     super();
   }
 
-  protected async run(args: z.infer<typeof Input>, _session: AgentSession, signal?: AbortSignal): Promise<ToolResult> {
+  protected async run(args: z.infer<typeof Input>, session: AgentSession, signal?: AbortSignal): Promise<ToolResult> {
     const provider = this.providers.helperProvider;
     const problem = provider.checkReady();
     if (problem) return ToolResult.error(problem);
@@ -49,6 +49,8 @@ IMPORTANT - Use the current year in search queries for recent information.`;
       },
       signal,
     );
+
+    session.rememberSearched(results.map((r) => r.url)); // 이 주소들은 web_fetch가 묻지 않고 열 수 있다
 
     return ToolResult.success(results.length === 0 ? 'No search results found.' : JSON.stringify(results));
   }

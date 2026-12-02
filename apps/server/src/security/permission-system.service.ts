@@ -24,7 +24,7 @@ export class PermissionSystem {
     session.allowedTools.add(toolName.toLowerCase());
   }
 
-  check(session: AgentSession, toolName: string): PermissionCheck {
+  check(session: AgentSession, toolName: string, input?: unknown): PermissionCheck {
     const kind = this.tools.kindOf(toolName) ?? 'other';
     const mode = session.permissionMode;
 
@@ -33,9 +33,21 @@ export class PermissionSystem {
     // 대신 Team Lead가 팀을 만들기 전에 계획을 보여 주고 사용자의 승인을 받습니다(team Tool 설명).
 
     if (kind === 'read') return 'allow'; //                          읽기는 어느 Mode에서나 묻지 않는다
+    if (toolName.toLowerCase() === 'web_fetch' && session.wasSearched(urlOf(input))) return 'allow';
+    // 방금 검색에 나온 주소를 읽는 것은 묻지 않는다. 그 밖의 주소(Model이 만든 주소, 메일·페이지에서 본 주소)는 아래 규칙대로 묻는다
     if (mode === 'plan') return 'ask'; //                            계획 중에는 항상 허용한 Tool이라도 매번 묻는다
     if (mode === 'acceptEdits' && kind === 'edit') return 'allow'; // 편집 Tool은 묻지 않는다
     if (session.allowedTools.has(toolName.toLowerCase())) return 'allow';
     return 'ask';
+  }
+}
+
+// Tool 입력(JSON 글 또는 객체)에서 url을 꺼낸다. 없으면 빈 글
+function urlOf(input: unknown): string {
+  try {
+    const o = (typeof input === 'string' ? JSON.parse(input) : input) as { url?: unknown } | null;
+    return typeof o?.url === 'string' ? o.url : '';
+  } catch {
+    return '';
   }
 }
