@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../../store'
 
 // 다른 기기 연결(실시간 동기화 C단계). 이 PC 화면에만 보입니다(서버도 PC 연결이 아니면 거절한다).
-// "기기 추가" → 서버가 1회용 코드(8자, 5분)와 QR을 준다 → iPhone 카메라로 QR을 찍거나 /pair에 코드를 넣는다.
+// "기기 추가" → 서버가 1회용 코드(8자, 30분)와 QR을 준다 → iPhone 카메라로 QR을 찍거나 /pair에 코드를 넣는다.
 
 export function PairedDevices() {
   const local = useApp((s) => s.local)
@@ -21,7 +21,7 @@ export function PairedDevices() {
   }, [pairCode])
 
   if (!local) return null
-  const left = pairCode ? Math.min(300, Math.max(0, Math.round((Date.parse(pairCode.expiresAt) - now) / 1000))) : 0 // 서버와 이 기기의 시계 차이로 5:00을 넘지 않게
+  const left = pairCode ? Math.min(1800, Math.max(0, Math.round((Date.parse(pairCode.expiresAt) - now) / 1000))) : 0 // 서버와 이 기기의 시계 차이로 30:00을 넘지 않게
 
   return (
     <section className="mt-5">

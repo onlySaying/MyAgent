@@ -18,8 +18,8 @@ import { REDIS, type RedisClient } from '../realtime/redis-client.js';
 //   쿠키 하나로 화면(HTML/JS), 이미지(/images), WebSocket을 모두 인증한다(<img>에는 헤더를 붙일 수 없어서 쿠키가 맞다)
 //
 // 페어링(기기 추가)
-//   PC 화면에서 "기기 추가" → 1회용 코드(8자, 5분) → 새 기기에서 /pair에 코드 입력 → 쿠키를 받는다
-//   코드는 Redis pair:{코드} EX 300에 두고 GETDEL로 꺼낸다(한 번 쓰면 사라짐, TTL이 딱 맞는 자리). Redis가 없으면 메모리
+//   PC 화면에서 "기기 추가" → 1회용 코드(8자, 30분) → 새 기기에서 /pair에 코드 입력 → 쿠키를 받는다
+//   코드는 Redis pair:{코드} EX 1800에 두고 GETDEL로 꺼낸다(한 번 쓰면 사라짐, TTL이 딱 맞는 자리). Redis가 없으면 메모리
 //   코드를 만들 수 있는 것은 이 PC 화면뿐이다(폰을 잃어버려도 그 폰으로 기기를 더 늘릴 수 없다)
 //
 // 같은 PC의 다른 사이트(Origin 검사)
@@ -27,7 +27,8 @@ import { REDIS, type RedisClient } from '../realtime/redis-client.js';
 //   악성 사이트가 노이·시안에게 일을 시킬 수 있었다. 브라우저가 붙이는 Origin이 우리 화면이 아니면 거절한다
 
 export const DEVICE_COOKIE = 'myagent_device';
-const CODE_TTL_SEC = 300;
+const CODE_TTL_SEC = 1800; // 코드 수명 30분. 5분이면 폰에서 Tailscale 켜고 QR 찍는 사이에 끝나 버렸다
+const FAIL_WINDOW_SEC = 300; // 틀린 코드를 세는 창(코드 수명과 따로 둔다)
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 글자(0, O, 1, I) 뺌. 32글자 × 8자리 = 40비트
 const MAX_FAILS = 10; //       5분 동안 한 주소에서 틀린 코드 10번이면 막는다
 const DEV_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173']; // Vite 개발 서버
@@ -115,7 +116,7 @@ export class DeviceAuth {
     }
     if (!ok) {
       await this.fail(ip);
-      return { error: '코드가 틀렸거나 5분이 지났습니다. PC에서 새 코드를 받아 주세요.' };
+      return { error: '코드가 틀렸거나 30분이 지났습니다. PC에서 새 코드를 받아 주세요.' };
     }
     const deviceId = randomBytes(9).toString('base64url');
     const secret = randomBytes(32).toString('base64url');
@@ -133,11 +134,11 @@ export class DeviceAuth {
   private async fail(ip: string): Promise<void> {
     if (this.redis) {
       const n = await this.redis.incr(`pairfail:${ip}`);
-      if (n === 1) await this.redis.expire(`pairfail:${ip}`, CODE_TTL_SEC); // 첫 실패부터 5분 창
+      if (n === 1) await this.redis.expire(`pairfail:${ip}`, FAIL_WINDOW_SEC); // 첫 실패부터 5분 창
       return;
     }
     const f = this.memFails.get(ip);
-    if (!f || f.until < Date.now()) this.memFails.set(ip, { n: 1, until: Date.now() + CODE_TTL_SEC * 1000 });
+    if (!f || f.until < Date.now()) this.memFails.set(ip, { n: 1, until: Date.now() + FAIL_WINDOW_SEC * 1000 });
     else f.n++;
   }
 

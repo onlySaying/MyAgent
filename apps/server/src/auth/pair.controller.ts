@@ -56,7 +56,7 @@ function page(code: string, error?: string): string {
 </style></head>
 <body><form method="post" action="/pair">
   <h1>노이·시안에 이 기기 연결</h1>
-  <p>PC 화면의 설정 → <b>기기 추가</b>에 나온 8자리 코드를 넣어 주세요. 코드는 5분 동안 한 번만 쓸 수 있습니다.</p>
+  <p>PC 화면의 설정 → <b>기기 추가</b>에 나온 8자리 코드를 넣어 주세요. 코드는 30분 동안 한 번만 쓸 수 있습니다.</p>
   ${error ? `<p class="err">${esc(error)}</p>` : ''}
   <label for="code">코드</label>
   <input id="code" name="code" value="${esc(code)}" maxlength="12" autocomplete="one-time-code" required>
