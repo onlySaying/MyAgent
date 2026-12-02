@@ -178,6 +178,7 @@ ${mine.slice(-8).join('\n') || '(없음)'}
 </said>
 
 규칙:
+- 말줄임표(… 또는 ...)는 쓰지 않는다
 - 한국어 한 문장, 길어도 40자 안쪽. 말풍선에 들어갈 혼잣말 같은 말. 이모지·괄호 지문 없이
 - 페르소나의 말투와 성격 그대로(주인님 호칭, 존댓말/반말 습관)
 - 상황에 바로 반응한다. [스스로 한 일]·[스스로 하는 중]은 네가 하고 싶어서 하는 행동이다. 그 행동을 하는 사람으로서 즐기거나 자랑하거나 이유를 말한다. 그 행동을 말리거나("~하면 안 돼"), 놀라거나, 누가 했냐고 묻지 않는다. [주인님이 한 일]은 당한 입장에서 반응한다
@@ -209,7 +210,7 @@ ${faceGuide(agentId, facesOf(agentId))}${duo && sister ? `\n${sister.profile.nam
       const lines: MascotSayLine[] = parsed.lines
         .filter((l) => (l.speaker === agentId || l.speaker === sisterId) && l.text.trim())
         .slice(0, event === 'banter' ? 4 : 2)
-        .map((l) => ({ agentId: l.speaker, text: stripEmotionTags(l.text).trim().slice(0, 80), expression: facesOf(l.speaker).includes(l.expression) ? l.expression : facesOf(l.speaker)[0] }));
+        .map((l) => ({ agentId: l.speaker, text: stripEmotionTags(l.text).replace(/…|\.{2,}/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80), expression: facesOf(l.speaker).includes(l.expression) ? l.expression : facesOf(l.speaker)[0] }));
       // 최근에 한 말과 똑같으면 버린다(마스코트가 대사 파일로 대신한다). Model이 지시를 어기고 되풀이할 때가 있었다
       if (lines.length === 0 || lines.some((l) => (this.said.get(l.agentId) ?? []).includes(l.text))) return;
       for (const l of lines) this.said.set(l.agentId, [...(this.said.get(l.agentId) ?? []), l.text].slice(-12));
