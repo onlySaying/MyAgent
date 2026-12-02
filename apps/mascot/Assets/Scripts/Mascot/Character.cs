@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
@@ -21,16 +21,30 @@ public sealed class Character : MonoBehaviour
     {
         ["stand"] = (new[] { "stand" }, 0),
         ["walk"] = (new[] { "walk1", "walk2", "walk3", "walk4" }, 7),
-        ["run"] = (new[] { "walk1", "walk2", "walk3", "walk4" }, 14),
+        ["run"] = (new[] { "run1", "run2", "run3", "run4" }, 12),
+        ["jump"] = (new[] { "jump1", "jump2" }, 9),
+        ["poke_head"] = (new[] { "pokehead1", "pokehead2" }, 7),
+        ["poke_body"] = (new[] { "pokebody1", "pokebody2" }, 7),
+        ["pet"] = (new[] { "pet1" }, 0),
+        ["pet_release"] = (new[] { "pet2" }, 0),
+        ["teleport_out"] = (new[] { "warpout1", "warpout2" }, 9),
+        ["teleport_in"] = (new[] { "warpin1", "warpin2" }, 7),
+        ["doze"] = (new[] { "doze1", "doze2" }, 1.25f),
         ["sit"] = (new[] { "sit" }, 0),
         ["hang"] = (new[] { "hang" }, 0), // 두 손으로 창 끝에 매달린 그림
         ["flail"] = (new[] { "flail" }, 0),
         ["lifted"] = (new[] { "droop" }, 0), // 옷덜미가 잡혀 들린 그림(파일 이름은 droop으로 잘랐다)
         ["cling"] = (new[] { "cling1", "cling2" }, 1.5f),
-        ["climb"] = (new[] { "climb1", "climb2" }, 4),
+        ["climb"] = (new[] { "wallclimb1", "wallclimb2", "wallclimb3", "wallclimb4" }, 6),
+        ["stumble"] = (new[] { "stumble" }, 0),
+        ["wake"] = (new[] { "wake" }, 0),
+        ["glance"] = (new[] { "glance" }, 0),
+        ["wall_release"] = (new[] { "wallrelease" }, 0),
+        ["dance"] = (new[] { "dance1", "dance2" }, 5),
         ["land"] = (new[] { "land1", "land2" }, 6), // 한 번만 재생(마지막 장에서 멈춘다)
     };
-    static readonly HashSet<string> Once = new() { "land" };
+    static readonly HashSet<string> Once = new() { "land", "jump", "doze", "poke_head", "poke_body", "pet", "teleport_out", "teleport_in" };
+    static readonly string[] ExtraFrames = { "run1", "run2", "run3", "run4", "jump1", "jump2", "doze1", "doze2", "wallclimb1", "wallclimb2", "wallclimb3", "wallclimb4", "pokehead1", "pokehead2", "pokebody1", "pokebody2", "pet1", "pet2", "warpout1", "warpout2", "warpin1", "warpin2", "stumble", "wake", "glance", "wallrelease", "dance1", "dance2" };
     // 벽 프레임은 칸의 한쪽(벽)에 붙어 그려져 있다: 피벗에서 벽까지 약 145px(cut-sprites.py의 결과)
     const float WallOffsetPx = 145f;
 
@@ -42,6 +56,7 @@ public sealed class Character : MonoBehaviour
     readonly Dictionary<string, Sprite> faces = new();
     readonly Dictionary<string, Texture2D> faceTex = new();
     readonly Dictionary<string, Sprite> body = new(); // "walk1_r" 같은 키
+    readonly Dictionary<Sprite, float> wallContacts = new();
     SpriteRenderer front, back; // 상반신 모드: back = 바뀌기 전 표정(사라지는 중), front = 새 표정. 몸 모드: front만
     float fade = 1f;
     float talkUntil;
@@ -67,7 +82,7 @@ public sealed class Character : MonoBehaviour
         c.Load();
         c.SetExpression("neutral", instant: true);
         c.ShowPose();
-        if (id == "noi") c.noise = NoiseParticles.Create(go.transform, order + 2, c.HasBody ? 2.9f : 3.0f); // 노이의 잡음(글리치 픽셀)
+        c.noise = NoiseParticles.Create(go.transform, order + 2, c.HasBody ? 2.9f : 3.0f, ambient: id == "noi");
         return c;
     }
 
@@ -100,16 +115,32 @@ public sealed class Character : MonoBehaviour
             faces[e] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f);
         }
         var missing = 0;
-        foreach (var f in BodyFrames)
+        foreach (var f in System.Linq.Enumerable.Concat(BodyFrames, ExtraFrames))
             foreach (var d in new[] { "r", "l" })
             {
                 var path = Path.Combine(dir, "body", $"{Id}_{f}_{d}.png");
-                if (!File.Exists(path)) { missing++; continue; }
+                if (!File.Exists(path)) { if (System.Array.IndexOf(BodyFrames, f) >= 0) missing++; continue; }
                 var tex = ReadPng(path);
-                body[$"{f}_{d}"] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f); // 피벗 = 발
+                var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f);
+                body[$"{f}_{d}"] = sprite;
+                if (f.StartsWith("wallclimb") || f.StartsWith("climb") || f.StartsWith("cling") || f == "wallrelease")
+                    wallContacts[sprite] = FindWallContact(tex, d == "r" ? 1 : -1);
             }
         HasBody = missing == 0;
         if (!HasBody) Debug.LogWarning($"[Mascot] {Id}: 몸 프레임 {missing}장 없음 → 상반신 그림으로 표시");
+    }
+
+    static float FindWallContact(Texture2D tex, int direction)
+    {
+        var pixels = tex.GetPixels32();
+        for (var x = direction > 0 ? tex.width - 1 : 0; x >= 0 && x < tex.width; x -= direction)
+        {
+            var opaque = 0;
+            for (var y = 0; y < tex.height; y++)
+                if (pixels[y * tex.width + x].a >= 160 && ++opaque >= 3)
+                    return (x + 0.5f - tex.width * 0.5f) / 100f;
+        }
+        return direction * WallOffsetPx / 100f;
     }
 
     public void SetExpression(string e, bool instant = false)
@@ -129,10 +160,10 @@ public sealed class Character : MonoBehaviour
     public Texture2D Portrait => HasBody && faceTex.TryGetValue(Expression, out var t) ? t : null;
 
     // 동작을 바꾼다(같은 동작이면 프레임을 이어서)
-    public void SetPose(string pose)
+    public void SetPose(string pose, bool restart = false)
     {
         if (!Poses.ContainsKey(pose)) pose = "stand";
-        if (pose == Pose) return;
+        if (pose == Pose && !restart) return;
         var keepStep = (Pose is "walk" or "run") && (pose is "walk" or "run"); // 걷기 ↔ 뛰기는 발 순서를 이어서
         if (!keepStep) poseStarted = Time.time;
         Pose = pose;
@@ -142,9 +173,17 @@ public sealed class Character : MonoBehaviour
     {
         if (!HasBody) return;
         var (frames, fps) = Poses[Pose];
+        var dir = facing < 0 ? "l" : "r";
+        if (Pose == "climb" && !body.ContainsKey($"wallclimb4_{dir}"))
+            (frames, fps) = (new[] { "climb1", "climb2" }, 4);
         var step = fps <= 0 ? 0 : (int)((Time.time - poseStarted) * fps);
         var i = Once.Contains(Pose) ? Mathf.Min(step, frames.Length - 1) : step % frames.Length;
-        front.sprite = body.TryGetValue($"{frames[i]}_{(facing < 0 ? "l" : "r")}", out var s) ? s : null;
+        if (!body.TryGetValue($"{frames[i]}_{dir}", out var sprite))
+        {
+            var fallback = Pose switch { "run" => $"walk{i + 1}", "doze" => "sit", "jump" => "flail", "wall_release" => "cling1", _ => "stand" };
+            body.TryGetValue($"{fallback}_{dir}", out sprite);
+        }
+        front.sprite = sprite;
     }
 
     public void Talk(float seconds = 0.35f) => talkUntil = Mathf.Max(talkUntil, Time.time + seconds);
@@ -166,11 +205,16 @@ public sealed class Character : MonoBehaviour
         }
 
         var t = Time.time;
-        var still = Pose is "stand" or "sit";
-        var breath = still ? 1f + 0.008f * Mathf.Sin(t * 1.6f + breathPhase) : 1f; // 숨쉬기(움직일 때는 프레임이 대신한다)
+        var still = Pose is "stand" or "sit" or "doze";
+        var breath = Pose == "pet" ? 1f - 0.055f * Mathf.Sin(Mathf.Clamp01((t - poseStarted) / 0.12f) * Mathf.PI * 0.5f)
+            : still ? 1f + 0.008f * Mathf.Sin(t * 1.6f + breathPhase) : 1f; // 숨쉬기(움직일 때는 프레임이 대신한다)
         transform.localScale = new Vector3(baseScale.x, baseScale.y * breath, baseScale.z);
         var bounce = IsTalking && still ? Mathf.Abs(Mathf.Sin(t * 14f)) * 0.06f : 0f; // 말하는 동안 통통
-        front.transform.localPosition = back.transform.localPosition = new Vector3(0, bounce, 0);
+        if (Pose == "dance") bounce = Mathf.Abs(Mathf.Sin((t - poseStarted) * Mathf.PI * 5f)) * 0.055f;
+        var wallShift = front.sprite != null && wallContacts.TryGetValue(front.sprite, out var contact)
+            ? facing * WallOffsetPx / 100f - contact : 0f;
+        front.transform.localPosition = new Vector3(wallShift, bounce, 0);
+        back.transform.localPosition = new Vector3(0, bounce, 0);
     }
 
     // 화면(월드) 좌표의 점이 그림의 불투명한 부분 위인지
@@ -191,8 +235,10 @@ public sealed class Character : MonoBehaviour
     public float Height => (HasBody ? 4f : 5.12f) * baseScale.y;
     public float Width => (HasBody ? 3.52f : 5.12f) * baseScale.x;
     // 피벗(발)에서 벽 프레임의 벽까지 거리(월드). 상반신 모드에서는 몸 폭의 절반쯤
-    // 매달렸을 때 발에서 손끝까지 높이(월드). 매달린 그림의 손이 그림 아래에서 약 355px
-    public float HangReach => HasBody ? 3.55f * baseScale.y : Height * 0.9f;
+    // 매달렸을 때 발에서 손(창 모서리를 잡는 곳)까지 높이(월드). 캐릭터마다 매달린 그림이 달라 따로 잰다:
+    // 시안은 두 손을 머리 위로 뻗어 손끝이 그림 아래에서 약 360px, 노이는 가슴 앞에서 주먹을 쥐어 약 215px.
+    // 전에는 둘 다 355px로 계산해서 노이는 창 끝보다 한참 아래를 잡은 것처럼 보였다
+    public float HangReach => HasBody ? (Id == "noi" ? 2.15f : 3.6f) * baseScale.y : Height * 0.9f;
     public float WallOffset => HasBody ? WallOffsetPx / 100f * baseScale.x : Width * 0.3f;
     // 말풍선을 띄울 머리 위 위치(월드)
     public Vector3 HeadTop => transform.position + new Vector3(0, Height * (Pose == "sit" ? 0.9f : 0.98f), 0);
@@ -209,7 +255,7 @@ public sealed class Character : MonoBehaviour
     // 순간이동: 흩어지면(true) 안 보이고, 모이면(false) 다시 보인다. 노이는 잡음 조각이 터진다
     public void Glitch(bool vanish)
     {
-        noise?.Burst(vanish ? 60 : 45);
+        noise?.TeleportBurst(vanish);
         hidden = vanish;
         if (!vanish) fade = 1f;
     }
