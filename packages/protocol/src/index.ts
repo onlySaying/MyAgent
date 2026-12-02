@@ -207,7 +207,8 @@ export const MASCOT_EVENTS = ['pet', 'grab', 'dizzy', 'thrown', 'landed', 'fell'
 export type MascotEvent = (typeof MASCOT_EVENTS)[number];
 export interface MascotReactData extends AgentRef { event: MascotEvent; where?: 'desktop' | 'web' } // where: PC 바탕화면 마스코트 / 웹 화면(휴대폰)의 캐릭터 띠
 export interface MascotSayLine extends AgentRef { text: string; expression: Expression }
-export interface MascotSayData { event: MascotEvent; lines: MascotSayLine[] }
+export interface MascotSayData { event: MascotEvent; lines: MascotSayLine[]; agentId?: string }
+// lines가 비어 있으면 "이번에는 만들지 않는다"(너무 잦다). agentId = 물어본 캐릭터. 마스코트는 조용히 있거나 대사 파일로 말한다
 // 목소리를 누가 틀까. 같은 PC에서 마스코트와 웹 화면이 둘 다 틀면 소리가 겹친다
 //   remote: 휴대폰·태블릿에서 보낸 말 → 밖의 기기(웹 화면)가 튼다
 //   mascot: PC에서 보냈고 마스코트가 붙어 있다 → 마스코트가 튼다

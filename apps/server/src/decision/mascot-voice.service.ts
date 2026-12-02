@@ -36,8 +36,18 @@ import { ConnectionHub } from '../realtime/connection-hub.service.js';
 //   - 비용: Haiku 한 번에 입력 약 2천 Token(페르소나 앞부분 포함), 대략 0.2센트
 
 const TIMEOUT_MS = 8_000;
-const MIN_GAP_MS = 3_000; // 캐릭터마다 이 간격보다 자주는 만들지 않는다
-const PERSONA_CHARS = 5_000; // 페르소나 파일 앞부분(누구인가·원하는 것·관계)만. 도구 사용법 같은 뒷부분은 필요 없다
+// 얼마나 자주 만들까(Token 절약). 전에는 일이 생길 때마다(시간당 70번쯤, 한 번에 7천 Token) 만들어서 대화보다 혼잣말이 훨씬 많이 썼다.
+//   - 주인님이 한 일(잡기·쓰다듬기·찌르기 등): 바로 반응해야 하니 캐릭터마다 15초에 한 번까지
+//   - 스스로 한 일(벽 타기·순간이동·떨어짐·혼잣말·커서 알아채기): 캐릭터마다 4분에 한 번
+//   - 만담: 둘이 합쳐 8분에 한 번
+// 그보다 잦으면 빈 답을 바로 보낸다 → 마스코트가 조용히 있거나 대사 파일의 말을 한다
+const SELF_EVENTS: readonly MascotEvent[] = ['fell', 'climb', 'hang', 'teleport', 'idle', 'wave'];
+const USER_GAP_MS = 15_000;
+const SELF_GAP_MS = 4 * 60_000;
+const BANTER_GAP_MS = 8 * 60_000;
+// 페르소나 파일에서 한마디에 필요한 부분만(누구인가·버릇·원하는 것·겉과 속·자매 관계). 말하는 법 예시·일하는 법·도구 사용법은 뺀다
+const PERSONA_SECTIONS = /누구인가|만의 버릇|원하는 것|겉과 속|와의 관계/;
+const PERSONA_CHARS = 2_200;
 
 // 누가 한 일인지 분명히 적는다. 처음엔 "순간이동했다"처럼 주어 없이 적었더니, 노이가 스스로 한 순간이동에
 // "갑자기 왜 순간이동이에요?"처럼 남이 한 일처럼 반응했다. [주인님이 한 일] / [스스로 한 일]로 나눈다.
@@ -101,7 +111,7 @@ function schemaFor(faces: readonly Expression[]) {
 @Injectable()
 export class MascotVoice {
   private readonly log = new Logger(MascotVoice.name);
-  private readonly last = new Map<string, number>(); //      agentId → 마지막으로 만든 시각
+  private readonly last = new Map<string, number>(); //      종류(user:noi, self:sian, banter) → 마지막으로 만든 시각
   private readonly said = new Map<string, string[]>(); //    agentId → 최근에 한 말(되풀이 방지)
   private readonly personas = new Map<string, { at: number; text: string }>();
 
@@ -118,8 +128,14 @@ export class MascotVoice {
   react(send: (data: MascotSayData) => void, agentId: string, event: unknown, where: unknown = 'desktop', sendAudio?: (data: MascotAudioData) => void, pose?: unknown): void {
     if (!this.agents.get(agentId) || !MASCOT_EVENTS.includes(event as MascotEvent)) return;
     const now = Date.now();
-    if (now - (this.last.get(agentId) ?? 0) < MIN_GAP_MS) return;
-    this.last.set(agentId, now);
+    const e = event as MascotEvent;
+    const kind = e === 'banter' ? 'banter' : SELF_EVENTS.includes(e) ? `self:${agentId}` : `user:${agentId}`;
+    const gap = e === 'banter' ? BANTER_GAP_MS : SELF_EVENTS.includes(e) ? SELF_GAP_MS : USER_GAP_MS;
+    if (e !== 'greet' && e !== 'wake' && now - (this.last.get(kind) ?? 0) < gap) {
+      send({ event: e, lines: [], agentId }); // 이번에는 만들지 않는다
+      return;
+    }
+    this.last.set(kind, now);
     void this.run(send, agentId, event as MascotEvent, where === 'web' ? 'web' : 'desktop', sendAudio, poseText(pose));
   }
 
@@ -130,7 +146,10 @@ export class MascotVoice {
     const rel = this.agents.get(agentId)?.profile.instructions;
     let text = '';
     try {
-      if (rel) text = fs.readFileSync(path.join(AgentPaths.configDir, rel), 'utf8').slice(0, PERSONA_CHARS);
+      if (rel) {
+        const sections = fs.readFileSync(path.join(AgentPaths.configDir, rel), 'utf8').split(/^(?=## )/m);
+        text = sections.filter((x) => PERSONA_SECTIONS.test(x.slice(0, 60))).join('').slice(0, PERSONA_CHARS).trim();
+      }
     } catch {
       /* 없으면 이름만으로 */
     }

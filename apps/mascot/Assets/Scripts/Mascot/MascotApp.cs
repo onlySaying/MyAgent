@@ -516,6 +516,16 @@ public sealed class MascotApp : MonoBehaviour
     void OnSay(JObject d)
     {
         if (d?["lines"] is not JArray arr) return;
+        if (arr.Count == 0)
+        {
+            // 서버가 이번에는 만들지 않는다고 했다(너무 잦다). 기다리지 않고, 가끔만 대사 파일의 말을 한다(나머지는 표정만)
+            var quiet = (string)d["agentId"];
+            if (quiet == null || !waiting.TryGetValue(quiet, out var skipped)) return;
+            waiting.Remove(quiet);
+            var mine = skipped.what is "grab" or "pet" or "thrown" or "dizzy" or "landed" or "poke_head" or "poke_body";
+            if (bodies.TryGetValue(quiet, out var qb) && StillFits(qb, skipped.what) && UnityEngine.Random.value < (mine ? 0.7f : 0.25f)) Fallback(quiet, skipped.what);
+            return;
+        }
         // 기다리다 지쳐 이미 대사 파일로 말했으면 늦게 온 답은 버린다(두 번 말하지 않게)
         var asker = (string)arr.First?["agentId"];
         var evt = (string)d["event"];
