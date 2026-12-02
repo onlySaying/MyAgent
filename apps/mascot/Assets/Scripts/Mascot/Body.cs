@@ -28,6 +28,9 @@ public sealed class Body : MonoBehaviour
     bool sitting;      // 가만히 있을 때 앉아 있는지
     string touchPose;
     float touchUntil;
+    bool TouchActive => Time.time < touchUntil || (touchPose == "pet" && touchUntil > 0f && Time.time < touchUntil + 0.24f);
+    float stumbleUntil;
+    float wallReleaseUntil;
     float landUntil;   // 착지 직후 웅크렸다 일어나는 동안
     float plopUntil;   // 세게 떨어졌거나 어지러울 때 잠깐 털썩 주저앉아 있다
     // 창 끝에 매달리기
@@ -43,6 +46,8 @@ public sealed class Body : MonoBehaviour
     float shakeScore;
     int lastShakeSign;
     // 순간이동
+    enum TeleportPhase { Depart, Hidden, Arrive }
+    TeleportPhase teleportPhase;
     float teleportUntil;
     Vector2 teleportTo;
     public event Action<string> OnReaction; // "dizzy", "thrown", "landed"(주인님이 떨어뜨림), "fell"(스스로 떨어짐), "climb", "hang", "teleport"
@@ -92,14 +97,16 @@ public sealed class Body : MonoBehaviour
             case State.Hang:
                 return "hang";
             case State.Climb:
+                if (wallReleaseUntil > 0f) return "wall_release";
                 return Time.time < clingUntil || Feet.y >= climbTo - 0.01f ? "cling" : "climb";
             case State.Walk:
                 return Time.time < alarmUntil ? "run" : Quiet ? (Look.Expression == "sleepy" ? "doze" : "stand") : "walk";
             case State.Teleport:
                 return Look.Pose;
             default:
-               if (Time.time < landUntil) return "land";
-                if (Time.time < touchUntil) return touchPose;
+                if (Time.time < landUntil) return "land";
+                if (Time.time < stumbleUntil) return "stumble";
+                if (TouchActive) return Time.time < touchUntil ? touchPose : "pet_release";
                 if (Time.time < plopUntil) return "sit";
                 if (Look.Expression == "sleepy") return "doze";
                 return sitting ? "sit" : "stand";
@@ -142,7 +149,8 @@ public sealed class Body : MonoBehaviour
         sitting = false;
         Now = State.Idle;
         nextDecision = Time.time + UnityEngine.Random.Range(1.5f, 4f);
-        if (impact > 3f) landUntil = Time.time + (impact > 12f ? 0.7f : 0.35f); // 웅크렸다 일어난다(세게 떨어질수록 오래)
+        landUntil = impact > 3f ? Time.time + 0.34f : 0f;
+        stumbleUntil = impact > 12f ? landUntil + 0.22f : 0f;
         // 세게 떨어졌다(말만 한다. 착지 뒤에 앉으면 어색해서 앉기는 뺐다).
         // 주인님이 놓거나 던진 거면 landed, 창에서 손을 놓거나 뛰어내린 거면 fell. 예전엔 둘 다 landed라서 혼자 떨어져 놓고 "주인님 왜 떨어뜨려요"라고 했다
         if (impact > 12f) OnReaction?.Invoke(fromHand ? "landed" : "fell");
@@ -169,7 +177,7 @@ public sealed class Body : MonoBehaviour
         p.y = y;
 
         var alarm = Time.time < alarmUntil;
-        if (!alarm && Time.time < touchUntil)
+        if (!alarm && (TouchActive || Time.time < stumbleUntil))
         {
             transform.position = p; // 서 있던 창은 계속 따라간다
             return;
@@ -255,6 +263,7 @@ public sealed class Body : MonoBehaviour
         wallX = wall;
         wallTop = top;
         climbTo = UnityEngine.Random.Range(floorY + 1.5f, maxY);
+        wallReleaseUntil = 0f;
         clingUntil = Time.time + 0.4f; // 벽에 먼저 붙고
         Look.Face(side);
         transform.position = new Vector2(wall - side * Look.WallOffset, floorY + 0.05f);
@@ -272,7 +281,11 @@ public sealed class Body : MonoBehaviour
             if (UnityEngine.Random.value < dt * 0.15f) clingUntil = Time.time + UnityEngine.Random.Range(0.8f, 1.6f); // 가끔 쉬었다가
             if (p.y >= climbTo) clingUntil = Time.time + UnityEngine.Random.Range(1.5f, 3.5f); // 다 오르면 잠깐 매달려 있다가
         }
-        else if (p.y >= climbTo && Time.time >= clingUntil) { transform.position = p; LetGo(); return; } // 손을 놓는다
+        else if (p.y >= climbTo && Time.time >= clingUntil)
+        {
+            if (wallReleaseUntil <= 0f) wallReleaseUntil = Time.time + 0.24f;
+            else if (Time.time >= wallReleaseUntil) { transform.position = p; LetGo(); return; }
+        }
         transform.position = p;
     }
 
@@ -317,6 +330,7 @@ public sealed class Body : MonoBehaviour
 
     void LetGo()
     {
+        wallReleaseUntil = 0f;
         vel = new Vector2(-wallSide * 1.6f, 1.5f); // 벽을 차고 살짝 뛰어내린다
         Look.Face(-wallSide);
         Fall();
@@ -328,7 +342,7 @@ public sealed class Body : MonoBehaviour
     // 가만히 서 있거나 앉아 있으면 그쪽을 쳐다본다(커서가 가까이 왔을 때)
     public void LookAt(float x)
     {
-        if (Now == State.Idle) Look.Face(x > transform.position.x ? 1 : -1);
+        if (Now == State.Idle && !TouchActive) Look.Face(x > transform.position.x ? 1 : -1);
     }
 
     // 바닥에 있으면 x 쪽으로 몇 초 동안 걸어간다(노이가 커서를 따라온다)
@@ -368,14 +382,18 @@ public sealed class Body : MonoBehaviour
     // 어지러움 등으로 잠깐 털썩 주저앉는다
     public void Plop(float seconds) => plopUntil = Time.time + seconds;
 
-    public void PlayTouchReaction(string pose, float seconds)
+    public bool CanGlance => Now == State.Idle && !Quiet && !TouchActive
+        && Time.time >= Mathf.Max(landUntil, stumbleUntil) && !Look.IsTalking && Look.Expression != "sleepy";
+
+    public void PlayTouchReaction(string pose, float seconds, bool restart = true)
     {
-        if (Now is not (State.Idle or State.Walk) || Time.time < landUntil || Time.time < alarmUntil) return;
+        if (Now is not (State.Idle or State.Walk) || Time.time < Mathf.Max(landUntil, stumbleUntil) || Time.time < alarmUntil) return;
         Now = State.Idle;
+        var samePose = touchPose == pose && Time.time < touchUntil;
         touchPose = pose;
         touchUntil = Time.time + seconds;
         nextDecision = Mathf.Max(nextDecision, touchUntil + 0.25f);
-        Look.SetPose(pose, restart: true);
+        if (restart || !samePose) Look.SetPose(pose, restart: true);
     }
 
     // ── 순간이동(노이즈로 흩어졌다가 다른 곳에서 모인다) ──
@@ -396,21 +414,38 @@ public sealed class Body : MonoBehaviour
     public void TeleportTo(Vector2 target)
     {
         jumping = false;
-        Look.Glitch(true); // 흩어진다
-        Now = State.Teleport;
         teleportTo = target;
-        teleportUntil = Time.time + 0.55f;
+        if (Now == State.Teleport && teleportPhase != TeleportPhase.Arrive) return;
+        Now = State.Teleport;
+        teleportPhase = TeleportPhase.Depart;
+        teleportUntil = Time.time + 0.23f;
+        Look.SetPose("teleport_out", restart: true);
     }
 
     void UpdateTeleport()
     {
         if (Time.time < teleportUntil) return;
-        transform.position = teleportTo;
-        Look.Glitch(false); // 다시 모인다
-        standingOn = IntPtr.Zero;
-        vel = Vector2.zero;
-        flailing = false;
-        Now = State.Fall; // 그 자리 아래 발판에 내려앉는다
+        switch (teleportPhase)
+        {
+            case TeleportPhase.Depart:
+                Look.Glitch(true);
+                teleportPhase = TeleportPhase.Hidden;
+                teleportUntil = Time.time + 0.12f;
+                return;
+            case TeleportPhase.Hidden:
+                transform.position = teleportTo;
+                Look.SetPose("teleport_in", restart: true);
+                Look.Glitch(false);
+                teleportPhase = TeleportPhase.Arrive;
+                teleportUntil = Time.time + 0.30f;
+                return;
+            case TeleportPhase.Arrive:
+                standingOn = IntPtr.Zero;
+                vel = Vector2.zero;
+                flailing = false;
+                Now = State.Fall;
+                return;
+        }
     }
 
     // ── 마우스 ──

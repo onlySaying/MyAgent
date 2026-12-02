@@ -7,13 +7,15 @@ public sealed class NoiseParticles : MonoBehaviour
 {
     ParticleSystem ps;
     float burstUntil;
+    bool ambient;
 
-    public static NoiseParticles Create(Transform parent, int order, float headY = 3.0f)
+    public static NoiseParticles Create(Transform parent, int order, float headY = 3.0f, bool ambient = true)
     {
         var go = new GameObject("noise");
         go.transform.SetParent(parent, false);
         go.transform.localPosition = new Vector3(0, headY, 0); // 어깨~머리 높이(상반신 그림 3.0, SD 몸 그림 2.7유닛)
         var n = go.AddComponent<NoiseParticles>();
+        n.ambient = ambient;
         n.Build(order);
         return n;
     }
@@ -60,7 +62,7 @@ public sealed class NoiseParticles : MonoBehaviour
         tex.Apply();
         r.material = new Material(Shader.Find("Sprites/Default")) { mainTexture = tex };
 
-        SetRate(3f);
+        SetRate(ambient ? 3f : 0f);
         ps.Play();
     }
 
@@ -74,17 +76,35 @@ public sealed class NoiseParticles : MonoBehaviour
     {
         // 감정이 흔들릴수록 잡음이 커진다
         var strong = expression is "sulky" or "surprised" or "shocked" or "flustered";
-        if (strong) burstUntil = Time.time + 1.8f;
+        if (ambient && strong) burstUntil = Time.time + 1.8f;
     }
 
-    public void Burst(int count)
+    public void TeleportBurst(bool departing)
     {
-        // 순간이동할 때 몸이 조각으로 흩어지는(또는 모이는) 연출
-        var shape = ps.shape;
-        var old = shape.scale;
-        shape.scale = new Vector3(3.2f, 4.6f, 0.1f); // 몸 전체
-        ps.Emit(new ParticleSystem.EmitParams { startLifetime = 0.7f }, count);
-        shape.scale = old;
+        // 몸과 가까운 세로 띠에 밝은 사각 픽셀을 모은다. 월드 좌표라 출발점의 조각은 남는다.
+        var origin = transform.parent;
+        var tint = ambient ? new Color(1f, 0.39f, 0.67f) : new Color(0.29f, 0.9f, 0.94f);
+        for (var i = 0; i < 68; i++)
+        {
+            var x = Random.Range(-0.48f, 0.48f);
+            var y = Random.Range(0.62f, 3.45f);
+            var spark = i % 5 == 0;
+            var streak = !spark && i % 3 == 0;
+            var localVelocity = departing
+                ? new Vector3(x * 1.8f, Random.Range(-0.3f, 0.8f), 0)
+                : new Vector3(-x * 1.55f, (1.9f - y) * 0.6f, 0);
+            var emission = new ParticleSystem.EmitParams
+            {
+                position = origin.TransformPoint(new Vector3(x, y, 0)),
+                velocity = origin.TransformVector(localVelocity),
+                startLifetime = Random.Range(0.16f, spark ? 0.29f : 0.36f),
+                startSize3D = streak ? new Vector3(0.31f, 0.043f, 1f)
+                    : spark ? new Vector3(0.09f, 0.09f, 1f) : new Vector3(0.045f, 0.045f, 1f),
+                startColor = spark ? Color.white : Color.Lerp(tint, Color.white, Random.Range(0f, 0.62f)),
+                applyShapeToPosition = false
+            };
+            ps.Emit(emission, 1);
+        }
     }
 
     public void SetVisible(bool on)
@@ -96,6 +116,6 @@ public sealed class NoiseParticles : MonoBehaviour
     void Update()
     {
         if (ps == null) return;
-        SetRate(Time.time < burstUntil ? 40f : 3f);
+        SetRate(ambient ? (Time.time < burstUntil ? 40f : 3f) : 0f);
     }
 }

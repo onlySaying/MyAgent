@@ -36,6 +36,7 @@ public sealed class MascotApp : MonoBehaviour
     Vector2 downCursor; float downAt; // 콕 찌르기: 짧게 누르고 거의 안 움직였으면
     float pokeAt = -10f; // 마지막으로 콕 찌르기 대사를 물어본 시각
     readonly Dictionary<string, float> nearSince = new(), lastWave = new(), lastApproach = new();
+    float nextSisterGlance;
     bool asleep;                    // 자리 비움(입력 없음 5분) → 둘 다 꾸벅
     [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint cbSize; public uint dwTime; }
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput li);
@@ -208,6 +209,9 @@ public sealed class MascotApp : MonoBehaviour
                     if (!focus && shownAt.TryGetValue(key, out var t0) && Time.time - t0 < 60f) voice?.Enqueue((string)d?["agentId"], (string)d?["url"], (string)d?["text"]); // 글을 같이 → 목소리가 나올 때 그 대사를 말풍선에
                 }
                 break;
+            case "mascot.action": // 대화 답의 동작 표시(〔춤〕) → 그 캐릭터가 그 동작을(메뉴의 "춤추기"와 같은 동작)
+                if ((string)d?["action"] == "dance" && bodies.TryGetValue((string)d["agentId"] ?? "", out var dancer)) dancer.PlayTouchReaction("dance", 4f);
+                break;
             case "mascot.affinity":
                 if (bodies.TryGetValue((string)d?["agentId"] ?? "", out var af)) Floater(af, "호감도 ♥+", new Color(1f, 0.55f, 0.75f));
                 if ((bool?)d?["leveledUp"] == true && bodies.TryGetValue((string)d["agentId"] ?? "", out var lv))
@@ -240,7 +244,7 @@ public sealed class MascotApp : MonoBehaviour
         Pomodoro();
         IdleExpressions();
         Sleepiness();
-        if (!asleep) Chatter();
+        if (!asleep) { SisterGlance(); Chatter(); }
     }
 
     void HandleMouse()
@@ -312,6 +316,7 @@ public sealed class MascotApp : MonoBehaviour
         {
             var rub = Mathf.Abs(cursor.x - lastCursor.x);
             petMeter += rub;
+            if (rub >= 0.012f) hoverHead.PlayTouchReaction("pet", 0.38f, restart: false);
             if (rub > 0.02f && Time.time > nextHeart) { nextHeart = Time.time + 0.22f; Floater(hoverHead, "♥", new Color(1f, 0.45f, 0.65f)); }
         }
         if (petMeter > 2.2f && petCooldown <= 0 && hoverHead != null)
@@ -319,7 +324,6 @@ public sealed class MascotApp : MonoBehaviour
             petMeter = 0;
             petCooldown = 4f;
             for (var i = 0; i < 5; i++) Floater(hoverHead, "♥", new Color(1f, 0.4f, 0.6f), i * 0.08f);
-            hoverHead.PlayTouchReaction("pet", 0.82f);
             React(hoverHead, "pet");
             client.Post("mascot.pet", new JObject { ["agentId"] = hoverHead.Look.Id }); // 호감도 +2
         }
@@ -386,7 +390,7 @@ public sealed class MascotApp : MonoBehaviour
         ["noi.poke_head"] = "surprised", ["sian.poke_head"] = "sulky",
         ["noi.poke_body"] = "flustered", ["sian.poke_body"] = "flustered",
         ["noi.wave"] = "happy", ["sian.wave"] = "neutral",
-        ["noi.wake"] = "sleepy", ["sian.wake"] = "sleepy",
+        ["noi.wake"] = "neutral", ["sian.wake"] = "neutral",
         ["noi.grab"] = "surprised", ["sian.grab"] = "surprised",
         ["noi.dizzy"] = "worried", ["sian.dizzy"] = "sulky",
         ["noi.thrown"] = "surprised", ["sian.thrown"] = "surprised",
@@ -409,6 +413,8 @@ public sealed class MascotApp : MonoBehaviour
         if (focus || bubbles[id].streaming) return; // 집중 모드거나 서버 답을 말하는 중이면 끼어들지 않는다
         // 혼자 하는 행동(벽 타기·떨어짐·순간이동·혼잣말)은 목소리가 아직 앞 대사를 읽는 중이면 건너뛴다.
         // 대사가 목소리보다 자주 생겨 목소리가 밀리고, 말풍선의 새 대사와 목소리의 옛 대사가 어긋났다. 주인님이 한 일(잡기·쓰다듬기·인사)은 그대로
+        // 시안은 말수가 적은 캐릭터: 혼자 하는 행동(벽 타기·매달리기·떨어짐·순간이동·혼잣말·커서 알아채기)은 3번 중 1번만 말한다(표정은 위에서 이미 바뀜)
+        if (id == "sian" && what is "climb" or "hang" or "fell" or "teleport" or "idle" or "wave" && UnityEngine.Random.value > 0.35f) return;
         // 대화창이 열려 있으면 혼자 하는 행동의 대사는 멈춘다(대화 답 사이에 끼어들지 않게)
         if (chatOpen && what is "climb" or "hang" or "fell" or "teleport" or "idle" or "banter") return;
         if (voice != null && voice.Busy && what is not ("grab" or "pet" or "greet" or "thrown" or "dizzy" or "landed" or "poke_head" or "poke_body" or "wave" or "wake")) return;
@@ -630,6 +636,20 @@ public sealed class MascotApp : MonoBehaviour
     }
 
     // 자리 비움: 키보드·마우스 입력이 5분 없으면 둘 다 꾸벅꾸벅(제자리, 졸린 얼굴, Zzz). 돌아오면 깨서 인사
+    void SisterGlance()
+    {
+        if (focus || chatOpen || menuOpen || Time.time < nextSisterGlance) return;
+        if (!bodies.TryGetValue("noi", out var noi) || !bodies.TryGetValue("sian", out var sian)) return;
+        if (!noi.CanGlance || !sian.CanGlance) return;
+        var gap = sian.Feet - noi.Feet;
+        if (Mathf.Abs(gap.y) > 0.35f || Mathf.Abs(gap.x) < 0.55f || Mathf.Abs(gap.x) > 3.2f) return;
+        nextSisterGlance = Time.time + 35f;
+        noi.LookAt(sian.Feet.x);
+        sian.LookAt(noi.Feet.x);
+        noi.PlayTouchReaction("glance", 0.85f);
+        sian.PlayTouchReaction("glance", 0.85f);
+    }
+
     void Sleepiness()
     {
         var idle = IdleSeconds();
@@ -641,6 +661,11 @@ public sealed class MascotApp : MonoBehaviour
         else if (asleep && idle < 1.5f)
         {
             asleep = false;
+            foreach (var b in bodies.Values)
+            {
+                b.Look.SetExpression("neutral");
+                b.PlayTouchReaction("wake", 0.52f);
+            }
             React(bodies["noi"], "wake");
         }
         if (asleep) foreach (var b in bodies.Values) if (b.Look.Expression != "sleepy") b.Look.SetExpression("sleepy");
@@ -981,6 +1006,7 @@ public sealed class MascotApp : MonoBehaviour
         var items = new List<(string, Action)>
         {
             ("말 걸기", () => OpenChat(menuTarget)),
+            ("춤추기", () => menuTarget.PlayTouchReaction("dance", 2.4f)),
             ("웹 채팅 열기", () => Application.OpenURL(config.web)),
             (voice != null && voice.Enabled ? "목소리 끄기" : "목소리 켜기", () => { if (voice != null) voice.Enabled = !voice.Enabled; }),
             ("여기로 와", () => { var at = menuRect.position; foreach (var b in bodies.Values) b.TeleportTo(SpotNear(at, b == bodies["sian"] ? 1.6f : -1.2f)); }),
@@ -994,6 +1020,7 @@ public sealed class MascotApp : MonoBehaviour
             ("끄기", Application.Quit),
         };
         menuRect.height = items.Count * 30 + 12;
+        menuRect.y = Mathf.Clamp(menuRect.y, 0, Mathf.Max(0, Screen.height - menuRect.height));
         GUI.DrawTexture(menuRect, menuTex);
         for (var i = 0; i < items.Count; i++)
         {

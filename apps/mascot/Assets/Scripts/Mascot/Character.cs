@@ -43,8 +43,10 @@ public sealed class Character : MonoBehaviour
         ["dance"] = (new[] { "dance1", "dance2" }, 5),
         ["land"] = (new[] { "land1", "land2" }, 6), // 한 번만 재생(마지막 장에서 멈춘다)
     };
+    static readonly string[] SmoothWalk = { "walk1", "walkmid1", "walk2", "walkmid2",
+        "walk3", "walkmid3", "walk4", "walkmid4" };
     static readonly HashSet<string> Once = new() { "land", "jump", "doze", "poke_head", "poke_body", "pet", "teleport_out", "teleport_in" };
-    static readonly string[] ExtraFrames = { "run1", "run2", "run3", "run4", "jump1", "jump2", "doze1", "doze2", "wallclimb1", "wallclimb2", "wallclimb3", "wallclimb4", "pokehead1", "pokehead2", "pokebody1", "pokebody2", "pet1", "pet2", "warpout1", "warpout2", "warpin1", "warpin2", "stumble", "wake", "glance", "wallrelease", "dance1", "dance2" };
+    static readonly string[] ExtraFrames = { "run1", "run2", "run3", "run4", "jump1", "jump2", "doze1", "doze2", "wallclimb1", "wallclimb2", "wallclimb3", "wallclimb4", "pokehead1", "pokehead2", "pokebody1", "pokebody2", "pet1", "pet2", "warpout1", "warpout2", "warpin1", "warpin2", "stumble", "wake", "glance", "wallrelease", "dance1", "dance2", "walkmid1", "walkmid2", "walkmid3", "walkmid4" };
     // 벽 프레임은 칸의 한쪽(벽)에 붙어 그려져 있다: 피벗에서 벽까지 약 145px(cut-sprites.py의 결과)
     const float WallOffsetPx = 145f;
 
@@ -57,6 +59,7 @@ public sealed class Character : MonoBehaviour
     readonly Dictionary<string, Texture2D> faceTex = new();
     readonly Dictionary<string, Sprite> body = new(); // "walk1_r" 같은 키
     readonly Dictionary<Sprite, float> wallContacts = new();
+    readonly HashSet<string> smoothWalkDirections = new();
     SpriteRenderer front, back; // 상반신 모드: back = 바뀌기 전 표정(사라지는 중), front = 새 표정. 몸 모드: front만
     float fade = 1f;
     float talkUntil;
@@ -126,6 +129,9 @@ public sealed class Character : MonoBehaviour
                 if (f.StartsWith("wallclimb") || f.StartsWith("climb") || f.StartsWith("cling") || f == "wallrelease")
                     wallContacts[sprite] = FindWallContact(tex, d == "r" ? 1 : -1);
             }
+        foreach (var d in new[] { "r", "l" })
+            if (System.Array.TrueForAll(SmoothWalk, frame => body.ContainsKey($"{frame}_{d}")))
+                smoothWalkDirections.Add(d);
         HasBody = missing == 0;
         if (!HasBody) Debug.LogWarning($"[Mascot] {Id}: 몸 프레임 {missing}장 없음 → 상반신 그림으로 표시");
     }
@@ -164,8 +170,15 @@ public sealed class Character : MonoBehaviour
     {
         if (!Poses.ContainsKey(pose)) pose = "stand";
         if (pose == Pose && !restart) return;
-        var keepStep = (Pose is "walk" or "run") && (pose is "walk" or "run"); // 걷기 ↔ 뛰기는 발 순서를 이어서
-        if (!keepStep) poseStarted = Time.time;
+        var now = Time.time;
+        if (!restart && (Pose is "walk" or "run") && (pose is "walk" or "run"))
+        {
+            var before = Poses[Pose];
+            var after = Poses[pose];
+            var cycle = Mathf.Repeat((now - poseStarted) * before.fps / before.frames.Length, 1f);
+            poseStarted = now - cycle * after.frames.Length / after.fps;
+        }
+        else poseStarted = now;
         Pose = pose;
     }
 
@@ -174,6 +187,8 @@ public sealed class Character : MonoBehaviour
         if (!HasBody) return;
         var (frames, fps) = Poses[Pose];
         var dir = facing < 0 ? "l" : "r";
+        if (Pose == "walk" && smoothWalkDirections.Contains(dir))
+            (frames, fps) = (SmoothWalk, fps * 2);
         if (Pose == "climb" && !body.ContainsKey($"wallclimb4_{dir}"))
             (frames, fps) = (new[] { "climb1", "climb2" }, 4);
         var step = fps <= 0 ? 0 : (int)((Time.time - poseStarted) * fps);
@@ -211,6 +226,8 @@ public sealed class Character : MonoBehaviour
         transform.localScale = new Vector3(baseScale.x, baseScale.y * breath, baseScale.z);
         var bounce = IsTalking && still ? Mathf.Abs(Mathf.Sin(t * 14f)) * 0.06f : 0f; // 말하는 동안 통통
         if (Pose == "dance") bounce = Mathf.Abs(Mathf.Sin((t - poseStarted) * Mathf.PI * 5f)) * 0.055f;
+        front.transform.localRotation = Pose == "dance"
+            ? Quaternion.Euler(0, 0, Mathf.Sin((t - poseStarted) * Mathf.PI * 5f) * 5f) : Quaternion.identity;
         var wallShift = front.sprite != null && wallContacts.TryGetValue(front.sprite, out var contact)
             ? facing * WallOffsetPx / 100f - contact : 0f;
         front.transform.localPosition = new Vector3(wallShift, bounce, 0);
