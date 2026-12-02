@@ -406,6 +406,8 @@ public sealed class MascotApp : MonoBehaviour
         if (focus || bubbles[id].streaming) return; // 집중 모드거나 서버 답을 말하는 중이면 끼어들지 않는다
         // 혼자 하는 행동(벽 타기·떨어짐·순간이동·혼잣말)은 목소리가 아직 앞 대사를 읽는 중이면 건너뛴다.
         // 대사가 목소리보다 자주 생겨 목소리가 밀리고, 말풍선의 새 대사와 목소리의 옛 대사가 어긋났다. 주인님이 한 일(잡기·쓰다듬기·인사)은 그대로
+        // 대화창이 열려 있으면 혼자 하는 행동의 대사는 멈춘다(대화 답 사이에 끼어들지 않게)
+        if (chatOpen && what is "climb" or "hang" or "fell" or "teleport" or "idle" or "banter") return;
         if (voice != null && voice.Busy && what is not ("grab" or "pet" or "greet" or "thrown" or "dizzy" or "landed" or "poke_head" or "poke_body" or "wave" or "wake")) return;
         // 서버에 물어본다. 방금 물어봤으면(던지기 → 착지처럼 연달아) 기다리지 않고 바로 대사 파일로
         if (client != null && client.Connected && Time.time - lastAsk.GetValueOrDefault(id, -10f) > 3f)
@@ -666,7 +668,7 @@ public sealed class MascotApp : MonoBehaviour
         {
             var useSub = !string.IsNullOrEmpty(b.sub) && Time.time < b.subUntil; // 목소리로 말하는 중이면 그 문장을 띄운다
             if (!useSub && (string.IsNullOrEmpty(b.text) || Time.time > b.until)) continue;
-            if (chatOpen && b.fromChat) continue; // 대화창이 열려 있으면 답은 대화창 안에 나온다
+            // 대화 답도 머리 위에(대화창이 열려 있어도). 전에는 대화창 안에만 보여서, 대화 중에 머리 위엔 혼자 노는 대사만 떴다
             var body = bodies[id];
             if (body.Now == Body.State.Teleport) continue;
             var p = cam.WorldToScreenPoint(body.Look.HeadTop);
