@@ -94,8 +94,8 @@ public sealed class MascotApp : MonoBehaviour
         cam.orthographicSize = Screen.height / 200f;
         Desktop.Refresh(TransparentWindow.Hwnd, force: true);
         var main = Desktop.MainFloor(); // 주 모니터 오른쪽 아래에서 시작
-        bodies["noi"] = Body.Create("noi", new Vector2(main.x2 - 4.2f, main.y + 2f), config.scale, 10);
-        bodies["sian"] = Body.Create("sian", new Vector2(main.x2 - 1.8f, main.y + 2f), config.scale, 0);
+        bodies["noi"] = Body.Create("noi", new Vector2(main.x2 - 4.2f, main.y), config.scale, 10);
+        bodies["sian"] = Body.Create("sian", new Vector2(main.x2 - 1.8f, main.y), config.scale, 0);
         TransparentWindow.OnDisplaysChanged += () => StartCoroutine(Relocate());
         foreach (var b in bodies.Values)
         {
@@ -1060,6 +1060,8 @@ public sealed class MascotApp : MonoBehaviour
             var shown = live ? text + " ▍" : text;
             var c = new GUIContent(shown);
             var w = Mathf.Min(bubbleMaxW, chatTextStyle.CalcSize(c).x + 20);
+            // 답이 짧으면("응.") 말풍선이 이름보다 좁아져 이름이 잘렸다 → 이름 너비만큼은 확보
+            if (who != "나") w = Mathf.Max(w, nameStyle.CalcSize(new GUIContent(who == "noi" || who == "sian" ? NameOf(who) : who)).x + 24);
             var h = chatTextStyle.CalcHeight(c, w - 20) + 12 + (who == "나" ? 0 : 16);
             layout.Add((who, shown, live, w, h));
             content += h + 6;
@@ -1102,7 +1104,7 @@ public sealed class MascotApp : MonoBehaviour
             if (!mine)
             {
                 nameStyle.normal.textColor = ColorOf(who);
-                GUI.Label(new Rect(r.x + 10, ty - 2, w - 20, 16), who == "noi" || who == "sian" ? NameOf(who) : who, nameStyle);
+                GUI.Label(new Rect(r.x + 10, ty - 3, w - 16, 19), who == "noi" || who == "sian" ? NameOf(who) : who, nameStyle);
                 ty += 16;
             }
             GUI.Label(new Rect(r.x + 10, ty, w - 20, h - (ty - r.y) - 4), text, chatTextStyle);
@@ -1188,7 +1190,7 @@ public sealed class MascotApp : MonoBehaviour
         var font = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "맑은 고딕", "Arial" }, 15);
         textStyle = new GUIStyle(GUI.skin.label) { font = font, fontSize = 15, wordWrap = true, richText = false };
         textStyle.normal.textColor = Color.white;
-        nameStyle = new GUIStyle(textStyle) { fontSize = 12, fontStyle = FontStyle.Bold, wordWrap = false };
+        nameStyle = new GUIStyle(textStyle) { fontSize = 12, fontStyle = FontStyle.Bold, wordWrap = false, clipping = TextClipping.Overflow };
         hintStyle = new GUIStyle(textStyle) { fontSize = 12, alignment = TextAnchor.MiddleCenter, wordWrap = false };
         hintStyle.normal.textColor = new Color(1, 1, 1, 0.9f);
         logStyle = new GUIStyle(textStyle) { fontSize = 12, wordWrap = true };
