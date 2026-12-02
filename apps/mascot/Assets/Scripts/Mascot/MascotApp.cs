@@ -215,7 +215,7 @@ public sealed class MascotApp : MonoBehaviour
         cam.orthographicSize = Screen.height / 200f; // 창 크기가 실행 직후 화면 전체로 바뀐다
         Desktop.Refresh(TransparentWindow.Hwnd);
         var hide = Desktop.FullscreenAppInFront; // 게임·영상·화면 공유 중이면 숨는다
-        foreach (var b in bodies.Values) { b.Look.SetSuppressed(hide); b.Quiet = focus; }
+        foreach (var b in bodies.Values) { b.Look.SetSuppressed(hide); b.Quiet = focus || (chatOpen && b == chatTarget); } // 말 거는 동안 그 캐릭터는 제자리에
         if (hide) { TransparentWindow.SetClickThrough(true); menuOpen = false; if (chatOpen) CloseChat(); wasLeft = wasRight = false; return; }
         HandleMouse();
         if (voice?.Speaking is string speaking && bodies.TryGetValue(speaking, out var talker)) talker.Look.Talk(); // 목소리가 나오는 동안 입을 움직인다
@@ -763,11 +763,9 @@ public sealed class MascotApp : MonoBehaviour
 
         var noticeH = chatNotice.Length > 0 ? 34f : 0f;
         var h0 = 30f + total + noticeH + 46f;
-        var head = cam.WorldToScreenPoint(chatTarget.Look.HeadTop);
-        var right = head.x < Screen.width / 2f; // 화면 왼쪽에 있으면 오른쪽에 연다
-        var x = right ? head.x + 70 : head.x - 70 - PanelW;
-        x = Mathf.Clamp(x, 4, Screen.width - PanelW - 4);
-        var y = Mathf.Clamp(Screen.height - head.y - 20, 4, Screen.height - h0 - 48); // 머리 높이에서 아래로. 작업 표시줄에 가리지 않게
+        // 화면 오른쪽 아래(작업 표시줄 위)에 고정. 전에는 캐릭터 머리 옆을 따라다녀서, 캐릭터가 걷거나 벽을 타면 입력창이 같이 움직였다
+        var x = Screen.width - PanelW - 16;
+        var y = Mathf.Max(4, Screen.height - h0 - 56);
         chatRect = new Rect(x, y, PanelW, h0);
         GUI.DrawTexture(chatRect, menuTex);
 
