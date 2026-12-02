@@ -110,12 +110,12 @@ export class MascotVoice {
   ) {}
   // AgentRunner는 쓸 때 꺼낸다(생성자로 받으면 Runner → … → Router → 이 서비스로 고리가 생길 수 있다)
 
-  react(send: (data: MascotSayData) => void, agentId: string, event: unknown, where: unknown = 'desktop', sendAudio?: (data: MascotAudioData) => void): void {
+  react(send: (data: MascotSayData) => void, agentId: string, event: unknown, where: unknown = 'desktop', sendAudio?: (data: MascotAudioData) => void, pose?: unknown): void {
     if (!this.agents.get(agentId) || !MASCOT_EVENTS.includes(event as MascotEvent)) return;
     const now = Date.now();
     if (now - (this.last.get(agentId) ?? 0) < MIN_GAP_MS) return;
     this.last.set(agentId, now);
-    void this.run(send, agentId, event as MascotEvent, where === 'web' ? 'web' : 'desktop', sendAudio);
+    void this.run(send, agentId, event as MascotEvent, where === 'web' ? 'web' : 'desktop', sendAudio, poseText(pose));
   }
 
   private persona(agentId: string): string {
@@ -133,7 +133,7 @@ export class MascotVoice {
     return text;
   }
 
-  private async run(send: (data: MascotSayData) => void, agentId: string, event: MascotEvent, where: 'desktop' | 'web', sendAudio?: (data: MascotAudioData) => void): Promise<void> {
+  private async run(send: (data: MascotSayData) => void, agentId: string, event: MascotEvent, where: 'desktop' | 'web', sendAudio?: (data: MascotAudioData) => void, pose = ''): Promise<void> {
     const me = this.agents.get(agentId)!;
     const sisterId = agentId === 'noi' ? 'sian' : 'noi';
     const sister = this.agents.get(sisterId);
@@ -157,7 +157,8 @@ ${this.persona(agentId)}
 지금: ${time}
 있는 곳: ${where === 'web' ? '주인님의 휴대폰·태블릿 채팅 화면 아래쪽 띠(주인님은 밖에서 휴대폰으로 보고 있을 수 있다. 바탕화면·창 얘기는 하지 않는다)' : '주인님 PC의 바탕화면(창 위, 작업 표시줄 위)'}
 ${me.profile.name}와 주인님의 사이: ${LEVEL_NAMES[level - 1] ?? LEVEL_NAMES[0]}(${level}단계)
-일어난 일: ${SITUATION[event].replaceAll('{me}', me.profile.name)}${EXAMPLES[event] ? `
+${pose ? `지금 자세(실제 화면 위치. 이와 다른 위치를 말하지 않는다: 바닥에 있으면 천장·벽에 있다고 하지 않는 식): ${pose}
+` : ''}일어난 일: ${SITUATION[event].replaceAll('{me}', me.profile.name)}${EXAMPLES[event] ? `
 이런 방향이 맞다(괄호 안은 방향 설명. 이 말을 그대로 쓰지 말고 새로 지어낸다): ${EXAMPLES[event]!.good}
 이런 말은 틀렸다(자기가 하는 일을 말리거나 남 일처럼 묻는 말): ${EXAMPLES[event]!.bad}` : ''}
 
@@ -215,4 +216,24 @@ ${faceGuide(agentId, facesOf(agentId))}${duo && sister ? `\n${sister.profile.nam
       this.log.warn(`마스코트 대사 실패(${agentId}, ${event}): ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+}
+
+// 마스코트가 보낸 두 캐릭터의 지금 자세 → 프롬프트 한 줄. 대사가 실제 위치와 어긋나던 것(바닥에 있는데 "천장에 매달려") 막기
+const POSE_KO: Record<string, string> = {
+  floor: '바닥(작업 표시줄이나 창 위)에 서 있거나 앉아 있음',
+  wall: '화면 끝 벽에 붙어 기어오르는 중',
+  hang: '창 끝에 두 손으로 매달려 있음',
+  held: '주인님 마우스에 들려 있음',
+  air: '공중에서 떨어지는 중',
+  teleport: '순간이동 중',
+};
+
+function poseText(pose: unknown): string {
+  if (!pose || typeof pose !== 'object') return '';
+  const p = pose as Record<string, unknown>;
+  const name = { noi: '노이', sian: '시안' } as const;
+  return (['noi', 'sian'] as const)
+    .filter((k) => typeof p[k] === 'string' && POSE_KO[p[k] as string])
+    .map((k) => `${name[k]}는 ${POSE_KO[p[k] as string]}`)
+    .join(', ');
 }

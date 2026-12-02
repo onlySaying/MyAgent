@@ -214,7 +214,7 @@ export class MessageRouter {
       case MessageType.MascotReact:
         // 마스코트에서 일이 생겼다 → 짧은 한마디를 만들어 그 마스코트에게만 돌려준다. 이 PC의 마스코트만(밖에서 Token을 쓰게 하지 않게)
         if (!(client.local || client.pairedId) || typeof data.agentId !== 'string') return; // 페어링한 기기의 웹 캐릭터도
-        this.voice.react((say) => client.send(MessageType.MascotSay, say), data.agentId, data.event, data.where, (audio) => client.send(MessageType.MascotAudio, audio));
+        this.voice.react((say) => client.send(MessageType.MascotSay, say), data.agentId, data.event, data.where, (audio) => client.send(MessageType.MascotAudio, audio), (data as { pose?: unknown }).pose);
         return;
 
       case MessageType.ReminderAct:

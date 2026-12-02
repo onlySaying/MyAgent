@@ -353,11 +353,37 @@ public sealed class MascotApp : MonoBehaviour
         {
             lastAsk[id] = Time.time;
             waiting[id] = (what, Time.time);
-            client.Post("mascot.react", new JObject { ["agentId"] = id, ["event"] = what });
+            client.Post("mascot.react", new JObject { ["agentId"] = id, ["event"] = what, ["pose"] = Poses() });
             return;
         }
         Fallback(id, what);
     }
+
+    // 두 캐릭터의 지금 자세(서버가 대사를 실제 위치에 맞게 쓰도록). 바닥에 있는데 "천장에 매달려"라고 하던 것
+    JObject Poses()
+    {
+        var o = new JObject();
+        foreach (var kv in bodies) o[kv.Key] = PoseOf(kv.Value);
+        return o;
+    }
+
+    static string PoseOf(Body b) => b.Now switch
+    {
+        Body.State.Climb => "wall",
+        Body.State.Hang => "hang",
+        Body.State.Drag => "held",
+        Body.State.Fall => "air",
+        Body.State.Teleport => "teleport",
+        _ => "floor",
+    };
+
+    static bool StillFits(Body b, string evt) => evt switch
+    {
+        "climb" => b.Now == Body.State.Climb,
+        "hang" => b.Now == Body.State.Hang,
+        "grab" => b.Now == Body.State.Drag,
+        _ => true,
+    };
 
     // 서버 답이 없을 때: 대사 파일에서
     void Fallback(string id, string what)
@@ -391,6 +417,8 @@ public sealed class MascotApp : MonoBehaviour
             if (asker == null) return;
         }
         waiting.Remove(asker);
+        // 대사가 도착했을 때 이미 자세가 바뀌었으면(벽 타기 대사인데 벌써 내려옴) 띄우지 않는다
+        if (bodies.TryGetValue(asker, out var ab) && !StillFits(ab, evt)) return;
         foreach (var l in arr) shownAt[(string)l["agentId"] + "|" + evt] = Time.time;
         // 만담(banter)은 3~4줄. 앞 줄을 다 읽을 시간만큼 기다렸다가 다음 줄(목소리도 앞 줄이 끝나야 나온다)
         var at = Time.time;
@@ -419,7 +447,11 @@ public sealed class MascotApp : MonoBehaviour
     void Chatter()
     {
         foreach (var id in new List<string>(waiting.Keys))
-            if (Time.time - waiting[id].at > AskTimeout) { var w = waiting[id]; waiting.Remove(id); Fallback(id, w.what); }
+        {
+            // 만담·혼잣말은 급하지 않고 3~4줄을 만들어 4초를 자주 넘겼다(글은 버려지고 목소리만 나옴) → 오래 기다린다
+            var limit = waiting[id].what is "banter" or "idle" ? 12f : AskTimeout;
+            if (Time.time - waiting[id].at > limit) { var w = waiting[id]; waiting.Remove(id); if (StillFits(bodies[id], w.what)) Fallback(id, w.what); }
+        }
         while (queued.Count > 0 && Time.time >= queued.Peek().at) { var q = queued.Dequeue(); ShowLine(q.id, q.text, q.face); }
         if (Time.time < nextIdle) return;
         nextIdle = Time.time + UnityEngine.Random.Range(150f, 360f); // 2.5~6분에 한 번
