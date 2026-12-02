@@ -18,6 +18,7 @@ public sealed class Body : MonoBehaviour
     const float Gravity = -32f;  // 유닛/초² (3200px/초²)
     const float WalkSpeed = 1.1f;
     const float ClimbSpeed = 0.7f;
+    bool jumping;
     float alarmUntil; // 알림 중: 바닥을 빠르게 뛰어다닌다
     Vector2 vel;
     IntPtr standingOn; // 서 있는 창(없으면 바닥)
@@ -25,6 +26,8 @@ public sealed class Body : MonoBehaviour
     float nextDecision;
     int walkDir = 1;
     bool sitting;      // 가만히 있을 때 앉아 있는지
+    string touchPose;
+    float touchUntil;
     float landUntil;   // 착지 직후 웅크렸다 일어나는 동안
     float plopUntil;   // 세게 떨어졌거나 어지러울 때 잠깐 털썩 주저앉아 있다
     // 창 끝에 매달리기
@@ -60,6 +63,7 @@ public sealed class Body : MonoBehaviour
     void Update()
     {
         var dt = Mathf.Min(Time.deltaTime, 0.05f);
+        if (Now is not (State.Idle or State.Walk)) touchUntil = 0f;
         switch (Now)
         {
             case State.Drag: break; // MascotApp이 위치를 정한다
@@ -83,19 +87,22 @@ public sealed class Body : MonoBehaviour
                 return dragVel.magnitude > 12f ? "flail" : "lifted"; // 옷덜미가 잡혀 들려 있다. 세게 휘두르면 버둥
             case State.Fall:
                 if (Mathf.Abs(vel.x) > 1f) Look.Face(vel.x > 0 ? 1 : -1);
+                if (jumping && vel.y > -1.5f) return "jump";
                 return flailing || vel.y < -3f ? "flail" : "stand"; // 떨어지는 중엔 버둥
             case State.Hang:
                 return "hang";
             case State.Climb:
                 return Time.time < clingUntil || Feet.y >= climbTo - 0.01f ? "cling" : "climb";
             case State.Walk:
-                return Time.time < alarmUntil ? "run" : (Quiet ? "stand" : "walk");
+                return Time.time < alarmUntil ? "run" : Quiet ? (Look.Expression == "sleepy" ? "doze" : "stand") : "walk";
             case State.Teleport:
                 return Look.Pose;
             default:
-                if (Time.time < landUntil) return "land";
+               if (Time.time < landUntil) return "land";
+                if (Time.time < touchUntil) return touchPose;
                 if (Time.time < plopUntil) return "sit";
-                return sitting || Look.Expression == "sleepy" ? "sit" : "stand";
+                if (Look.Expression == "sleepy") return "doze";
+                return sitting ? "sit" : "stand";
         }
     }
 
@@ -131,6 +138,7 @@ public sealed class Body : MonoBehaviour
         standingX = Desktop.TryGet(hwnd, out var p) ? x - p.x1 : x;
         vel = Vector2.zero;
         flailing = false;
+        jumping = false;
         sitting = false;
         Now = State.Idle;
         nextDecision = Time.time + UnityEngine.Random.Range(1.5f, 4f);
@@ -161,6 +169,11 @@ public sealed class Body : MonoBehaviour
         p.y = y;
 
         var alarm = Time.time < alarmUntil;
+        if (!alarm && Time.time < touchUntil)
+        {
+            transform.position = p; // 서 있던 창은 계속 따라간다
+            return;
+        }
         if (alarm) Now = State.Walk;
         if (approachUntil > Time.time && !Quiet && !alarm) // 커서 쪽으로 다가가는 중(노이)
         {
@@ -187,7 +200,7 @@ public sealed class Body : MonoBehaviour
                 {
                     transform.position = p;
                     if (UnityEngine.Random.value < 0.5f && StartHang(side)) return; // 창 끝에 매달리거나
-                    vel = new Vector2(walkDir * WalkSpeed, 0); Fall(); return;      // 그냥 뛰어내린다
+                    Jump(walkDir * WalkSpeed, 2.8f); return; // 창 끝에서 작게 도약한다
                 }
                 walkDir = -walkDir;
                 p.x = Mathf.Clamp(p.x, x1 + margin, x2 - margin);
@@ -196,7 +209,7 @@ public sealed class Body : MonoBehaviour
         if (standingOn != IntPtr.Zero && Desktop.TryGet(standingOn, out var pl)) standingX = p.x - pl.x1;
         transform.position = p;
 
-        if (Time.time >= nextDecision) Decide();
+        if (!alarm && Time.time >= nextDecision) Decide();
     }
 
     // x가 있는 바닥이 어디서 어디까지 이어지는지, 양 끝 벽의 높이(그 모니터의 위쪽)
@@ -225,6 +238,7 @@ public sealed class Body : MonoBehaviour
         if (Quiet) { Now = State.Idle; sitting = UnityEngine.Random.value < 0.6f; return; } // 집중 모드: 대개 앉아서 기다린다
         var r = UnityEngine.Random.value;
         if (Look.Id == "noi" && r < 0.12f) { TeleportTo(RandomSpot()); OnReaction?.Invoke("teleport"); return; } // 노이: 가끔 순간이동
+        if (r < 0.20f) { Jump(0f, 5.2f); return; }
         if (r < 0.55f) { Now = State.Walk; walkDir = UnityEngine.Random.value < 0.5f ? -1 : 1; }
         else { Now = State.Idle; sitting = UnityEngine.Random.value < (Look.Id == "sian" ? 0.5f : 0.3f); } // 시안이 더 자주 앉는다
     }
@@ -268,8 +282,10 @@ public sealed class Body : MonoBehaviour
     {
         if (!Desktop.TryGet(standingOn, out var plat)) return false;
         if (plat.y - Look.HangReach < Desktop.FloorAt(Feet.x) + 0.3f) return false; // 바닥에 발이 닿을 만큼 낮은 창
-        hangOn = standingOn;
         var edge = side > 0 ? plat.x2 : plat.x1;
+        // 잡을 모서리가 화면 안쪽으로 몸 너비만큼 여유가 있을 때만(창이 화면 밖으로 나가 있거나 화면 끝에 붙어 있으면 몸이 화면 밖으로 넘어갔다)
+        if (!InsideMonitors(edge - side * Look.Width * 0.12f)) return false;
+        hangOn = standingOn;
         hangX = edge - side * Look.Width * 0.12f - plat.x1; // 손이 창 끝 안쪽을 잡게
         hangUntil = Time.time + UnityEngine.Random.Range(2f, 5f);
         standingOn = IntPtr.Zero;
@@ -282,6 +298,7 @@ public sealed class Body : MonoBehaviour
     {
         if (!Desktop.TryGet(hangOn, out var plat)) { Fall(); return; } // 창이 닫히거나 최소화되면 떨어진다
         var x = plat.x1 + hangX;
+        if (!InsideMonitors(x)) { vel = Vector2.zero; Fall(); return; } // 창이 화면 밖으로 끌려가면 손을 놓는다
         transform.position = new Vector2(x, plat.y - Look.HangReach); // 창을 옮기면 매달린 채로 따라간다
         if (Time.time < hangUntil) return;
         if (UnityEngine.Random.value < 0.4f) // 다시 올라가거나
@@ -294,6 +311,9 @@ public sealed class Body : MonoBehaviour
         }
         else { vel = Vector2.zero; Fall(); } // 손을 놓는다
     }
+
+    // 몸 전체가 어느 모니터 안에 들어가는 x인지(몸 너비의 절반 + 여유)
+    bool InsideMonitors(float x) => Mathf.Abs(Desktop.ClampToMonitors(x, Look.Width * 0.6f) - x) < 0.01f;
 
     void LetGo()
     {
@@ -331,14 +351,32 @@ public sealed class Body : MonoBehaviour
         }
     }
 
+    void Jump(float horizontal, float upward)
+    {
+        vel = new Vector2(horizontal, upward);
+        Fall();
+        jumping = true;
+    }
+
     public void Fall()
     {
+        jumping = false;
         standingOn = IntPtr.Zero;
         Now = State.Fall;
     }
 
     // 어지러움 등으로 잠깐 털썩 주저앉는다
     public void Plop(float seconds) => plopUntil = Time.time + seconds;
+
+    public void PlayTouchReaction(string pose, float seconds)
+    {
+        if (Now is not (State.Idle or State.Walk) || Time.time < landUntil || Time.time < alarmUntil) return;
+        Now = State.Idle;
+        touchPose = pose;
+        touchUntil = Time.time + seconds;
+        nextDecision = Mathf.Max(nextDecision, touchUntil + 0.25f);
+        Look.SetPose(pose, restart: true);
+    }
 
     // ── 순간이동(노이즈로 흩어졌다가 다른 곳에서 모인다) ──
 
@@ -357,6 +395,7 @@ public sealed class Body : MonoBehaviour
 
     public void TeleportTo(Vector2 target)
     {
+        jumping = false;
         Look.Glitch(true); // 흩어진다
         Now = State.Teleport;
         teleportTo = target;
@@ -379,6 +418,7 @@ public sealed class Body : MonoBehaviour
     public void BeginDrag(Vector2 cursor)
     {
         Now = State.Drag;
+        jumping = false;
         standingOn = IntPtr.Zero;
         sitting = false;
         dragOffset = Feet - cursor;
