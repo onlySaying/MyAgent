@@ -220,7 +220,7 @@ export interface ChatAudioData extends AgentRef {
 }
 export interface MascotAudioData extends AgentRef { event: MascotEvent; url: string; text?: string } // text: 그 목소리의 대사(마스코트가 목소리와 말풍선을 맞춘다)
 export interface MascotAffinityData extends AgentRef { level: number; points: number; leveledUp: boolean }
-export type MascotAction = 'dance';
+export type MascotAction = 'dance' | 'run' | 'jump' | 'type' | 'read_note';
 export interface MascotActionData extends AgentRef { action: MascotAction }
 
 // ── 밖에서 접속하는 기기 (실시간 동기화 C단계) ──

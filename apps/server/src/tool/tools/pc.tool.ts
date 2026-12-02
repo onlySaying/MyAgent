@@ -116,6 +116,43 @@ $out.Save('${file.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::P
   }
 }
 
+// 지금 주인님이 보고 있는 창(맨 앞 창의 제목·프로그램)과 열려 있는 창 목록. 화면을 찍지 않고 글자만 본다 → read(묻지 않음)
+// "이거 도와줘"가 무엇을 가리키는지, 지금 뭘 하는 중인지 알기 위한 것. 창 제목만이고 내용은 보지 않는다
+const NoInput = z.object({});
+
+@Injectable()
+export class PcContextTool extends AgentTool<typeof NoInput> {
+  readonly name = 'pc_context';
+  readonly kind = 'read' as const;
+  readonly description = `Tells what the user is doing on the PC right now: the foreground window (title and program) and the titles of other open windows. Text only, no screenshot.
+Use it when the user says "이거", "지금 하는 거", "이 파일" without saying what, or before offering help that depends on what they are working on. Do not call it on every message.`;
+  readonly inputSchema = NoInput;
+
+  protected async run(): Promise<ToolResult> {
+    if (process.platform !== 'win32') return ToolResult.error('This tool works only on Windows.');
+    const ps = `Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class Fg {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+}
+'@
+$h = [Fg]::GetForegroundWindow(); $sb = New-Object System.Text.StringBuilder 512; [void][Fg]::GetWindowText($h, $sb, 512)
+$procId = 0; [void][Fg]::GetWindowThreadProcessId($h, [ref]$procId)
+$fg = (Get-Process -Id $procId -ErrorAction SilentlyContinue).ProcessName
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+"FRONT|$fg|$($sb.ToString())"
+Get-Process | Where-Object { $_.MainWindowTitle -and $_.ProcessName -ne 'NoiSian' } | Select-Object -First 15 | ForEach-Object { "WIN|$($_.ProcessName)|$($_.MainWindowTitle)" }`;
+    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps]);
+    if (r.code !== 0) return ToolResult.error(`창 정보를 읽지 못했습니다: ${r.err.slice(0, 200)}`);
+    const lines = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const front = lines.find((l) => l.startsWith('FRONT|'))?.split('|') ?? [];
+    const wins = lines.filter((l) => l.startsWith('WIN|')).map((l) => l.split('|')).map(([, p, ...t]) => `- ${p}: ${t.join('|').slice(0, 100)}`);
+    return ToolResult.success(`맨 앞 창: ${front[1] || '(알 수 없음)'}: ${front.slice(2).join('|').slice(0, 120) || '(제목 없음)'}\n열려 있는 창:\n${wins.join('\n') || '(없음)'}`);
+  }
+}
+
 function run(cmd: string, args: string[]): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) =>
     execFile(cmd, args, { timeout: 30_000, windowsHide: true, windowsVerbatimArguments: cmd === 'cmd.exe' }, (e, out, err) =>

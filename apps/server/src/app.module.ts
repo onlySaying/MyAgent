@@ -14,8 +14,9 @@ import { AgentSettings } from './core/agent-settings.js';
 import { ModelRegistry } from './model/model-registry.service.js';
 import { PromptBuilder } from './prompt/prompt-builder.service.js';
 import { OfficeTool } from './tool/tools/office.tool.js';
-import { PcTool } from './tool/tools/pc.tool.js';
-import { MailDraftTool, MailTool } from './tool/tools/mail.tool.js';
+import { PcContextTool, PcTool } from './tool/tools/pc.tool.js';
+import { MailDraftTool, MailSendTool, MailTool } from './tool/tools/mail.tool.js';
+import { RoutineTool } from './tool/tools/routine.tool.js';
 import { WatchTool } from './tool/tools/watch.tool.js';
 import { MapConfigController, RouteTool } from './tool/tools/route.tool.js';
 import { LocationService } from './remote/location.service.js';
@@ -131,13 +132,16 @@ class HealthController {
     OfficeTool, // PPT·Excel·Word·PDF 읽기·고치기(Claude API Agent Skills)
     PcTool, // PC 조작(열기·소리·화면 보기)
     MailTool, // Gmail 찾기·읽기(기본 API)
-    MailDraftTool, // Gmail 답장 초안(보내기 없음)
+    MailDraftTool, // Gmail 답장 초안
+    MailSendTool, // Gmail 보내기(보낼 때마다 허락)
+    RoutineTool, // 정해 둔 일(반복 작업)
+    PcContextTool, // 지금 보고 있는 창(글자만)
     WatchTool, // 조건 알림(새 메일, 비)
     RouteTool, // 동선 정리(카카오 장소 검색·자동차 길찾기)
     {
       provide: AGENT_TOOLS,
       useFactory: (...tools) => tools,
-      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool, OfficeTool, PcTool, MailTool, MailDraftTool, WatchTool, RouteTool],
+      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool, OfficeTool, PcTool, MailTool, MailDraftTool, MailSendTool, RoutineTool, PcContextTool, WatchTool, RouteTool],
     },
     // "모든 Tool" 목록입니다. 새 Tool은 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다.
     ToolRegistry,

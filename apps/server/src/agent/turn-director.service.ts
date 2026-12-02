@@ -41,6 +41,7 @@ Rules, in order:
 - Right after the user speaks, pick who answers first. Usually the host. Pick another character if the user addressed them by name.
 - Work requests (creating or editing files, multi-step tasks) are done by the character whose role is doing the work. If work was asked for and nobody has done it yet, pick that character.
 - Pick a non-host character only if they were addressed by name, directly asked something, or directly teased in the last line.
+- Catching tasks in small talk: if the user's last message mentions, even in passing, a plan, appointment, deadline, errand, or something to send or reply to ("내일 병원 가야 하는데", "금요일까지 내야 해", "답장해야 하는데") and the worker character has not spoken since, pick the worker once after the host, so they can offer to put it in the calendar, tasks, or draft it. Not for vague moods or things already handled.
 - Never pick a character just to double-check, confirm, or repeat an answer that was already given.
 - After work is finished, the host may react once. Then pick user.
 - Otherwise pick user.`;

@@ -12,6 +12,7 @@ import { ToolRegistry } from '../tool/tool-registry.service.js';
 import { GoogleOAuth } from '../auth/google-oauth.service.js';
 import { describeToday, forecast, mailSearch, news } from './feeds.js';
 import { WatchStore, type Watch } from './watch-store.js';
+import { dueRoutines, RoutineStore } from './routine-store.js';
 import { PushService } from '../remote/push.service.js';
 
 // 노이·시안이 먼저 말을 거는 일입니다. (주인님이 말해야만 움직이던 것을 비서답게)
@@ -106,6 +107,20 @@ export class ProactiveService implements OnApplicationBootstrap, OnApplicationSh
       return this.briefing();
     }
 
+    // 1-1. 정해 둔 일(routine Tool로 넣은 반복 작업): 그 시각이 되면 한 번에 하나씩
+    const weekday = new Date(now.getTime() + 9 * 3600_000).getUTCDay();
+    const due = dueRoutines(day, weekday, hour, minute)[0];
+    if (due) {
+      RoutineStore.update({ ...due, lastRun: day });
+      this.log.log(`정해 둔 일: ${due.label}`);
+      this.runner.enqueueEvent(
+        due.label,
+        `[정해 둔 일] 주인님이 전에 부탁해 둔 반복 작업 "${due.label}"을 할 시간이야(${due.time}). 할 일: ${due.instruction}\n필요한 건 Tool로 직접 확인하고, 결과를 주인님께 짧게 알려 줘. 확인 못 한 건 못 했다고 하고 지어내지 마.`,
+        [due.who],
+      );
+      return;
+    }
+
     // 2. 늦은 밤
     if (this.cfg.lateNight && hour >= 1 && hour < 5) {
       const night = seoul(new Date(now.getTime() - 6 * 3600_000)).day; // 새벽 3시면 "어젯밤"
@@ -146,6 +161,7 @@ export class ProactiveService implements OnApplicationBootstrap, OnApplicationSh
  - [분야] 뉴스는 분야마다 한 줄씩: 무슨 일이고 주인님한테 왜 상관있는지. 관련 없어 보이면 그 분야는 건너뛰어도 돼.
  - 제목과 관련 기사 제목에 없는 내용은 지어내지 마.
 ${headlines}` : '뉴스는 받아 오지 못했어. 뉴스는 말하지 마'}
+6) 끝까지 챙기기: 메일에 약속·초대·마감이 있는데 캘린더에 없으면 "캘린더에 넣을까요?"라고 묻는다(답을 들은 뒤 create_event). 답장이 필요한 메일이면 "답장 써 둘까요?"라고 묻는다. 며칠째 그대로인 할 일이 있으면 작게 쪼개서 오늘 할 한 조각을 제안한다. 한 번에 하나만 묻는다.
 노이가 먼저 밝게 일정·날씨·할 일을 말하고, 시안이 메일과 뉴스를 정리하듯 받아치는 만담으로. 각자 4~6문장, 표나 긴 목록은 쓰지 마. 확인 못 한 건 못 했다고 하고, 없는 건 지어내지 마.`,
       ['noi', 'sian'],
     );

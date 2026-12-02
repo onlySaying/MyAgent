@@ -73,6 +73,8 @@ export class MemoryNoteTool extends AgentTool<typeof NoteInput> {
   readonly inputSchema = NoteInput;
   readonly description = `Save or forget a long-term memory note about the user. Notes are shown to you at the start of every conversation, even after /clear.
 Save stable facts worth remembering for weeks: preferences, important dates, ongoing projects, how the user wants to be treated.
+Also save what comes up in small talk and work without being asked: people in the user's life and how the user feels about them ("팀장님: 까다롭다고 함"), current worries, routines, what they are working on and its deadline. Both characters share these notes, so a note from chatting makes later reminders and work more personal.
+Start each note with a category word: 사람 / 선호 / 일 / 일정 / 고민 / 습관.
 Do not save one-off chatter, secrets (passwords, keys), or things the user asked you not to remember.
 Keep each note one short sentence in Korean. If a note becomes wrong, forget it by id and save the corrected one.
 When you save a note, tell the user briefly that you will remember it.`;

@@ -8,7 +8,7 @@
 
 export const EMOTIONS = { 평온: 'calm', 밝음: 'happy', 걱정: 'sad', 투덜: 'angry', 놀람: 'surprised' } as const;
 // 동작 표시: 〔춤〕 → 바탕화면 캐릭터가 춤춘다. 감정 표시처럼 화면에서는 지운다(대화와 캐릭터 동작을 잇는다)
-export const ACTIONS = { 춤: 'dance' } as const;
+export const ACTIONS = { 춤: 'dance', 달리기: 'run', 점프: 'jump', 타자: 'type', 메모: 'read_note' } as const;
 export type Action = (typeof ACTIONS)[keyof typeof ACTIONS];
 export type Emotion = (typeof EMOTIONS)[keyof typeof EMOTIONS];
 
