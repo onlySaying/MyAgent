@@ -430,3 +430,5 @@ export interface WelcomeData {
   replayed?: number; // 이어받기로 다시 보내는 이벤트 수
   local?: boolean; //   이 연결이 서버 PC에서 온 것인지. 기기 추가·해제 버튼은 PC 화면에만 보인다
 }
+
+export * from './world-one.js';

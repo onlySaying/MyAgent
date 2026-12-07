@@ -29,6 +29,16 @@ const DraftInput = z.object({
   replyToId: z.string().optional().describe('Message id being replied to (keeps it in the same thread)'),
 });
 
+export async function readSource(google: GoogleOAuth, id: string, signal?: AbortSignal) {
+  const token = await google.token();
+  if (!token) throw new Error('설정에서 Google 계정을 연결해 주세요.');
+  const response = await fetch(API + '/messages/' + encodeURIComponent(id) + '?format=full', { headers: { authorization: 'Bearer ' + token }, signal });
+  if (!response.ok) throw new Error('원본 메일을 읽지 못했습니다 (Gmail ' + response.status + ').');
+  const m = await response.json() as Msg;
+  const field = (name: string) => m.payload?.headers?.find(h => h.name.toLowerCase() === name)?.value ?? '';
+  return { ...headers(m), labels: m.labelIds ?? [], id: m.id, threadId: m.threadId, replyTo: field('reply-to') || field('from'), messageId: field('message-id'), references: field('references'), text: textOf(m.payload).replace(/\n{3,}/g, '\n\n').trim() || m.snippet || '' };
+}
+
 type Header = { name: string; value: string };
 interface Part {
   mimeType?: string;
@@ -51,7 +61,7 @@ export class MailTool extends AgentTool<typeof ReadInput> {
   readonly description = `Reads the user's Gmail.
 - action "search": finds messages (Gmail search syntax in query). Returns id, sender, subject, date, unread, and a short snippet.
 - action "read": returns one message's headers and plain-text body (by id from search).
-To reply: mail_send sends it after the user approves the exact text; mail_draft only saves a draft.`;
+When the user asks to track work from a message, read it and use mail_task with a verbatim source quote. To reply: mail_send sends it after the user approves the exact text; mail_draft only saves a draft.`;
   readonly inputSchema = ReadInput;
 
   constructor(private readonly google: GoogleOAuth) {

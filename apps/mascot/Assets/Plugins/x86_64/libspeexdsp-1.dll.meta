@@ -1,0 +1,34 @@
+fileFormatVersion: 2
+guid: cd39b6cf0366457da209bcfa878bf79a
+PluginImporter:
+  externalObjects: {}
+  serializedVersion: 3
+  iconMap: {}
+  executionOrder: {}
+  defineConstraints: []
+  isPreloaded: 0
+  isOverridable: 0
+  isExplicitlyReferenced: 0
+  validateReferences: 1
+  platformData:
+  - first:
+      Any: 
+    second:
+      enabled: 0
+      settings: {}
+  - first:
+      Editor: Editor
+    second:
+      enabled: 1
+      settings:
+        CPU: x86_64
+        OS: Windows
+  - first:
+      Standalone: Win64
+    second:
+      enabled: 1
+      settings:
+        CPU: x86_64
+  userData: MSYS2 UCRT64 speexdsp 1.2.1-2, package SHA256 397f3e3b7922cc7016c965ba42a67c22372ab8e0c4c144eddd26092a562acbf8
+  assetBundleName: 
+  assetBundleVariant: 

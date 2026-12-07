@@ -5,6 +5,7 @@ import { Face } from '../Face'
 import { agentStyle } from '../agent-style'
 import { ThinkingBlock } from './ThinkingBlock'
 import { OfficeResult } from './tools/OfficeResult'
+import { MailTaskCard } from './tools/MailTaskCard'
 import { RouteResult } from './tools/RouteResult'
 import { ToolBlock } from './tools/ToolBlock'
 
@@ -46,10 +47,10 @@ export function AssistantMessage({ message, continued = false }: { message: Assi
             case 'tool':
               // office(PPT·Excel 등)는 결과 카드(미리보기·받기)를 칩 아래에 바로 보여 준다
               // route(동선)는 경로를 그린 지도 카드
-              return b.name === 'office' || b.name === 'route' ? (
+              return b.name === 'office' || b.name === 'route' || b.name === 'mail_task' ? (
                 <div key={i} className="flex w-full flex-col items-start gap-1.5">
                   <ToolBlock block={b} />
-                  {b.name === 'office' ? <OfficeResult block={b} /> : <RouteResult block={b} />}
+                  {b.name === 'mail_task' ? <MailTaskCard block={b} /> : b.name === 'office' ? <OfficeResult block={b} /> : <RouteResult block={b} />}
                 </div>
               ) : (
                 <ToolBlock key={i} block={b} />

@@ -107,6 +107,71 @@ const MIGRATIONS: string[] = [
     last_day    TEXT                        -- 마지막으로 대화한 날(서울, YYYY-MM-DD)
   ) STRICT;
   `,
+  `CREATE TABLE mail_tasks (
+    id TEXT PRIMARY KEY, messageId TEXT NOT NULL, subject TEXT NOT NULL, recipient TEXT NOT NULL,
+    title TEXT NOT NULL, evidence TEXT NOT NULL, deadline TEXT, reminder TEXT, notified INTEGER NOT NULL DEFAULT 0,
+    completed INTEGER NOT NULL DEFAULT 0, UNIQUE(messageId, title, evidence)
+  ) STRICT;`,
+  `CREATE TABLE mail_reminder_rules (
+    days_before INTEGER NOT NULL CHECK(days_before BETWEEN 0 AND 365),
+    minute_of_day INTEGER NOT NULL CHECK(minute_of_day BETWEEN 0 AND 1439),
+    accepted INTEGER NOT NULL CHECK(accepted IN (0,1)),
+    PRIMARY KEY(days_before, minute_of_day)
+  ) STRICT;
+  CREATE UNIQUE INDEX mail_reminder_active ON mail_reminder_rules(accepted) WHERE accepted=1;`,
+  `CREATE TABLE work_checkpoints (
+    name TEXT PRIMARY KEY, note TEXT NOT NULL, paths TEXT NOT NULL, saved INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE assistant_folders (path TEXT PRIMARY KEY) STRICT;
+  CREATE TABLE download_plans (id TEXT PRIMARY KEY, moves TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
+  CREATE TABLE purchase_records (
+    id TEXT PRIMARY KEY, item TEXT NOT NULL, seller TEXT NOT NULL, order_no TEXT NOT NULL,
+    proof TEXT NOT NULL, deadline TEXT, remind_at TEXT, notified INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE TABLE reply_watches (
+    message TEXT PRIMARY KEY, thread TEXT NOT NULL, subject TEXT NOT NULL, recipient TEXT NOT NULL,
+    due TEXT NOT NULL, draft TEXT NOT NULL, status TEXT NOT NULL
+  ) STRICT;`,
+  `CREATE TABLE job_watches (
+    id TEXT PRIMARY KEY, url TEXT NOT NULL UNIQUE, fields TEXT NOT NULL, snapshot TEXT NOT NULL,
+    last_success INTEGER NOT NULL, next_check INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0, error TEXT,
+    revision INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX job_watches_due ON job_watches(next_check);
+  CREATE TABLE job_alerts (
+    id INTEGER PRIMARY KEY, watch_id TEXT NOT NULL REFERENCES job_watches(id) ON DELETE CASCADE,
+    message TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0
+  ) STRICT;`,
+  `CREATE TABLE board_accounts (
+    id TEXT PRIMARY KEY, login TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+    salt TEXT NOT NULL, verifier TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE board_sessions (
+    token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES board_accounts(id), expires INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX board_sessions_expiry ON board_sessions(expires);
+  CREATE TABLE board_tasks (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, creator TEXT NOT NULL REFERENCES board_accounts(id),
+    created INTEGER NOT NULL, owner TEXT REFERENCES board_accounts(id), completed INTEGER,
+    CHECK (completed IS NULL OR owner IS NOT NULL)
+  ) STRICT;`,
+  `CREATE TABLE board_meetings (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, host TEXT NOT NULL REFERENCES board_accounts(id),
+    guest TEXT NOT NULL REFERENCES board_accounts(id), created INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 0,
+    host_version INTEGER NOT NULL DEFAULT 0, guest_version INTEGER NOT NULL DEFAULT 0, confirmed TEXT, CHECK(host <> guest)
+  ) STRICT;
+  CREATE INDEX board_meetings_host ON board_meetings(host,created);
+  CREATE INDEX board_meetings_guest ON board_meetings(guest,created);
+  CREATE TABLE board_times (
+    meeting_id TEXT NOT NULL REFERENCES board_meetings(id) ON DELETE CASCADE, slot TEXT NOT NULL,
+    host_yes INTEGER NOT NULL DEFAULT 0, guest_yes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(meeting_id,slot)
+  ) STRICT;`,
+  `CREATE TABLE board_games (
+    id TEXT PRIMARY KEY, host TEXT NOT NULL REFERENCES board_accounts(id),
+    guest TEXT REFERENCES board_accounts(id), created INTEGER NOT NULL, state TEXT NOT NULL, CHECK(host<>guest)
+  ) STRICT;
+  CREATE INDEX board_games_host ON board_games(host,created);
+  CREATE INDEX board_games_guest ON board_games(guest,created);`,
 ];
 
 @Injectable()

@@ -28,7 +28,7 @@ import { AgentHub } from './agent-hub.service.js';
 import { AgenticLoop, type LoopEvent } from './agentic-loop.service.js';
 import type { Agent } from './agent.js';
 import type { MessageSpan } from '../conversation/conversation.js';
-import { TurnDirector, USER, type RoomLine } from './turn-director.service.js';
+import { TurnDirector, USER, handoffTarget, type RoomLine } from './turn-director.service.js';
 import { CommandRegistry } from '../command/command-registry.service.js';
 import { SkillRegistry } from '../skill/skill-registry.service.js';
 import { AgentPipeline, CommandMiddleware, type RoomInput } from './middleware.js';
@@ -36,6 +36,8 @@ import { MentionMiddleware } from '../mention/mention-middleware.js';
 import { TokenTracker } from '../token/token-tracker.service.js';
 import { ImageStore } from '../image/image-store.service.js';
 import { Runtime } from '../core/runtime.js';
+import { MailTasks } from '../remote/mail-tasks.js';
+import { answerToOffer, appendOfferQuestion } from '../remote/mail-reminder-rule.js';
 import { RemoteTaskStore } from '../remote/remote-task-store.service.js';
 import { RiskAssessor } from '../decision/risk-assessor.service.js';
 import { MemoryRepository } from '../memory/memory-repository.service.js';
@@ -99,6 +101,7 @@ export class AgentRunner implements OnApplicationBootstrap {
     private readonly tracker: TokenTracker,
     private readonly imageStore: ImageStore,
     private readonly tasks: RemoteTaskStore,
+    private readonly mailTasks: MailTasks,
     private readonly risk: RiskAssessor,
     private readonly repo: MemoryRepository,
     private readonly compactor: Compactor,
@@ -334,6 +337,12 @@ export class AgentRunner implements OnApplicationBootstrap {
       return;
     }
 
+    // Only a direct chat reply to the last visible Sian turn can change the future default.
+    const prior = this.room.at(-1);
+    const priorSpan = this.agents.get('sian')?.session.conversation.spans.at(-1);
+    const answer = prior?.speaker === 'sian' && priorSpan && !msg.caller && !msg.taskId && !msg.attachment && !msg.images?.length &&
+      !msg.addressed?.some(id => id !== 'sian') && stripEmotionTags(spokenText(priorSpan)) === prior.text
+      ? answerToOffer(priorSpan, prior.text, msg.text) : undefined;
     const userMessageId = randomUUID();
     const imageRefs = msg.images ? this.imageStore.save(msg.images) : undefined;
     if (msg.images && imageRefs) msg = { ...msg, images: msg.images.map((img, i) => ({ ...img, id: imageRefs[i].id })) };
@@ -349,6 +358,7 @@ export class AgentRunner implements OnApplicationBootstrap {
     // 방의 대화(감독과 두 번째 화자가 보는 글)에는 "이미지가 있었다"는 표시만. 이미지 자체는 처음 말하는 에이전트에게만 간다.
     this.store.addUser(userMessageId, msg.text, imageRefs, msg.caller, msg.device);
     this.repo.transaction(() => {
+      if (answer) this.mailTasks.recordAnswer(answer.rule, answer.accepted);
       const e = this.store.entry(userMessageId);
       if (e) this.repo.saveRoomMessage(e.message, e.position);
       this.repo.saveLine(this.room.at(-1)!);
@@ -356,7 +366,8 @@ export class AgentRunner implements OnApplicationBootstrap {
     this.hub.broadcast<ChatUserMessageData>(MessageType.ChatUserMessage, { id: userMessageId, text: msg.text, images: imageRefs, caller: msg.caller, device: msg.device });
     this.tts.userSpoke(msg.fromMascot ? undefined : msg.device); // 휴대폰에서 보냈으면 목소리도 휴대폰에서. 마스코트는 같은 PC라 마스코트가
 
-    await this.speak(msg, msg.addressed ?? []);
+    const receipt = answer ? (answer.accepted ? '사용자가 방금 동의한 메일 마감 알림을 기본값으로 저장했다. 짧게 확인해 줘.' : '이번 알림만 바꿨다. 다음 마감 기본값은 그대로다. 추가로 제안하지 마.') : undefined;
+    await this.speak(msg, answer ? ['sian'] : msg.addressed ?? [], receipt);
   }
 
   private async converseFromTeammate(msg: RoomInput, lead: Agent): Promise<void> {
@@ -377,7 +388,7 @@ export class AgentRunner implements OnApplicationBootstrap {
     await this.speak(msg, [worker.id]);
   }
 
-  private async speak(msg: RoomInput, addressedIds: string[]): Promise<void> {
+  private async speak(msg: RoomInput, addressedIds: string[], receipt?: string): Promise<void> {
     // 감독이 정하는 차례대로 에이전트들이 말합니다. addressedIds가 있으면 그 순서로 먼저 말합니다.
     const signal = this.abort!.signal;
     const spokenThisTime: string[] = [];
@@ -388,7 +399,10 @@ export class AgentRunner implements OnApplicationBootstrap {
       let turns = 0;
       const addressed = [...addressedIds];
       // @노이, @시안으로 부른 에이전트는 감독에게 묻지 않고 그 순서로 말한다. 그 뒤는 감독이 정한다.
-      const pickNext = () => (addressed.length > 0 ? Promise.resolve(addressed.shift()!) : this.director.next(this.room, turns, signal));
+      const pickNext = async () => {
+        if (!addressed.length) addressed.push(...await this.director.next(this.room, turns, signal));
+        return addressed.shift() ?? USER;
+      };
       let attachment = msg.attachment; // @파일 내용은 처음 말하는 에이전트에게만
       const sawImages = new Set<string>();
       // 첨부 이미지는 이번 메시지에서 말하는 에이전트마다 한 번씩 준다(노이·시안 둘 다 그림을 본다).
@@ -411,6 +425,7 @@ export class AgentRunner implements OnApplicationBootstrap {
 
 ${character}` : character;
         // 로어북(키워드가 나왔을 때만 배경 설정)과 작가 노트(몇 차례마다 캐릭터 상기). Mode 안내와 같은 자리라 캐시는 그대로
+        if (receipt && turns === 0) span.systemNote = [span.systemNote, receipt].filter(Boolean).join('\n\n');
         attachment = undefined;
         current = { agent, span, messageId: this.store.open(agent.id), ended: false };
 
@@ -418,13 +433,22 @@ ${character}` : character;
         for await (const evt of this.loop.run(agent, span, signal)) {
           if (evt.kind === 'turnEnd') {
             stopReason = evt.stopReason;
+            if (agent.id === 'sian' && stopReason === 'end_turn' && !msg.event && !msg.from && !msg.taskId && !msg.caller) {
+              const question = appendOfferQuestion(span);
+              if (question) this.emit({ kind: 'assistant', text: question }, agent.id, current.messageId);
+            }
             current.ended = true;
           }
           this.emit(evt, agent.id, current.messageId);
         }
 
         this.agents.notifyContext(); // 이번 차례의 입력 합계로 미터를 고친다
-        const said = stripEmotionTags(spokenText(span)); // 다른 에이전트·기억·표정 판정에는 표시 없이
+        const raw = spokenText(span);
+        if (turns === 0 && stopReason === 'end_turn' && addressed.length === 0) {
+          const target = handoffTarget(agent.id, raw);
+          if (target && this.agents.get(target)) addressed.push(target);
+        }
+        const said = stripEmotionTags(raw); // 다른 에이전트·기억·표정 판정에는 표시 없이
         if (said) {
           const messageId = current.messageId;
           this.expressions.judge(agent.id, agent.profile.name, messageId, said, this.room.slice(-4).map((l) => `${l.speaker}: ${l.text}`), (e) => {

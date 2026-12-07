@@ -42,8 +42,9 @@ export function Header({ onOpenSettings }: { onOpenSettings: () => void }) {
             ))}
           </span>
         )}
+        <a href="/workboard" className="ml-auto rounded-md px-2 py-1 text-sm text-sky-200 hover:bg-white/10">공유 작업</a>
         <button
-          className="ml-auto flex h-9 w-9 items-center justify-center rounded-full text-lg text-white/70 hover:bg-white/10 hover:text-white"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-white/70 hover:bg-white/10 hover:text-white"
           onClick={() => {
             setVoiceEnabled(!voice)
             setVoice(!voice)

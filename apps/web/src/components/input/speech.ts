@@ -43,7 +43,11 @@ export function useSpeech(onFinal: (text: string) => void, onError: (message: st
   const fail = useRef(onError)
   fail.current = onError
 
-  useEffect(() => () => rec.current?.abort(), [])
+  useEffect(() => () => {
+    const current = rec.current
+    rec.current = null
+    current?.abort()
+  }, [])
 
   const start = () => {
     if (!RecognitionCtor || listening) return
@@ -53,18 +57,18 @@ export function useSpeech(onFinal: (text: string) => void, onError: (message: st
     r.continuous = false // 말을 멈추면 끝난다
     finalText.current = ''
     r.onresult = (e) => {
-      let live = ''
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const res = e.results[i]
-        if (res.isFinal) finalText.current += res[0].transcript
-        else live += res[0].transcript
-      }
-      setInterim(finalText.current + live)
+      if (rec.current !== r) return
+      // Rebuild from the latest snapshot. Some browsers revise earlier segments.
+      const results = Array.from(e.results)
+      finalText.current = results.filter(part => part.isFinal).map(part => part[0].transcript.trim()).join(' ')
+      setInterim(results.map(part => part[0].transcript.trim()).join(' '))
     }
     r.onerror = (e) => {
+      finalText.current = ''
       if (e.error !== 'no-speech' && e.error !== 'aborted') fail.current(ERRORS[e.error] ?? `음성 인식 오류: ${e.error}`)
     }
     r.onend = () => {
+      if (rec.current !== r) return
       setListening(false)
       setInterim('')
       rec.current = null
@@ -82,8 +86,12 @@ export function useSpeech(onFinal: (text: string) => void, onError: (message: st
 
   const stop = () => rec.current?.stop() // 지금까지 들은 것으로 끝낸다(onend에서 보낸다)
   const cancel = () => {
+    const current = rec.current
+    rec.current = null
     finalText.current = ''
-    rec.current?.abort()
+    setInterim('')
+    setListening(false)
+    current?.abort()
   }
 
   return { listening, interim, start, stop, cancel }

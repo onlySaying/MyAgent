@@ -1,0 +1,127 @@
+{
+  "date": "2026-12-06",
+  "redis": "8.12.0",
+  "ports": {
+    "core": 56458,
+    "gw1": 56461,
+    "gw2": 56462
+  },
+  "cursor": "1796526349710-3",
+  "eventId": "1796526355208-2",
+  "messageId": "ac6ccc5c-dd61-4801-b7af-acda97064e21",
+  "received": "1796526355208-2",
+  "replayed": 5,
+  "resumed": true,
+  "laterEvent": "1796526364202-3",
+  "receiverTextCount": 1,
+  "noSnapshotOnGW2": true,
+  "elapsed": 17.735,
+  "trace": [
+    {
+      "at": 1796526348495,
+      "where": "수신",
+      "node": "gw1",
+      "direction": "send",
+      "type": "hello",
+      "id": null
+    },
+    {
+      "at": 1796526348585,
+      "where": "수신",
+      "node": "gw1",
+      "direction": "receive",
+      "type": "welcome",
+      "id": null,
+      "resumed": false,
+      "server": "MyAgent"
+    },
+    {
+      "at": 1796526349717,
+      "where": "수신",
+      "node": "gw1",
+      "direction": "receive",
+      "type": "chat.system",
+      "id": "1796526349710-2",
+      "text": "지금 대화 스타일: lively",
+      "messageId": "0c615bd3-3689-4372-87e7-e6c97bfc4083"
+    },
+    {
+      "at": 1796526361033,
+      "where": "수신",
+      "node": "gw2",
+      "direction": "send",
+      "type": "hello",
+      "id": "1796526349710-3"
+    },
+    {
+      "at": 1796526361039,
+      "where": "수신",
+      "node": "gw2",
+      "direction": "receive",
+      "type": "welcome",
+      "id": null,
+      "resumed": true,
+      "server": "MyAgent/gw2",
+      "replayed": 5
+    },
+    {
+      "at": 1796526361039,
+      "where": "수신",
+      "node": "gw2",
+      "direction": "receive",
+      "type": "chat.system",
+      "id": "1796526355208-2",
+      "text": "기억 노트 1개\n#1 금요일 저녁 6시에 레이드 서버 점검을 시작합니다. (시안)",
+      "messageId": "ac6ccc5c-dd61-4801-b7af-acda97064e21"
+    },
+    {
+      "at": 1796526364206,
+      "where": "수신",
+      "node": "gw2",
+      "direction": "receive",
+      "type": "chat.system",
+      "id": "1796526364202-3",
+      "text": "대화 스타일: economy. 시안은 일이 있거나 불렸을 때만 말합니다.",
+      "messageId": "cc4dd970-9d1e-4ef5-a15c-b1b824c2cfd7"
+    }
+  ],
+  "benchmark": {
+    "clientCount": 3,
+    "commandIterations": 30,
+    "eventsDelivered": 158,
+    "eventsObservedByCore": 158,
+    "timeDifferenceFromCoreMs": {
+      "gw1": {
+        "p50": 2.64,
+        "p99": 3.7,
+        "max": 7.54
+      },
+      "gw2": {
+        "p50": 2.66,
+        "p99": 3.72,
+        "max": 4.25
+      }
+    },
+    "passed": 10,
+    "failed": 0,
+    "output": [
+      "OK   세 노드 모두 상태 전체를 받음(게이트웨이는 core에게 snapshot 부탁)",
+      "OK   세 기기의 대화방 말풍선 수가 같음  (0/0/0)",
+      "OK   게이트웨이의 welcome도 local=true(이 PC)",
+      "OK   A(core)가 다른 노드의 기기까지 봄  (A-core,B-gw1,C-gw2)",
+      "OK   C(gw2)도 셋 다 봄  (A-core,B-gw1,C-gw2)",
+      "OK   gw2에서 보낸 Command를 core가 처리 → 세 노드 모두 같은 eventId로 받음  (1796526142709-2)",
+      "OK   gw1 기기의 mention.query 답은 그 기기에만",
+      "OK   기기 관리 요청도 core를 거쳐 답이 돌아옴",
+      "",
+      "지연(같은 방 이벤트가 core 기기보다 늦게 도착한 시간, 이벤트 158개)",
+      "  gw1: p50 2.64ms  p99 3.70ms  최대 7.54ms",
+      "  gw2: p50 2.66ms  p99 3.72ms  최대 4.25ms",
+      "",
+      "OK   게이트웨이 기기도 모든 방 이벤트를 받음  (158/158)",
+      "OK   gw1에서 끊긴 기기가 gw2로 붙어도 이어받기(Stream을 같이 읽으므로)  (replayed=5)",
+      "",
+      "10개 통과, 0개 실패"
+    ]
+  }
+}

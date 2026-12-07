@@ -8,6 +8,7 @@ import { MentionPopup, mentionQuery } from './MentionPopup'
 import { ModeSwitcher } from './ModeSwitcher'
 import { ModelSelector } from './ModelSelector'
 import { speechSupported, useSpeech } from './speech'
+import { spokenCommand } from './spoken-command'
 
 // 입력 영역입니다. (교재 6.4·6.7~6.9절 ChatInput)
 // 메신저처럼 평소엔 한 줄: [+] [입력칸] [보내기/멈추기]. 위에 받는 사람 칩(둘 다 / 노이 / 시안).
@@ -234,7 +235,7 @@ export function ChatInput() {
   }, [text])
 
   const speech = useSpeech(
-    (heard) => send(heard),
+    (heard) => send(spokenCommand(heard)),
     (message) => setError(message),
   )
 
@@ -244,7 +245,7 @@ export function ChatInput() {
   }
   const targetName = agents?.find((a) => a.id === target)?.name
   const showStop = busy && !canSend && !speech.listening // 쓸 게 없으면 멈추기, 쓰고 있으면 보내기(대기열에 들어간다)
-  const showMic = speechSupported && connected && !canSend && !busy
+  const showMic = speechSupported && connected && !text.trim() && !busy && !speech.listening
 
   return (
     <div className="border-t border-white/10 px-3 pt-2" style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
@@ -360,21 +361,22 @@ export function ChatInput() {
             }}
             onKeyDown={onKeyDown}
           />
+          {showMic && (
+            <button
+              className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-600 text-white"
+              title="말로 하기"
+              aria-label="말로 하기"
+              onClick={speech.start}
+            >
+              <MicIcon />
+            </button>
+          )}
           {speech.listening ? (
             <button
               className="mb-0.5 flex h-10 w-10 shrink-0 animate-pulse items-center justify-center rounded-full bg-red-500 text-white"
               title="그만 듣고 보내기"
               aria-label="그만 듣고 보내기"
               onClick={speech.stop}
-            >
-              <MicIcon />
-            </button>
-          ) : showMic ? (
-            <button
-              className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-600 text-white"
-              title="말로 하기"
-              aria-label="말로 하기"
-              onClick={speech.start}
             >
               <MicIcon />
             </button>
@@ -387,7 +389,7 @@ export function ChatInput() {
             >
               <span className="h-3.5 w-3.5 rounded-sm bg-white/90" />
             </button>
-          ) : (
+          ) : (!showMic || canSend) && (
             <button
               className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-600 text-lg font-bold text-white disabled:bg-white/10 disabled:text-white/30"
               disabled={!canSend}

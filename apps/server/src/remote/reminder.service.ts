@@ -1,5 +1,8 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { MessageType, type MascotAlertData, type ReminderAction, type ReminderResolvedData } from '@myagent/protocol';
+import { MailTasks } from './mail-tasks.js';
+import { Followups } from '../assistant/followups.js';
+import { JobWatch } from '../assistant/job-watch.js';
 import { AgentHub } from '../agent/agent-hub.service.js';
 import { AgentRunner } from '../agent/agent-runner.service.js';
 import { Runtime } from '../core/runtime.js';
@@ -42,6 +45,9 @@ export class ReminderService implements OnApplicationBootstrap, OnApplicationShu
     private readonly hub: ConnectionHub,
     private readonly runner: AgentRunner,
     private readonly push: PushService,
+    private readonly mail: MailTasks,
+    private readonly followups: Followups,
+    private readonly jobs: JobWatch,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -56,6 +62,19 @@ export class ReminderService implements OnApplicationBootstrap, OnApplicationShu
   }
 
   async tick(): Promise<void> {
+    const notify = (id: string, message: string) => {
+      const at = new Date();
+      const title = message.split('\n')[0];
+      this.recent.set(id, {id, title, at, kind:'event'});
+      this.hub.broadcast<MascotAlertData>(MessageType.MascotAlert, {id, kind:'event', title, at:at.toISOString(), when:'now', minutes:0});
+      this.runner.announce('info', message);
+      void this.push.send('시안 · 확인할 일', title, {tag:id}).catch(() => {});
+    };
+    void this.followups.tick(notify).catch(err => this.log.warn('비서 알림 확인 실패: ' + String(err)));
+    void this.jobs.tick(notify).catch(err => this.log.warn('채용공고 확인 실패: ' + String(err)));
+    for (const task of this.mail.due(new Date())) {
+      this.fire({ id: 'mail:' + task.id, title: task.title, at: new Date(task.reminder!), kind: 'task' }, 'now', 0, true);
+    }
     const items = [...(await this.events()), ...(await this.tasks())];
     const now = Date.now();
     for (const [k, t] of this.fired) if (now - t > 86_400_000) this.fired.delete(k);
@@ -89,6 +108,14 @@ export class ReminderService implements OnApplicationBootstrap, OnApplicationShu
     const it = this.recent.get(id);
     const done = (ok: boolean, message?: string) => this.hub.broadcast<ReminderResolvedData>(MessageType.ReminderResolved, { id, action, ok, message });
     if (!it) return done(false, '지난 알림이라 처리할 수 없어요.');
+    if (id.startsWith('mail:')) {
+      try {
+        if (action === 'snooze') this.mail.reschedule(id.slice(5), 'reminder', new Date(Date.now() + SNOOZE_MIN * 60_000).toISOString());
+        else this.mail.complete(id.slice(5));
+        this.recent.delete(id);
+        return done(true);
+      } catch { return done(false, '메일 할 일이 이미 완료되었거나 변경됐어요.'); }
+    }
     if (action === 'snooze') {
       const t = setTimeout(() => {
         this.snoozes.delete(t);

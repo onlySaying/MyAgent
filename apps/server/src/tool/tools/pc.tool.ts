@@ -55,6 +55,13 @@ export class PcTool extends AgentTool<typeof Input> {
   private async open(target?: string): Promise<ToolResult> {
     const t = target?.trim();
     if (!t) return ToolResult.error('target is required for open.');
+    if (/^[a-z]:[\\/]/i.test(t) || t.startsWith('\\\\')) {
+      if(!fs.existsSync(t)) return ToolResult.error('Path not found: '+t);
+      // Pass the literal path as data so document names containing &, %, or parentheses still open.
+      const command = "$ErrorActionPreference='Stop'; $p=[Diagnostics.ProcessStartInfo]::new(); $p.FileName=$env:MYAGENT_OPEN_PATH; $p.UseShellExecute=$true; [void][Diagnostics.Process]::Start($p)";
+      const r=await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{MYAGENT_OPEN_PATH:t});
+      return r.code===0?ToolResult.success('Opened '+t):ToolResult.error(r.err||'파일을 열지 못했어요.');
+    }
     // cmd의 start로 연다. cmd가 특수문자(& | < > ^ % ")를 명령으로 해석하므로 막는다(다른 명령이 끼어들지 못하게)
     if (/[&|<>^%"\r\n]/.test(t)) return ToolResult.error('target contains characters that are not allowed (& | < > ^ % ").');
     const exe = APPS[t.toLowerCase().replace(/\s+/g, '')] ?? APPS[t.toLowerCase()] ?? t;
@@ -153,9 +160,9 @@ Get-Process | Where-Object { $_.MainWindowTitle -and $_.ProcessName -ne 'NoiSian
   }
 }
 
-function run(cmd: string, args: string[]): Promise<{ code: number; out: string; err: string }> {
+function run(cmd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) =>
-    execFile(cmd, args, { timeout: 30_000, windowsHide: true, windowsVerbatimArguments: cmd === 'cmd.exe' }, (e, out, err) =>
+    execFile(cmd, args, { env:env ? {...process.env,...env} : undefined, timeout: 30_000, windowsHide: true, windowsVerbatimArguments: cmd === 'cmd.exe' }, (e, out, err) =>
       resolve({ code: e ? ((e as { code?: number }).code ?? 1) : 0, out: String(out), err: String(err) }),
     ),
   );

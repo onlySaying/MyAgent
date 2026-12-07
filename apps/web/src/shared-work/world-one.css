@@ -1,0 +1,184 @@
+.course-play .course-scene {
+  container-type: inline-size;
+  aspect-ratio: 24/15;
+  max-width: 100%;
+  background: linear-gradient(#778fbf, #c4c6d9 70%, #f2cdb2);
+}
+.course-scene.cellar {
+  background: radial-gradient(ellipse at 50% 56%, #39445b, #1e2535 74%);
+}
+.course-track {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  transition: transform 60ms linear;
+}
+.course-track > .course-tile,
+.course-castle,
+.course-pole,
+.course-pawn {
+  position: absolute;
+  box-sizing: border-box;
+}
+.course-tile {
+  --unit: 4.1667cqw;
+  pointer-events: none;
+}
+.course-tile.ground,
+.course-tile.step,
+.course-tile.brick {
+  background-color: #987f79;
+  background-image:
+    linear-gradient(0deg, #6e585c 5%, transparent 5% 91%, #c2a299 91%),
+    linear-gradient(90deg, #6e585c 5%, transparent 5% 94%, #b3958c 94%);
+  background-size: var(--unit) var(--unit);
+}
+.course-tile.ground {
+  border-top: 0.28cqw solid #d0ddbb;
+  background-color: #807b78;
+}
+.course-tile.step {
+  background-color: #ae9284;
+}
+.course-tile.brick {
+  background-size: var(--unit) calc(var(--unit) / 2);
+  background-color: #bc8678;
+}
+.course-tile.block,
+.course-tile.spent {
+  background: #e7b776;
+  border: 0.2cqw solid #896656;
+  box-shadow: inset 0.16cqw 0.16cqw #ffe2ad;
+  color: #674940;
+  display: grid;
+  place-items: center;
+  font: bold 2.8cqw/1 monospace;
+}
+.course-tile.spent {
+  background: #998478;
+}
+.course-tile.pipe,
+.course-tile.sidepipe {
+  background: linear-gradient(
+    90deg,
+    #487271,
+    #98caba 24%,
+    #72a79d 40%,
+    #477b79 84%,
+    #385c61
+  );
+  border: 0.18cqw solid #3e6164;
+}
+.course-tile.pipe::before {
+  content: '';
+  position: absolute;
+  left: -3%;
+  right: -3%;
+  top: -0.08cqw;
+  height: 1.4cqw;
+  background: inherit;
+  border: 0.17cqw solid #3e6164;
+}
+.course-tile.sidepipe::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -3%;
+  bottom: -3%;
+  width: 1.2cqw;
+  border: 0.2cqw solid #416865;
+  background: #82b1a6;
+}
+.cellar .course-tile.brick,
+.cellar .course-tile.ground {
+  background-color: #6c8399;
+  filter: hue-rotate(12deg);
+}
+.course-pole {
+  background: #ece6c8;
+}
+.course-pole::before {
+  content: '';
+  position: absolute;
+  width: 0.9cqw;
+  height: 0.9cqw;
+  top: -0.6cqw;
+  left: -0.2cqw;
+  border-radius: 50%;
+  background: #c9958d;
+}
+.course-pole i {
+  position: absolute;
+  top: 0.8cqw;
+  right: 0;
+  width: 3.5cqw;
+  height: 2.5cqw;
+  background: #cf879b;
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+.course-castle {
+  background: linear-gradient(#9c8a95, #b49ba0);
+  clip-path: polygon(
+    0 38%,
+    20% 38%,
+    20% 5%,
+    30% 5%,
+    30% 12%,
+    40% 12%,
+    40% 0,
+    60% 0,
+    60% 12%,
+    70% 12%,
+    70% 5%,
+    80% 5%,
+    80% 38%,
+    100% 38%,
+    100% 100%,
+    0 100%
+  );
+}
+.course-castle i {
+  position: absolute;
+  bottom: 0;
+  left: 39%;
+  width: 22%;
+  height: 37%;
+  border-radius: 50% 50% 0 0;
+  background: #48485a;
+}
+.course-castle b {
+  position: absolute;
+  left: 42%;
+  top: 23%;
+  width: 16%;
+  height: 14%;
+  border-radius: 50% 50% 0 0;
+  background: #575468;
+}
+.course-pawn {
+  object-fit: contain;
+  object-position: center bottom;
+  transition:
+    left 60ms linear,
+    top 60ms linear;
+  pointer-events: none;
+}
+.course-status {
+  display: flex;
+  justify-content: space-between;
+  color: #cbd3df;
+  font-size: 0.88rem;
+  margin: 0.65rem 0;
+}
+.course-status b {
+  color: #f1b7cf;
+}
+.course-status span + span b {
+  color: #a4d5da;
+}
+@media (prefers-reduced-motion: reduce) {
+  .course-track,
+  .course-pawn {
+    transition: none;
+  }
+}

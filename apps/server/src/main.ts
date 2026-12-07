@@ -10,6 +10,7 @@ import { GatewayModule } from './gateway/gateway.module.js';
 import { AgentPaths } from './core/agent-paths.js';
 import { AgentSettings } from './core/agent-settings.js';
 import { Runtime } from './core/runtime.js';
+import { workboardGateway } from './shared-work/gateway.js';
 import { DeviceAuth } from './auth/device-auth.service.js';
 import { VOICE_CACHE } from './voice/tts.service.js';
 import { OFFICE_DIR } from './tool/tools/office.tool.js';
@@ -70,6 +71,11 @@ async function bootstrap() {
   fs.mkdirSync(ROUTE_DIR, { recursive: true });
   app.useStaticAssets(ROUTE_DIR, { prefix: '/routes/' }); // 동선 지도 카드의 경로 좌표
 
+  if (Runtime.role === 'gateway') {
+    const corePort = Number(process.env.MYAGENT_CORE_PORT ?? settings.ports.agent);
+    app.use('/api/workboard', workboardGateway(corePort === port ? 0 : corePort));
+  }
+
   const webDist = path.resolve(here, '../../web/dist');
   if (fs.existsSync(webDist)) {
     // index.html은 늘 새로 확인하게(no-cache). 아이폰 홈 화면 앱·Safari가 예전 화면을 계속 보여 주던 문제.
@@ -80,7 +86,7 @@ async function bootstrap() {
     });
     app.use((req: { method: string; path: string }, res: { sendFile: (p: string) => void; setHeader: (k: string, v: string) => void }, next: () => void) => {
       // /pair는 서버가 직접 만드는 코드 입력 페이지(PairController). React 화면으로 가로채면 쿠키 없는 기기는 JS가 401이라 흰 화면이 된다
-      if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !req.path.startsWith('/images') && !req.path.startsWith('/mcp') && req.path !== '/pair' && req.path !== '/map-config' && !req.path.startsWith('/push/') && !req.path.startsWith('/oauth') && !path.extname(req.path)) {
+      if (req.method === 'GET' && !req.path.startsWith('/ws') && !req.path.startsWith('/health') && !req.path.startsWith('/api/workboard') && !req.path.startsWith('/mail-work') && !req.path.startsWith('/images') && !req.path.startsWith('/mcp') && req.path !== '/pair' && req.path !== '/map-config' && !req.path.startsWith('/push/') && !req.path.startsWith('/oauth') && !path.extname(req.path)) {
         res.setHeader('Cache-Control', 'no-cache');
         return res.sendFile(path.join(webDist, 'index.html'));
       }

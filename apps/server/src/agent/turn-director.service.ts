@@ -22,6 +22,12 @@ export interface RoomLine {
 
 export const USER = 'user';
 
+// A handoff is an explicit end-of-reply marker, removed from chat and speech by TagStreamFilter.
+export function handoffTarget(from: string, text: string): string | undefined {
+  if (from === 'noi' && text.trimEnd().endsWith('〔시안에게〕')) return 'sian';
+  if (from === 'sian' && text.trimEnd().endsWith('〔노이에게〕')) return 'noi';
+}
+
 export type DirectorStyle = 'lively' | 'economy';
 export const DIRECTOR_STYLES: readonly DirectorStyle[] = ['lively', 'economy'];
 
@@ -35,16 +41,9 @@ Rules, in order:
 - If a character just finished work, the other character reacts once.
 - Pick user only when: a real decision or permission from the user is needed, the user's message was fully answered and nobody was mentioned, or the characters have already gone back and forth twice.`;
 
-const ECONOMY_RULES = `Keep the chat short: every extra turn costs money. The host handles conversation; the other character speaks only when needed.
-
-Rules, in order:
-- Right after the user speaks, pick who answers first. Usually the host. Pick another character if the user addressed them by name.
-- Work requests (creating or editing files, multi-step tasks) are done by the character whose role is doing the work. If work was asked for and nobody has done it yet, pick that character.
-- Pick a non-host character only if they were addressed by name, directly asked something, or directly teased in the last line.
-- Catching tasks in small talk: if the user's last message mentions, even in passing, a plan, appointment, deadline, errand, or something to send or reply to ("내일 병원 가야 하는데", "금요일까지 내야 해", "답장해야 하는데") and the worker character has not spoken since, pick the worker once after the host, so they can offer to put it in the calendar, tasks, or draft it. Not for vague moods or things already handled.
-- Never pick a character just to double-check, confirm, or repeat an answer that was already given.
-- After work is finished, the host may react once. Then pick user.
-- Otherwise pick user.`;
+const ECONOMY_RULES = `Choose the one person the user is talking to. A name mentioned in a story is not an invitation.
+A short follow-up belongs to the person who asked. Choose Sian for corrections to deadline reminders and file work when nobody is addressed. Otherwise use the most relevant character, usually the host.
+Return two distinct IDs in speaking order ONLY if the user actually asks both for their answers. A routine task, mentioning both names or speaking to the group does not by itself call for two replies.`;
 
 @Injectable()
 export class TurnDirector {
@@ -65,29 +64,18 @@ export class TurnDirector {
   style: DirectorStyle = 'lively';
   // 대화 스타일. /style 명령으로 바꿉니다(서버를 다시 켜지 않아도 됨).
   //   lively : 둘이 자유롭게 주고받는다(기본). 시안(Opus)이 자주 끼어들어 비용이 크다
-  //   economy: 시안은 일이 있거나, 이름이 불리거나, 놀림·질문을 받았을 때만. 진행자가 아닌 에이전트는 메시지당 한 번만 말한다
+  //   economy: 한 명이 답한다. 둘에게 물었거나 남은 일을 인계할 때만 둘째가 말한다
   // 측정해 보니 비용을 가장 크게 움직이는 것이 "시안이 끼어드느냐"였습니다(docs/token-optimization.md 측정 1).
 
-  async next(lines: readonly RoomLine[], turnsTaken: number, signal?: AbortSignal): Promise<string> {
-    // 다음 화자(에이전트 id)나 USER(주인님 차례 = 멈춤)를 돌려줍니다.
+  async next(lines: readonly RoomLine[], turnsTaken: number, signal?: AbortSignal): Promise<string[]> {
     const last = lines.at(-1);
-    if (!last) return USER;
-    if (turnsTaken >= TurnDirector.MAX_AGENT_TURNS) return USER;
+    if (!last || turnsTaken >= TurnDirector.MAX_AGENT_TURNS) return [];
+    if (this.style === 'economy' && turnsTaken > 0) return [];
 
     const members = this.agents.all();
-    if (members.length === 1) return last.speaker === members[0].id ? USER : members[0].id;
-    // 에이전트가 하나뿐이면(Teammate 프로세스) 물을 것이 없다. 보조 Model을 부르지 않는다.
-    const sinceUser = lines.slice(lines.findLastIndex((l) => l.speaker === USER || l.speaker === 'event') + 1); // 서버의 알림(먼저 말 걸기)도 한 차례의 시작
-    const allowed = members
-      .map((a) => a.id)
-      .filter((id) => id !== last.speaker) // 같은 사람 두 번 연속은 없다
-      .filter((id) => {
-        // economy: 진행자가 아닌 에이전트는 주인님 메시지 하나에 한 번만 (코드로 막는 안전장치)
-        if (this.style !== 'economy' || id === members[0].id) return true;
-        return !sinceUser.some((l) => l.speaker === id);
-      });
-    if (allowed.length === 0) return USER;
-
+    const allowed = members.map((a) => a.id).filter((id) => id !== last.speaker);
+    if (members.length < 2 || allowed.length === 0) return allowed;
+    const fallback = last.speaker === USER ? [members[0].id] : [];
     let answer = '';
     try {
       answer = await this.providers.helperProvider.complete(
@@ -111,13 +99,12 @@ export class TurnDirector {
     } catch (e) {
       if (signal?.aborted) throw e;
       this.log.warn(`차례 판단 실패, 주인님 차례로 둡니다: ${String(e)}`);
-      return last.speaker === USER ? members[0].id : USER; // 판단을 못 해도 주인님 말에는 진행자가 답한다
+      return fallback;
     }
 
-    const word = answer.trim().toLowerCase().replace(/[^a-z]/g, '');
-    if (allowed.includes(word)) return word;
-    if (word === USER) return last.speaker === USER ? members[0].id : USER; // 주인님 말 바로 뒤에는 누군가 답해야 한다
-    return last.speaker === USER ? members[0].id : USER;
+    const ids = answer.trim().toLowerCase().split(/[\s,]+/);
+    if (this.style === 'economy' && ids.length === 2 && ids[0] !== ids[1] && ids.every(id => allowed.includes(id))) return ids;
+    return ids.length === 1 && allowed.includes(ids[0]) ? ids : fallback;
   }
 
   private systemPrompt(): string {
@@ -126,7 +113,7 @@ export class TurnDirector {
     return `You direct turn-taking in a group chat between the user and these characters:
 ${list}
 
-Decide who speaks next. Answer with exactly one word: ${members.map((a) => a.id).join(', ')}, or user.
+Use only these speaker IDs: ${members.map((a) => a.id).join(', ')}, or user to stop. ${this.style === 'economy' ? 'If the user asks both for individual answers, separate the two IDs with a space.' : 'Return exactly one word.'}
 
 ${this.style === 'economy' ? ECONOMY_RULES : LIVELY_RULES}`;
   }
@@ -142,6 +129,6 @@ ${this.style === 'economy' ? ECONOMY_RULES : LIVELY_RULES}`;
 ${recent}
 
 Characters have spoken ${turnsTaken} time(s) since the user's last message.
-Who speaks next? One word from: ${[...allowed, USER].join(', ')}.`;
+Pick from: ${[...allowed, USER].join(', ')}.`;
   }
 }

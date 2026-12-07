@@ -170,7 +170,7 @@ Usage notes:
   }
 }
 
-function validateUrl(raw: string): { href: string } | { error: string } {
+export function validateUrl(raw: string): { href: string } | { error: string } {
   if (!raw?.trim()) return { error: 'URL is empty.' };
   if (raw.length > MAX_URL_LENGTH) return { error: `URL is too long (max ${MAX_URL_LENGTH} characters).` };
 
@@ -198,7 +198,7 @@ async function checkPublicHost(host: string): Promise<string | null> {
   return null;
 }
 
-function isPublicAddress(address: string): boolean {
+export function isPublicAddress(address: string): boolean {
   // 막는 주소: 내 PC, 사설망, 링크 로컬(클라우드 메타데이터 169.254.169.254 포함), 공유 주소, 멀티캐스트·예약 주소
   let a = address.toLowerCase();
   if (a.startsWith('::ffff:')) a = a.slice(7); // IPv6 안에 담긴 IPv4

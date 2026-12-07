@@ -1,0 +1,92 @@
+{
+  "recordedAt": "2026-12-06T04:58:37.952Z",
+  "redisVersion": "8.12.0",
+  "redisDb": 15,
+  "nodes": {
+    "core": 14360,
+    "gw1": 14587,
+    "gw2": 9691
+  },
+  "posting": "https://job-boards.greenhouse.io/bluehole/jobs/8511473002",
+  "fields": [
+    "deadline",
+    "required"
+  ],
+  "postingTitle": "[Bluehole Studio] 서버 개발자 - Project V",
+  "model": "local deterministic tool selection",
+  "tool": "real job_postings",
+  "storage": "SQLite",
+  "delivery": "WebSocket + Redis Streams",
+  "approvals": 2,
+  "stream": [
+    {
+      "streamId": "1796533117338-0",
+      "gateway": "gw1",
+      "deviceId": "test-watch-8adf1290-288f-4cd9-8f10-ce2eb929fd6f",
+      "sha256": "ef5a55f23e226dda1c2d055141e810500ce892adab101ace761502e4058860f1"
+    },
+    {
+      "streamId": "1796533117917-0",
+      "gateway": "gw2",
+      "deviceId": "test-watch-8adf1290-288f-4cd9-8f10-ce2eb929fd6f",
+      "sha256": "ef5a55f23e226dda1c2d055141e810500ce892adab101ace761502e4058860f1"
+    }
+  ],
+  "trace": [
+    {
+      "ms": 0,
+      "event": "initial",
+      "count": 0,
+      "cursor": "1796533117317-0"
+    },
+    {
+      "ms": 0,
+      "event": "sent",
+      "gateway": "gw1",
+      "sha256": "ef5a55f23e226dda1c2d055141e810500ce892adab101ace761502e4058860f1"
+    },
+    {
+      "ms": 554,
+      "event": "committed_before_disconnect",
+      "count": 1,
+      "id": "f2d77320-990a-4a75-8b99-374886dbc758",
+      "revision": 0,
+      "eventId": "1796533117868-0",
+      "toolUseId": "toolu_da711e70-3cc2-4c43-bad9-24af38f873ba"
+    },
+    {
+      "ms": 569,
+      "event": "disconnected",
+      "gateway": "gw1",
+      "closeCode": 1006,
+      "resultFramesAtClient": 0,
+      "heldFirstResult": true
+    },
+    {
+      "ms": 580,
+      "event": "resumed",
+      "gateway": "gw2",
+      "protocol": 3,
+      "server": "MyAgent/gw2",
+      "resumed": true,
+      "replayed": 15,
+      "local": true
+    },
+    {
+      "ms": 580,
+      "event": "resent",
+      "gateway": "gw2",
+      "sha256": "ef5a55f23e226dda1c2d055141e810500ce892adab101ace761502e4058860f1"
+    },
+    {
+      "ms": 616,
+      "event": "verified",
+      "count": 1,
+      "id": "f2d77320-990a-4a75-8b99-374886dbc758",
+      "revision": 1,
+      "eventId": "1796533117930-2",
+      "toolUseId": "toolu_350f2f95-bff3-42ac-aea8-296e209f774c",
+      "observedExecutions": 2
+    }
+  ]
+}

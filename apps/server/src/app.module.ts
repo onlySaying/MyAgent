@@ -1,4 +1,13 @@
 import { Controller, Get, Module } from '@nestjs/common';
+import { CoopGames } from './shared-work/coop.service.js';
+import { Meetings } from './shared-work/meetings.service.js';
+import { Workboard } from './shared-work/workboard.service.js';
+import { WorkboardController, WorkboardGuard } from './shared-work/workboard.controller.js';
+import { PERSONAL_TOOLS } from './assistant/assistant-tools.js';
+import { JobTool } from './assistant/job-tool.js';
+import { JobWatch } from './assistant/job-watch.js';
+import { AssistantWorkspace } from './assistant/workspace.js';
+import { Followups } from './assistant/followups.js';
 import { AgentHub } from './agent/agent-hub.service.js';
 import { AgentRunner } from './agent/agent-runner.service.js';
 import { TurnDirector } from './agent/turn-director.service.js';
@@ -68,6 +77,8 @@ import { CharacterNotes } from './prompt/character-notes.service.js';
 import { ExpressionJudge } from './decision/expression-judge.service.js';
 import { MascotVoice } from './decision/mascot-voice.service.js';
 import { TtsService } from './voice/tts.service.js';
+import { MailTasks, MailTaskTool } from './remote/mail-tasks.js';
+import { MailReplyController, MailReplyService, MailUiGuard } from './remote/mail-reply.js';
 import { ReminderService } from './remote/reminder.service.js';
 import { AffinityService } from './memory/affinity.service.js';
 import { CommandConsumer } from './realtime/command-consumer.service.js';
@@ -85,11 +96,12 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, ImageController, AgentMcpController, PairController, GoogleOAuthController, MapConfigController, PushController],
+  controllers: [WorkboardController, MailReplyController, HealthController, ImageController, AgentMcpController, PairController, GoogleOAuthController, MapConfigController, PushController],
   providers: [
     // 서비스 등록입니다. 교재 Program.cs의 Builder.Services.AddSingleton<...>()에 해당합니다.
     // Nest는 @Injectable() 클래스를 기본으로 하나만 만들어 함께 씁니다(Singleton).
 
+    CoopGames, Meetings, Workboard, WorkboardGuard, AssistantWorkspace, Followups, JobWatch, JobTool, ...PERSONAL_TOOLS,
     AuthConfig, //                                         ── Auth Module ──
     { provide: AgentSettings, useFactory: () => AgentSettings.load() },
     // 작업 폴더 설정. main.ts가 작업 폴더를 정한 뒤에 만들어지므로 그 폴더의 settings.json을 읽는다
@@ -98,6 +110,7 @@ class HealthController {
     // 노이·시안처럼 에이전트마다 따로 가지는 상태(AgentSession, ModelSettings)는
     // DI에 등록하지 않고 AgentHub가 settings.json의 agents 수만큼 만든다(교재 12장 확장).
     AgenticLoop,
+    MailTasks, MailTaskTool, MailReplyService, MailUiGuard,
     ReminderService, // 일정·할 일 알림(Google 캘린더·Tasks, 1분마다)
     ProactiveService, // 먼저 말 걸기(아침 브리핑, 늦은 밤, 빈 시간)
     LocationService, // 지금 위치(화면에 물어본다, 허락은 브라우저에서 한 번)
@@ -141,7 +154,7 @@ class HealthController {
     {
       provide: AGENT_TOOLS,
       useFactory: (...tools) => tools,
-      inject: [ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool, OfficeTool, PcTool, MailTool, MailDraftTool, MailSendTool, RoutineTool, PcContextTool, WatchTool, RouteTool],
+      inject: [JobTool, ...PERSONAL_TOOLS, ReadFileTool, ListFilesTool, WriteFileTool, EditFileTool, WebSearchTool, WebFetchTool, SkillTool, TeamTool, RecallTool, MemoryNoteTool, OfficeTool, PcTool, MailTool, MailTaskTool, MailDraftTool, MailSendTool, RoutineTool, PcContextTool, WatchTool, RouteTool],
     },
     // "모든 Tool" 목록입니다. 새 Tool은 위에 클래스를 더하고 inject 배열에도 넣으면 됩니다.
     ToolRegistry,

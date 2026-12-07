@@ -300,7 +300,7 @@ public sealed class Body : MonoBehaviour
 
     void StartClimb(int side, float wall, float floorY, float top)
     {
-        var maxY = top - Look.Height - 0.2f;
+        var maxY = top - Look.ClimbClearance - 0.2f;
         if (maxY < floorY + 1.5f) { walkDir = -walkDir; return; } // 오를 높이가 없다
         Now = State.Climb;
         OnReaction?.Invoke("climb");
@@ -309,7 +309,7 @@ public sealed class Body : MonoBehaviour
         wallTop = top;
         climbTo = UnityEngine.Random.Range(floorY + 1.5f, maxY);
         wallReleaseUntil = 0f;
-        climbElapsed = 0f;
+        Look.ClimbElapsed = climbElapsed = 0f;
         clingUntil = Time.time + 0.4f; // 벽에 먼저 붙고
         Look.Face(side);
         transform.position = new Vector2(wall - side * Look.WallOffset, floorY + 0.05f);
@@ -324,7 +324,9 @@ public sealed class Body : MonoBehaviour
         if (Time.time >= clingUntil && p.y < climbTo)
         {
             var before = ClimbTravel(climbElapsed);
-            climbElapsed += dt;
+            if (Look.HasRearClimb)
+                dt = Mathf.Min(dt, (climbTo - p.y) / Look.RearClimbSpeed);
+            Look.ClimbElapsed = climbElapsed += dt;
             p.y = Mathf.Min(climbTo, p.y + ClimbTravel(climbElapsed) - before);
             if (p.y >= climbTo) clingUntil = Time.time + UnityEngine.Random.Range(1.5f, 3.5f); // 다 오르면 잠깐 매달려 있다가
         }
@@ -336,8 +338,9 @@ public sealed class Body : MonoBehaviour
         transform.position = p;
     }
 
-    static float ClimbTravel(float elapsed)
+    float ClimbTravel(float elapsed)
     {
+        if (Look.HasRearClimb) return elapsed * Look.RearClimbSpeed;
         const float strokeSeconds = 1f / 3f;
         var stroke = elapsed / strokeSeconds;
         var whole = Mathf.Floor(stroke);

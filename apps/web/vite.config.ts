@@ -12,6 +12,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/ws': { target: 'ws://127.0.0.1:55558', ws: true },
+      '/api/workboard': 'http://127.0.0.1:55558',
       '/health': 'http://127.0.0.1:55558',
       '/images': 'http://127.0.0.1:55558', // 교재 17장: 첨부 이미지
     },

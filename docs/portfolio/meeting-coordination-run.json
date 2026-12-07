@@ -1,0 +1,109 @@
+{
+  "recordedAt": "2026-12-07T03:17:16.481Z",
+  "environment": "Two signed-in WebView2 profiles on one PC; separate gateways, Redis, one authoritative core and SQLite. The relay delayed one unchanged confirm request.",
+  "speech": "Synthetic Korean WAV fixtures transcribed by local Whisper.",
+  "transcripts": [
+    {
+      "account": "민지",
+      "text": "화요일 오후 3시와 수요일 오후 4시가 가능해요."
+    },
+    {
+      "account": "준호",
+      "text": "저는 수요일 오후 4시에 회에 참석이 가능해요."
+    },
+    {
+      "account": "민지",
+      "text": "화요일 오후 3시만 가능해요."
+    },
+    {
+      "account": "민지",
+      "text": "화요일 오후 3시와 수요일 오후 4시가 가능해요."
+    },
+    {
+      "account": "민지",
+      "text": "화요일 오후 3시만 가능해요."
+    },
+    {
+      "account": "준호",
+      "text": "화요일 오후 3시로 확정해 주세요."
+    }
+  ],
+  "uiAfterWithdrawal": {
+    "account": "준호",
+    "confirmed": "",
+    "meeting": "d5906389-2cf6-4f73-b791-8cbf29d711b3",
+    "rev": "3",
+    "wed": "12. 9. (수) 16:00\n나만 가능\n확정",
+    "wednesdayEnabled": false
+  },
+  "uiBeforeRace": {
+    "account": "준호",
+    "confirmed": "",
+    "meeting": "d5906389-2cf6-4f73-b791-8cbf29d711b3",
+    "rev": "4",
+    "wed": "12. 9. (수) 16:00\n둘 다 가능\n확정",
+    "wednesdayEnabled": true
+  },
+  "delayedConfirmation": {
+    "request": {
+      "time": "2026-12-09T16:00",
+      "revision": 4
+    },
+    "before": [
+      {
+        "id": "d5906389-2cf6-4f73-b791-8cbf29d711b3",
+        "revision": 4,
+        "confirmed": null
+      }
+    ],
+    "atRelease": [
+      {
+        "id": "d5906389-2cf6-4f73-b791-8cbf29d711b3",
+        "revision": 5,
+        "confirmed": null
+      }
+    ],
+    "status": 409,
+    "after": [
+      {
+        "id": "d5906389-2cf6-4f73-b791-8cbf29d711b3",
+        "revision": 5,
+        "confirmed": null
+      }
+    ]
+  },
+  "uiAfterRejection": {
+    "account": "준호",
+    "confirmed": "",
+    "meeting": "d5906389-2cf6-4f73-b791-8cbf29d711b3",
+    "reply": "가능 시간이 바뀌었어요. 최신 후보를 확인해 주세요.",
+    "rev": "5",
+    "wed": "12. 9. (수) 16:00\n나만 가능\n확정",
+    "wednesdayEnabled": false
+  },
+  "bothAfterReload": [
+    {
+      "account": "민지",
+      "confirmed": "2026-12-08T15:00",
+      "meeting": "d5906389-2cf6-4f73-b791-8cbf29d711b3",
+      "rev": "6",
+      "wed": "12. 9. (수) 16:00\n준호 님만 가능\n확정",
+      "wednesdayEnabled": false
+    },
+    {
+      "account": "준호",
+      "confirmed": "2026-12-08T15:00",
+      "meeting": "d5906389-2cf6-4f73-b791-8cbf29d711b3",
+      "rev": "6",
+      "wed": "12. 9. (수) 16:00\n나만 가능\n확정",
+      "wednesdayEnabled": false
+    }
+  ],
+  "meetingsInDatabase": [
+    {
+      "id": "d5906389-2cf6-4f73-b791-8cbf29d711b3",
+      "revision": 6,
+      "confirmed": "2026-12-08T15:00"
+    }
+  ]
+}

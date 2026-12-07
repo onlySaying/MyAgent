@@ -109,7 +109,7 @@ public static class TransparentWindow
         if (through == clickThrough) return;
         clickThrough = through;
         // 작업 표시줄에 안 보이게(TOOLWINDOW) + 투명(LAYERED) + 필요하면 클릭 통과(TRANSPARENT)
-        SetWindowLong(hwnd, GWL_EXSTYLE, WS_EX_LAYERED | WS_EX_TOOLWINDOW | (through ? WS_EX_TRANSPARENT : 0));
+        SetWindowLong(hwnd, GWL_EXSTYLE, WS_EX_LAYERED | WS_EX_TOOLWINDOW | 0x10u /* WS_EX_ACCEPTFILES */ | (through ? WS_EX_TRANSPARENT : 0));
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // 항상 위 유지
     }
 

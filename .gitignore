@@ -28,3 +28,34 @@ AuthConfig.json
 
 # 파이썬 캐시
 __pycache__/
+
+# 로컬 음성 원본과 학습 가중치
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.ogg
+*.opus
+*.aac
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+**/.myagent/voice/
+**/noi_stream/
+**/sian_stream2/
+
+# 개인 인증 정보 및 런타임 데이터
+**/.myagent/google-oauth*.json
+**/.myagent/vapid.json
+**/.myagent/devices.json
+**/.myagent/*token*.json
+*.pem
+*.pfx
+*.key
+*.log
+/Workspace/data/office-test/
+
+# 이전 편집본. 제출용 영상은 docs/portfolio/myagent-portfolio.mp4
+/docs/portfolio/myagent-server-portfolio.mp4

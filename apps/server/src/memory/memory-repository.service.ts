@@ -93,7 +93,7 @@ export class MemoryRepository {
 
   // ── 장기 기억: 지난 대화 검색 ──
 
-  recall(query: string, opts: { includeCurrent: boolean; limit: number }): RecallHit[] {
+  recall(query: string, opts: { includeCurrent: boolean; limit: number; sharedWith?: string }): RecallHit[] {
     // 낱말마다: 3글자 이상은 trigram 인덱스(MATCH), 2글자 이하는 LIKE. 모든 낱말이 들어 있는 줄만(AND).
     // trigram은 3글자 조각으로 인덱스를 만들어서 2글자 낱말은 MATCH로 못 찾는다(설계 문서의 확인 결과).
     const db = this.mem.db;
@@ -108,6 +108,15 @@ export class MemoryRepository {
     if (!opts.includeCurrent) {
       where.push('l.session_id <> ?'); // 지금 구간은 이미 대화 기록에 있다
       params.push(this.sessionId);
+    }
+    if (opts.sharedWith) {
+      // Match either side of an actual adjacent exchange in the same session. Exclude externally assigned tasks.
+      const neighbor = (previous: boolean) => `(SELECT CASE WHEN n.speaker='user' AND instr(n.text, '(외부 에이전트)가 맡긴 일]')>0
+        THEN 'external' ELSE n.speaker END FROM room_lines n WHERE n.session_id=l.session_id
+        AND n.id ${previous ? '<' : '>'} l.id ORDER BY n.id ${previous ? 'DESC' : 'ASC'} LIMIT 1)`;
+      where.push(`l.speaker IN ('user', ?) AND instr(l.text, '(외부 에이전트)가 맡긴 일]')=0
+        AND (CASE WHEN l.speaker='user' THEN ? ELSE 'user' END) IN (${neighbor(true)}, ${neighbor(false)})`);
+      params.push(opts.sharedWith, opts.sharedWith);
     }
     for (const t of short) {
       where.push("l.text LIKE ? ESCAPE '\\'");

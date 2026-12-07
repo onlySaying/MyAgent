@@ -88,6 +88,21 @@ public sealed class Character : MonoBehaviour
     static readonly HashSet<string> Once = new() { "land", "jump", "doze", "poke_head", "poke_body", "pet", "teleport_out", "teleport_in" };
     static readonly string[] ExtraFrames = { "run1", "run2", "run3", "run4", "jump1", "jump2", "doze1", "doze2", "wallclimb1", "wallclimb2", "wallclimb3", "wallclimb4", "pokehead1", "pokehead2", "pokebody1", "pokebody2", "pet1", "pet2", "warpout1", "warpout2", "warpin1", "warpin2", "stumble", "wake", "glance", "wallrelease", "dance1", "dance2", "talkstandclosed", "talkstandopen", "talksitclosed", "talksitopen", "readnote", "type1", "type2", "walkmid1", "walkmid2", "walkmid3", "walkmid4" };
     // 벽 프레임은 칸의 한쪽(벽)에 붙어 그려져 있다: 피벗에서 벽까지 약 145px(cut-sprites.py의 결과)
+    // Start times within each weight transfer, taken from the approved 16-cel GIF.
+    static readonly int[] RearClimbCueMs = { 0, 130, 230, 330, 470, 590, 690, 800 };
+    const int RearClimbHalfMs = 970;
+    readonly Sprite[] rearClimb = new Sprite[16];
+    public bool HasRearClimb { get; private set; }
+    public float ClimbElapsed { get; set; }
+    // The registered artwork rises by this many source pixels in one complete cycle.
+    // Match the standing sprites' apparent size without resizing individual crouching frames.
+    float RearSpriteScale => Id == "noi" ? 1.36f : 1.28f;
+    float RearCycleHeight => (Id == "noi" ? 103.2f : 166.84f) * RearSpriteScale / 100f;
+    public float ClimbClearance => HasRearClimb ? Height * RearSpriteScale : Height;
+    public float RearClimbSpeed => RearCycleHeight * baseScale.y / (RearClimbHalfMs * .002f);
+    bool ShowingRearClimb => HasRearClimb && (Pose is "climb" or "cling" or "wall_release");
+    float rearFrameYOffset;
+
     const float WallOffsetPx = 145f;
 
     public string Id { get; private set; }
@@ -147,9 +162,9 @@ public sealed class Character : MonoBehaviour
         return r;
     }
 
-    static Texture2D ReadPng(string path)
+    static Texture2D ReadPng(string path, bool minify = false)
     {
-        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, minify) { filterMode = minify ? FilterMode.Trilinear : FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
         tex.LoadImage(File.ReadAllBytes(path)); // 읽을 수 있는 텍스처라 클릭 판정에 픽셀을 쓸 수 있다
         return tex;
     }
@@ -173,7 +188,7 @@ public sealed class Character : MonoBehaviour
             {
                 var path = Path.Combine(dir, "body", $"{Id}_{f}_{d}.png");
                 if (!File.Exists(path)) { if (System.Array.IndexOf(BodyFrames, f) >= 0) missing++; continue; }
-                var tex = ReadPng(path);
+                var tex = ReadPng(path, f == "stand" || f.StartsWith("stride") || f.StartsWith("talkstand"));
                 var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f);
                 body[$"{f}_{d}"] = sprite;
                 if (f.StartsWith("wallreach") || f.StartsWith("wallclimb") || f.StartsWith("walltween") || f.StartsWith("climb") || f.StartsWith("cling") || f == "wallrelease")
@@ -199,6 +214,17 @@ public sealed class Character : MonoBehaviour
             var tex = ReadPng(path);
             frontFacing[f] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0f), 100f);
         }
+        for (int i = 0; i < rearClimb.Length; i++)
+        {
+            string name = $"rearclimb{i + 1:D2}";
+            var path = Path.Combine(dir, "body", $"{Id}_{name}.png");
+            if (!File.Exists(path)) continue;
+            var tex = ReadPng(path, minify: true);
+            var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(.5f, 0), 100f);
+            sprite.name = name;
+            rearClimb[i] = sprite;
+        }
+        HasRearClimb = System.Array.TrueForAll(rearClimb, sprite => sprite != null);
         hasSwayDance = System.Array.TrueForAll(SwayDance, frontFacing.ContainsKey);
         Debug.Log($"[Mascot] {Id}: turn={frontFacing.ContainsKey("turnfront")}, dance={frontFacing.Keys.Count - (frontFacing.ContainsKey("turnfront") ? 1 : 0)}, climbDirections={fullClimbDirections.Count}");
         HasBody = missing == 0;
@@ -280,6 +306,18 @@ public sealed class Character : MonoBehaviour
     {
         mouthOverlay.sprite = null;
         if (!HasBody) return;
+        if (ShowingRearClimb)
+        {
+            float cycleMs = Mathf.Repeat(ClimbElapsed * 1000f, 2 * RearClimbHalfMs);
+            int half = cycleMs >= RearClimbHalfMs ? 1 : 0;
+            float ms = cycleMs - half * RearClimbHalfMs;
+            int cue = RearClimbCueMs.Length - 1;
+            while (cue > 0 && ms < RearClimbCueMs[cue]) cue--;
+            front.sprite = rearClimb[half * RearClimbCueMs.Length + cue];
+            // The root travels continuously. Hold the drawn support foot on its ledge until the next cel.
+            rearFrameYOffset = -(ms - RearClimbCueMs[cue]) * RearCycleHeight / (2 * RearClimbHalfMs);
+            return;
+        }
         if (Pose == "turn" && frontFacing.TryGetValue("turnfront", out var center))
         {
             front.sprite = center;
@@ -360,9 +398,10 @@ public sealed class Character : MonoBehaviour
         if (Pose == "dance" && !hasSwayDance) bounce = Mathf.Abs(Mathf.Sin((t - poseStarted) * Mathf.PI * 5f)) * 0.055f;
         front.transform.localRotation = Pose == "dance" && !hasSwayDance
             ? Quaternion.Euler(0, 0, Mathf.Sin((t - poseStarted) * Mathf.PI * 5f) * 5f) : Quaternion.identity;
+        front.transform.localScale = ShowingRearClimb ? Vector3.one * RearSpriteScale : Vector3.one;
         var wallShift = front.sprite != null && wallContacts.TryGetValue(front.sprite, out var contact)
             ? facing * WallOffsetPx / 100f - contact : 0f;
-        front.transform.localPosition = new Vector3(wallShift, bounce, 0);
+        front.transform.localPosition = new Vector3(wallShift, ShowingRearClimb ? rearFrameYOffset : bounce, 0);
         back.transform.localPosition = new Vector3(0, bounce, 0);
     }
 
@@ -388,7 +427,8 @@ public sealed class Character : MonoBehaviour
     // 시안은 두 손을 머리 위로 뻗어 손끝이 그림 아래에서 약 360px, 노이는 가슴 앞에서 주먹을 쥐어 약 215px.
     // 전에는 둘 다 355px로 계산해서 노이는 창 끝보다 한참 아래를 잡은 것처럼 보였다
     public float HangReach => HasBody ? (Id == "noi" ? 2.15f : 3.6f) * baseScale.y : Height * 0.9f;
-    public float WallOffset => HasBody ? WallOffsetPx / 100f * baseScale.x : Width * 0.3f;
+    public float WallOffset => HasRearClimb ? (Id == "noi" ? 1.0073f : 1.1094f) * RearSpriteScale * baseScale.x
+        : HasBody ? WallOffsetPx / 100f * baseScale.x : Width * 0.3f;
     // 말풍선을 띄울 머리 위 위치(월드)
     public Vector3 HeadTop => transform.position + new Vector3(0, Height * (Pose == "sit" ? 0.9f : 0.98f), 0);
 
@@ -417,6 +457,6 @@ public sealed class Character : MonoBehaviour
     {
         var show = !hidden && !suppressed;
         front.enabled = back.enabled = mouthOverlay.enabled = show;
-        noise?.SetVisible(!suppressed);
+        noise?.SetVisible(!suppressed && Pose is not ("walk" or "climb" or "cling" or "wall_release"));
     }
 }

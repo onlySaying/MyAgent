@@ -11,7 +11,7 @@ using UnityEngine;
 //   - 우클릭 메뉴: 채팅 열기 / 여기로 와 / 순간이동 / 집중 모드 / 포모도로 / 끄기
 //   - 서버의 답 조각은 머리 위 말풍선에, 표정은 chat.expression으로
 //   - 전체화면 앱(게임·영상·화면 공유) 앞에서는 숨는다
-public sealed class MascotApp : MonoBehaviour
+public sealed partial class MascotApp : MonoBehaviour
 {
     [Serializable] class Config { public string server = "ws://127.0.0.1:55558/ws"; public string web = "http://localhost:55558/"; public string stt = "http://127.0.0.1:9881"; public float scale = 0.5f; }
 
@@ -70,6 +70,7 @@ public sealed class MascotApp : MonoBehaviour
         Application.targetFrameRate = 60; // 36fps dance and 28fps walk need enough display ticks
         QualitySettings.vSyncCount = 0;
         TransparentWindow.Init();
+        fileDrop = new MascotFileDrop(TransparentWindow.Hwnd);
         config = LoadConfig();
 
         cam = new GameObject("Camera").AddComponent<Camera>();
@@ -154,7 +155,7 @@ public sealed class MascotApp : MonoBehaviour
         voice = gameObject.AddComponent<VoicePlayer>();
         voice.Init(config.web);
         ears = gameObject.AddComponent<VoiceInput>();
-        ears.Init(config.stt);
+        ears.Init(config.stt, voice);
         ears.Heard += OnHeard;
         ears.Speaking += on => { if (on && hearing) { hearUntil = Time.time + 15f; chatActiveAt = Time.time; chatNotice = "듣고 있어요"; } };
         if (WakeOn) ears.StartListening();
@@ -189,10 +190,12 @@ public sealed class MascotApp : MonoBehaviour
         {
             case "chat.history": LoadHistory(d); break;
             case "chat.userMessage": // 주인님이 새로 말했다 → 지난 말풍선 정리
+                voice?.BeginTurn((string)d?["id"]);
                 foreach (var b in bubbles.Values) { b.text = ""; b.until = 0; b.streaming = false; }
                 Log("나", (string)d?["text"] ?? "");
                 break;
             case "chat.delta":
+                voice?.TrackMessage((string)d?["messageId"]);
                 if ((string)d?["kind"] != "text") break;
                 if (bubbles.TryGetValue((string)d["agentId"] ?? "", out var bub))
                 {
@@ -225,7 +228,7 @@ public sealed class MascotApp : MonoBehaviour
             case "permission.request": OnPermission(d); break;
             case "permission.resolved": if (perm != null && (string)d?["toolUseId"] == (string)perm["toolUseId"]) perm = null; break;
             case "chat.audio": // 답의 한 문장 목소리. PC에서 보낸 말이고 마스코트가 틀 차례일 때만(웹 화면과 겹치지 않게)
-                if ((string)d?["audience"] == "mascot") { voice?.Enqueue((string)d["agentId"], (string)d["url"], (string)d["text"]); lastChatAudioAt = Time.time; }
+                if ((string)d?["audience"] == "mascot") { voice?.Enqueue((string)d["agentId"], (string)d["url"], (string)d["text"], (string)d["messageId"]); lastChatAudioAt = Time.time; }
                 break;
             case "mascot.audio": // 방금 물어본 한마디의 목소리. 기다리다 지쳐 글을 버린 대사면 목소리도 버린다(글 없이 목소리만 나오지 않게)
                 {
@@ -267,8 +270,9 @@ public sealed class MascotApp : MonoBehaviour
         cam.orthographicSize = Screen.height / 200f; // 창 크기가 실행 직후 화면 전체로 바뀐다
         Desktop.Refresh(TransparentWindow.Hwnd);
         var hide = Desktop.FullscreenAppInFront; // 게임·영상·화면 공유 중이면 숨는다
-        foreach (var b in bodies.Values) { b.Look.SetSuppressed(hide); b.Quiet = focus || asleep || (chatOpen && b == chatTarget); } // 말 거는 동안 그 캐릭터는 제자리에
+        foreach (var b in bodies.Values) { b.Look.SetSuppressed(hide); b.Quiet = mailOpen || focus || asleep || (chatOpen && b == chatTarget); } // 말 거는 동안 그 캐릭터는 제자리에
         if (hide) { TransparentWindow.SetClickThrough(true); menuOpen = false; if (chatOpen) CloseChat(); wasLeft = wasRight = false; return; }
+        TakeDroppedMail();
         HandleMouse();
         var speaking = voice?.Speaking;
         var mouthOpen = voice != null && voice.SampleMouth();
@@ -283,6 +287,7 @@ public sealed class MascotApp : MonoBehaviour
         foreach (var work in activeWork.Values)
             if (bodies.TryGetValue(work.agent, out var worker) && worker.WorkPose != "read_note")
                 worker.WorkPose = work.pose;
+        MailPoses();
         Pomodoro();
         IdleExpressions();
         Sleepiness();
@@ -296,6 +301,12 @@ public sealed class MascotApp : MonoBehaviour
         var guiPos = new Vector2(screen.x, Screen.height - screen.y);
         Body over = null;
         foreach (var b in bodies.Values) if (b.HitTest(cursor)) over = b;
+        if (mailOpen && mailRect.Contains(guiPos)) {
+            TransparentWindow.SetClickThrough(false);
+            wasLeft=TransparentWindow.LeftDown(); wasRight=TransparentWindow.RightDown();
+            pressed=null;
+            return;
+        }
         var overMenu = menuOpen && menuRect.Contains(guiPos);
         var overChat = chatOpen && chatRect.Contains(guiPos);
         TransparentWindow.SetClickThrough(over == null && dragging == null && pressed == null && !overMenu && !overChat); // 캐릭터·메뉴·입력창 밖은 뒤 창으로
@@ -618,7 +629,7 @@ public sealed class MascotApp : MonoBehaviour
         // 소리 파일 없이 코드로 만든 두 음(띵-동)
         if (audioSource == null)
         {
-            cam.gameObject.AddComponent<AudioListener>();
+            if (FindAnyObjectByType<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
             audioSource = cam.gameObject.AddComponent<AudioSource>();
         }
         const int rate = 44100;
@@ -835,6 +846,7 @@ public sealed class MascotApp : MonoBehaviour
         }
         if (menuOpen) DrawMenu();
         if (chatOpen) DrawChat();
+        DrawMail();
     }
 
     // ── 말 걸기(마스코트에서 바로 대화) ──
@@ -866,7 +878,7 @@ public sealed class MascotApp : MonoBehaviour
     JObject perm;      // 답을 기다리는 허락 질문(permission.request). 대화창에 [허락] [거절]을 띄운다
     bool hearing;      // 지금 할 말을 듣는 중(말하기 버튼을 눌렀거나, 이름만 부른 뒤)
     float hearUntil;
-    float voiceBusyAt = -9f;
+
 
     static string NameOf(string id) => id == "noi" ? "노이" : id == "sian" ? "시안" : "둘 다";
     static Color ColorOf(string id) => id == "noi" ? new Color(1f, 0.55f, 0.75f) : id == "sian" ? new Color(0.45f, 0.85f, 1f) : Color.white;
@@ -936,7 +948,7 @@ public sealed class MascotApp : MonoBehaviour
     //   - 부르면 듣기(WakeOn): 마이크를 열어 두고 "노이야"·"시안아"로 시작하는 말만 받는다. "노이야, 오늘 일정 알려 줘"처럼 이어 말하면 바로 보낸다.
     //     이름만 부르면 대화창을 열고 다음 말을 기다린다
     //   - 말하기 버튼: 다음 한마디를 그대로 보낸다
-    //   - 캐릭터가 말하는 동안에는 듣지 않는다(자기 목소리에 반응하지 않게)
+    //   - 재생 중에는 AEC 뒤의 사용자 음성으로 끼어든다. 이때 이름을 생략하면 말하던 캐릭터에게 보낸다.
     // 앞에 "에이," 같은 짧은 군소리가 붙어도 받는다. "노이즈"는 이름이 아니다
     static readonly System.Text.RegularExpressions.Regex WakeNoi = new(@"^(?:[가-힣]{1,2}[\s,.!?~]+)?(?:노이\s*(?:야|아|여)?(?!즈)|놓이야|노위야|노야)[\s,.!?~]*");
     static readonly System.Text.RegularExpressions.Regex WakeSian = new(@"^(?:[가-힣]{1,2}[\s,.!?~]+)?(?:(?:시안|시한|시완|씨안)\s*(?:아|이)?|시아나)[\s,.!?~]*");
@@ -957,8 +969,7 @@ public sealed class MascotApp : MonoBehaviour
         // 허락 질문이 기다리는데 대화창이 닫혀 있으면 연다(답할 때까지 일이 멈춰 있다)
         if (perm != null && !chatOpen && bodies.TryGetValue((string)perm["agentId"] ?? "noi", out var asker)) OpenChat(asker, false);
         if (ears == null) return;
-        if (voice != null && voice.Busy) voiceBusyAt = Time.time;
-        ears.Paused = Time.time - voiceBusyAt < 0.6f;
+        ears.CanDuck = hearing || (WakeOn && !focus);
         if (hearing && Time.time > hearUntil && !ears.Busy)
         {
             StopDictation(false);
@@ -966,10 +977,16 @@ public sealed class MascotApp : MonoBehaviour
         }
     }
 
-    void OnHeard(string text)
+    static string SpeechKey(string text) => System.Text.RegularExpressions.Regex.Replace(text ?? "", @"[^\p{L}\p{N}]", "").ToLowerInvariant();
+
+    void OnHeard(string text, VoicePlayer.Line overlap)
     {
+        var key = SpeechKey(text);
+        // An exact fragment of a long played sentence can leak through on cold start.
+        if (overlap != null && key.Length >= 5 && SpeechKey(overlap.text).Contains(key)) return;
         if (hearing)
         {
+            voice.Interrupt(overlap);
             StopDictation(false);
             chatNotice = "";
             chatText = text;
@@ -981,8 +998,17 @@ public sealed class MascotApp : MonoBehaviour
         var id = "noi";
         var m = WakeNoi.Match(text);
         if (!m.Success) { m = WakeSian.Match(text); id = "sian"; }
-        if (!m.Success || !bodies.TryGetValue(id, out var body)) return;
-        var rest = text.Substring(m.Length).Trim();
+        if (!m.Success && overlap == null) return;
+        if (!m.Success) id = overlap.agentId;
+        if (!bodies.TryGetValue(id, out var body)) return;
+        var rest = m.Success ? text.Substring(m.Length).Trim() : text;
+        voice.Interrupt(overlap);
+        if (overlap != null && SpeechKey(rest) is ("잠깐" or "잠깐만" or "잠시만" or "그만" or "멈춰"))
+        {
+            if (!chatOpen || chatTarget != body) OpenChat(body, false);
+            StartDictation();
+            return;
+        }
         if (!chatOpen || chatTarget != body) OpenChat(body, false);
         body.Look.SetExpression("surprised");
         if (rest.Length >= 2) { chatText = rest; SendChat(); }
@@ -1227,6 +1253,7 @@ public sealed class MascotApp : MonoBehaviour
     void OnDestroy()
     {
         StopDictation(false);
+        fileDrop?.Dispose();
         client?.Dispose();
     }
 }

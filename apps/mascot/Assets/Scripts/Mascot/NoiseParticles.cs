@@ -62,7 +62,7 @@ public sealed class NoiseParticles : MonoBehaviour
         tex.Apply();
         r.material = new Material(Shader.Find("Sprites/Default")) { mainTexture = tex };
 
-        SetRate(ambient ? 3f : 0f);
+        SetRate(0f);
         ps.Play();
     }
 
@@ -116,6 +116,6 @@ public sealed class NoiseParticles : MonoBehaviour
     void Update()
     {
         if (ps == null) return;
-        SetRate(ambient ? (Time.time < burstUntil ? 40f : 3f) : 0f);
+        SetRate(ambient && Time.time < burstUntil ? 40f : 0f);
     }
 }
