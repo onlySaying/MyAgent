@@ -15,7 +15,7 @@ const here=path.dirname(fileURLToPath(import.meta.url));
 const root=process.env.MYAGENT_BENCH_ROOT || path.resolve(here,'../../..');
 const entry=path.join(root,'apps/server/dist/main.js');
 const levels=(process.argv[2] || '1,8,16,32,64,64,32,16,8,1').split(',').map(Number);
-const duration=Number(process.argv[3] || 18), output=process.argv[4] || 'run.json';
+const duration=Number(process.argv[3] || 18), output=process.argv[4] || 'repeat.json';
 assert(levels.every(n=>Number.isInteger(n)&&n>=1&&n<=128) && duration>=4);
 const ws=fs.mkdtempSync(path.join(os.tmpdir(),'noi-sian-tick-'));
 const profile=path.join(ws,'profile'), workspace=path.join(ws,'workspace');

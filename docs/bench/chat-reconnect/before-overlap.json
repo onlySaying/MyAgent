@@ -1,0 +1,313 @@
+{
+  "host": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "logicalCPUs": 12,
+    "os": "10.0.26300",
+    "node": "v24.22.3"
+  },
+  "bots": 300,
+  "rounds": 3,
+  "overlap": true,
+  "offlineCommands": 8,
+  "trials": [
+    {
+      "trial": 1,
+      "receivingAtCommand": 3,
+      "eventsPerBot": 45,
+      "expectedDeliveries": 13500,
+      "cursor": "1796624053220-3",
+      "end": "1796624058146-1",
+      "ledger": [
+        {
+          "id": "1796624053391-0",
+          "type": "chat.status",
+          "sha256": "69f3d2ab3cf78a9751933b8adc74e19a3d358f9168b5a344ee8ed5bb2de96cef"
+        },
+        {
+          "id": "1796624053391-1",
+          "type": "chat.status",
+          "sha256": "81d9fc376666cf0f9a10681ed3f6804774255e125e80921eb6cfabeaf10753b2"
+        },
+        {
+          "id": "1796624053392-0",
+          "type": "chat.status",
+          "sha256": "3263aa0eb91a102546c55e127f8772b3521ec5e84e2915449a0c91fbc8f7eeb5"
+        },
+        {
+          "id": "1796624053392-1",
+          "type": "chat.system",
+          "sha256": "64c235f0c8acbfcce1ab789781a000727bdd0d4089c1428e4ad0017b877446c2"
+        },
+        {
+          "id": "1796624053392-2",
+          "type": "chat.status",
+          "sha256": "b2d92815dcdd1e7782153941bec0d9132057239aa494a27ed0248efffef128ae"
+        },
+        {
+          "id": "1796624053408-0",
+          "type": "chat.status",
+          "sha256": "69f3d2ab3cf78a9751933b8adc74e19a3d358f9168b5a344ee8ed5bb2de96cef"
+        },
+        {
+          "id": "1796624053409-0",
+          "type": "chat.status",
+          "sha256": "81d9fc376666cf0f9a10681ed3f6804774255e125e80921eb6cfabeaf10753b2"
+        },
+        {
+          "id": "1796624053409-1",
+          "type": "chat.status",
+          "sha256": "3263aa0eb91a102546c55e127f8772b3521ec5e84e2915449a0c91fbc8f7eeb5"
+        },
+        {
+          "id": "1796624053409-2",
+          "type": "chat.system",
+          "sha256": "b08fef63412fb7e3bae15604be73c52910866d974ceb000436efd12e13cc0856"
+        },
+        {
+          "id": "1796624053409-3",
+          "type": "chat.status",
+          "sha256": "b2d92815dcdd1e7782153941bec0d9132057239aa494a27ed0248efffef128ae"
+        },
+        {
+          "id": "1796624053423-0",
+          "type": "chat.status",
+          "sha256": "69f3d2ab3cf78a9751933b8adc74e19a3d358f9168b5a344ee8ed5bb2de96cef"
+        },
+        {
+          "id": "1796624053424-0",
+          "type": "chat.status",
+          "sha256": "81d9fc376666cf0f9a10681ed3f6804774255e125e80921eb6cfabeaf10753b2"
+        },
+        {
+          "id": "1796624053424-1",
+          "type": "chat.status",
+          "sha256": "3263aa0eb91a102546c55e127f8772b3521ec5e84e2915449a0c91fbc8f7eeb5"
+        },
+        {
+          "id": "1796624053424-2",
+          "type": "chat.system",
+          "sha256": "e75075faf5cee6e3bb306ef9fcf3c338b0a718748361dc8a41977464092e46f4"
+        },
+        {
+          "id": "1796624053424-3",
+          "type": "chat.status",
+          "sha256": "b2d92815dcdd1e7782153941bec0d9132057239aa494a27ed0248efffef128ae"
+        },
+        {
+          "id": "1796624053439-0",
+          "type": "chat.status",
+          "sha256": "69f3d2ab3cf78a9751933b8adc74e19a3d358f9168b5a344ee8ed5bb2de96cef"
+        },
+        {
+          "id": "1796624053439-1",
+          "type": "chat.status",
+          "sha256": "81d9fc376666cf0f9a10681ed3f6804774255e125e80921eb6cfabeaf10753b2"
+        },
+        {
+          "id": "1796624053439-2",
+          "type": "chat.status",
+          "sha256": "3263aa0eb91a102546c55e127f8772b3521ec5e84e2915449a0c91fbc8f7eeb5"
+        },
+        {
+          "id": "1796624053439-3",
+          "type": "chat.system",
+          "sha256": "b726199e4d2645c5cc6efc261412bd029ee7f22661e0ca5c563e8c5f25cec1e5"
+        },
+        {
+          "id": "1796624053439-4",
+          "type": "chat.status",
+          "sha256": "b2d92815dcdd1e7782153941bec0d9132057239aa494a27ed0248efffef128ae"
+        },
+        {
+          "id": "1796624053454-0",
+          "type": "chat.status",
+          "sha256": "69f3d2ab3cf78a9751933b8adc74e19a3d358f9168b5a344ee8ed5bb2de96cef"
+        },
+        {
+          "id": "1796624053454-1",
+          "type": "chat.status",
+          "sha256": "81d9fc376666cf0f9a10681ed3f6804774255e125e80921eb6cfabeaf10753b2"
+        },
+        {
+          "id": "1796624053455-0",
+          "type": "chat.status",
+          "sha256": "3263aa0eb91a102546c55e127f8772b3521ec5e84e2915449a0c91fbc8f7eeb5"
+        },
+        {
+          "id": "1796624053455-1",
+          "type": "chat.system",
+          "sha256": "57fb2bbe174d6ee9d0ccce8e3f49a4a9dd45baeaa30dab0e8adad60cd2174f78"
+        },
+        {
+          "id": "1796624053455-2",
+          "type": "chat.status",
+          "sha256": "b2d92815dcdd1e7782153941bec0d9132057239aa494a27ed0248efffef128ae"
+        },
+        {
+          "id": "1796624053470-0",
+          "type": "chat.status",
+          "sha256": "69f3d2ab3cf78a9751933b8adc74e19a3d358f9168b5a344ee8ed5bb2de96cef"
+        },
+        {
+          "id": "1796624053470-1",
+          "type": "chat.status",
+          "sha256": "81d9fc376666cf0f9a10681ed3f6804774255e125e80921eb6cfabeaf10753b2"
+        },
+        {
+          "id": "1796624053470-2",
+          "type": "chat.status",
+          "sha256": "3263aa0eb91a102546c55e127f8772b3521ec5e84e2915449a0c91fbc8f7eeb5"
+        },
+        {
+          "id": "1796624053470-3",
+          "type": "chat.system",
+          "sha256": "2112b82beb1a60075ff0c93aaea7d96ea37a7642061c7faef92652480ff1fd24"
+        },
+        {
+          "id": "1796624053470-4",
+          "type": "chat.status",
+          "sha256": "b2d92815dcdd1e7782153941bec0d9132057239aa494a27ed0248efffef128ae"
+        },
+        {
+          "id": "1796624053485-0",
+          "type": "chat.status",
+          "sha256": "69f3d2ab3cf78a9751933b8adc74e19a3d358f9168b5a344ee8ed5bb2de96cef"
+        },
+        {
+          "id": "1796624053485-1",
+          "type": "chat.status",
+          "sha256": "81d9fc376666cf0f9a10681ed3f6804774255e125e80921eb6cfabeaf10753b2"
+        },
+        {
+          "id": "1796624053485-2",
+          "type": "chat.status",
+          "sha256": "3263aa0eb91a102546c55e127f8772b3521ec5e84e2915449a0c91fbc8f7eeb5"
+        },
+        {
+          "id": "1796624053486-0",
+          "type": "chat.system",
+          "sha256": "c4b168120ad8c0ed41deae83f9dd0ba05b03d87c63311c811e3e8588e75a6484"
+        },
+        {
+          "id": "1796624053486-1",
+          "type": "chat.status",
+          "sha256": "b2d92815dcdd1e7782153941bec0d9132057239aa494a27ed0248efffef128ae"
+        },
+        {
+          "id": "1796624053501-0",
+          "type": "chat.status",
+          "sha256": "69f3d2ab3cf78a9751933b8adc74e19a3d358f9168b5a344ee8ed5bb2de96cef"
+        },
+        {
+          "id": "1796624053501-1",
+          "type": "chat.status",
+          "sha256": "81d9fc376666cf0f9a10681ed3f6804774255e125e80921eb6cfabeaf10753b2"
+        },
+        {
+          "id": "1796624053501-2",
+          "type": "chat.status",
+          "sha256": "3263aa0eb91a102546c55e127f8772b3521ec5e84e2915449a0c91fbc8f7eeb5"
+        },
+        {
+          "id": "1796624053501-3",
+          "type": "chat.system",
+          "sha256": "59cec68fb925ad2d1eeed0efbf3656c607f5eb89c1ff9298b37a221ebda443b5"
+        },
+        {
+          "id": "1796624053501-4",
+          "type": "chat.status",
+          "sha256": "b2d92815dcdd1e7782153941bec0d9132057239aa494a27ed0248efffef128ae"
+        },
+        {
+          "id": "1796624058145-0",
+          "type": "chat.status",
+          "sha256": "69f3d2ab3cf78a9751933b8adc74e19a3d358f9168b5a344ee8ed5bb2de96cef"
+        },
+        {
+          "id": "1796624058145-1",
+          "type": "chat.status",
+          "sha256": "81d9fc376666cf0f9a10681ed3f6804774255e125e80921eb6cfabeaf10753b2"
+        },
+        {
+          "id": "1796624058145-2",
+          "type": "chat.status",
+          "sha256": "3263aa0eb91a102546c55e127f8772b3521ec5e84e2915449a0c91fbc8f7eeb5"
+        },
+        {
+          "id": "1796624058146-0",
+          "type": "chat.system",
+          "sha256": "c27448113bc547758e1957c37add0e48753d225db6304610fde014d06b8e8235"
+        },
+        {
+          "id": "1796624058146-1",
+          "type": "chat.status",
+          "sha256": "b2d92815dcdd1e7782153941bec0d9132057239aa494a27ed0248efffef128ae"
+        }
+      ],
+      "recovered": 300,
+      "resumed": 300,
+      "snapshots": 0,
+      "timeout": false,
+      "checks": {
+        "missing": 0,
+        "duplicate": 204,
+        "unexpected": 0,
+        "payloadMismatch": 0,
+        "outOfOrder": 51
+      },
+      "dispatchMs": 21.56,
+      "gatewayBootMs": 3868.32,
+      "downBeforeRestartMs": 149.05,
+      "replayMs": {
+        "n": 300,
+        "p50": 1407.86,
+        "p95": 1413.88,
+        "p99": 1414.49,
+        "max": 1414.64
+      },
+      "outageToLastMs": 5432.01,
+      "liveFanoutVsCoreMs": {
+        "n": 5100,
+        "p50": 72.52,
+        "p95": 111.76,
+        "p99": 119.38,
+        "max": 121.07
+      },
+      "before": {
+        "core": {
+          "rss": 172748800,
+          "cpu": {
+            "user": 1250000,
+            "system": 2328000
+          }
+        },
+        "gateway": {
+          "rss": 178221056,
+          "cpu": {
+            "user": 2031000,
+            "system": 2671000
+          }
+        }
+      },
+      "after": {
+        "core": {
+          "rss": 193970176,
+          "cpu": {
+            "user": 2000000,
+            "system": 2500000
+          }
+        },
+        "gateway": {
+          "rss": 283234304,
+          "cpu": {
+            "user": 2062000,
+            "system": 2625000
+          }
+        }
+      }
+    }
+  ],
+  "redisVersion": "8.12.0",
+  "webIndexServed": true,
+  "error": "Replay verification failed"
+}

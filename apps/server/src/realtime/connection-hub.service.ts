@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import type { ClientConnection } from './client-connection.js';
-import { EVENT_BUS, type EventBus, type RoomEvent } from './event-bus.js';
+import { EVENT_BUS, compareIds, type EventBus, type RoomEvent } from './event-bus.js';
 
 @Injectable()
 export class ConnectionHub implements OnApplicationShutdown {
@@ -37,7 +37,13 @@ export class ConnectionHub implements OnApplicationShutdown {
     for (const c of this.connections.values()) {
       if (c.teammate) continue;
       if (c.pending) c.pending.push(e); // 이어받기·스냅숏 준비 중: 모아 두었다가 이어서 보낸다
-      else if (c.live) c.send(e.type, e.data, undefined, e.id);
+      else if (c.live) {
+        if (c.liveAfter) {
+          if (compareIds(e.id, c.liveAfter) <= 0) continue;
+          c.liveAfter = undefined; // XREAD delivers the remaining stream in ascending ID order.
+        }
+        c.send(e.type, e.data, undefined, e.id);
+      }
     }
   }
 

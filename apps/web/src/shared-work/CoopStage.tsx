@@ -25,6 +25,7 @@ type State = {
 }
 export type Room<S = State | CourseState> = {
   id: string
+  generation?: string
   role: 'noi' | 'sian'
   partner: string
   ai: boolean

@@ -200,6 +200,7 @@ export class WorkboardController {
       move?: unknown;
       order?: unknown;
       controls?: unknown;
+      generation?: unknown;
     },
   ) {
     return this.games.input(this.user(req), id, body);

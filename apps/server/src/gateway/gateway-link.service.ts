@@ -82,6 +82,7 @@ export class GatewayLink implements OnApplicationBootstrap, OnApplicationShutdow
         let last = missed.length > 0 ? missed[missed.length - 1].id : hello.lastEventId;
         for (const e of replay) c.send(e.type, e.data, undefined, e.id);
         for (const e of buffered) if (compareIds(e.id, last) > 0) c.send(e.type, e.data, undefined, (last = e.id));
+        c.liveAfter = last;
         c.live = true;
         return;
       }
@@ -125,6 +126,7 @@ export class GatewayLink implements OnApplicationBootstrap, OnApplicationShutdow
       let last = f.eventId;
       for (const e of c.pending) if (compareIds(e.id, last) > 0) c.send(e.type, e.data, undefined, (last = e.id));
       c.pending = undefined;
+      c.liveAfter = last;
       c.live = true;
       return;
     }

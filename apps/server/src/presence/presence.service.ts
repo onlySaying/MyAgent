@@ -36,6 +36,12 @@ export class PresenceService implements OnApplicationBootstrap, OnApplicationShu
     @Inject(REDIS) private readonly redis: RedisClient | null,
   ) {}
 
+  // Pub/Sub channels span logical databases; keep independent deployments apart.
+  private get channel() {
+    const db = this.redis?.options?.database;
+    return db ? CHANNEL + ':' + db : CHANNEL;
+  }
+
   private sub?: RedisClient;
 
   async onApplicationBootstrap(): Promise<void> {
@@ -48,7 +54,7 @@ export class PresenceService implements OnApplicationBootstrap, OnApplicationShu
       this.sub = this.redis.duplicate();
       this.sub.on('error', () => undefined);
       await this.sub.connect();
-      await this.sub.subscribe(CHANNEL, () => void this.refresh());
+      await this.sub.subscribe(this.channel, () => void this.refresh());
     }
   }
 
@@ -58,7 +64,7 @@ export class PresenceService implements OnApplicationBootstrap, OnApplicationShu
   }
 
   private notifyOthers(): void {
-    if (this.redis) void this.redis.publish(CHANNEL, Runtime.node).catch(() => undefined);
+    if (this.redis) void this.redis.publish(this.channel, Runtime.node).catch(() => undefined);
   }
 
   state(): PresenceStateData {

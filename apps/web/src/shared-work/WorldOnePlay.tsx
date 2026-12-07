@@ -134,6 +134,7 @@ export function WorldOnePlay({
     room.id,
     live && !own.finished,
     own.seq,
+    room.generation,
     message,
   )
   const mic = useSpeech((words) => {
@@ -143,7 +144,7 @@ export function WorldOnePlay({
   async function command(order: string) {
     if (!order.trim() || !live) return
     try {
-      await post('/games/' + room.id + '/input', { order })
+      await post('/games/' + room.id + '/input', { order, generation: room.generation })
       message('')
       scene.current?.focus({ preventScroll: true })
     } catch (e) {

@@ -6,6 +6,7 @@ export function useCourseControls(
   id: string,
   enabled: boolean,
   serverSeq: number,
+  generation: string | undefined,
   report: (s: string) => void,
 ) {
   const ref = useRef<HTMLDivElement>(null)
@@ -40,6 +41,7 @@ export function useCourseControls(
           try {
             const result = await post('/games/' + id + '/input', {
               seq,
+              generation,
               controls,
             })
             seq = Math.max(seq, result.seq)
@@ -104,6 +106,6 @@ export function useCourseControls(
       window.removeEventListener('blur', release)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [id, enabled])
+  }, [id, enabled, generation])
   return ref
 }

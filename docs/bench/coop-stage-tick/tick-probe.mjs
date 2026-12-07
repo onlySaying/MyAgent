@@ -2,7 +2,7 @@ import { registerHooks } from 'node:module';
 import { performance } from 'node:perf_hooks';
 
 // Only the isolated benchmark process loads this probe. It timestamps the call
-// just before real physics executes, after the room state was read from SQLite.
+// just before real physics executes, using the same call site in both builds.
 let active;
 let installed = false;
 const marker = 'tickCourse(current, !row.guest, now, now - start);';
