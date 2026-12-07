@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>노이·시안 포트폴리오 영상</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100svh; display: grid; align-items: center; background: #161b25; color: #f0f2f6; font: 1rem/1.5 system-ui, sans-serif; }
+main { width: min(100%, 78rem); padding: clamp(1rem, 3vw, 2.5rem); margin-inline: auto; }
+header, footer { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+h1 { font-size: clamp(1.25rem, 3.5vw, 2rem); margin: 0; }
+span { color: #bcc6d5; font-variant-numeric: tabular-nums; }
+video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #080b10; margin-block: 1rem; border-radius: .45rem; }
+a { color: #9bdae5; text-underline-offset: .2em; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+</style>
+</head>
+<body><main>
+<header><h1>노이·시안 포트폴리오 영상</h1><span>2분 50초</span></header>
+<video controls playsinline preload="metadata" aria-label="노이와 시안 포트폴리오 시연">
+<source src="./portfolio.mp4" type="video/mp4">
+<a href="./portfolio.mp4">MP4 열기</a>
+</video>
+<footer><a href="https://github.com/onlySaying/MyAgent">프로젝트 소개</a><a href="./portfolio.mp4" download="myagent-portfolio.mp4">MP4 내려받기</a></footer>
+</main></body></html>
