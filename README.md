@@ -2,7 +2,7 @@
 
 노이와 시안은 Windows 바탕화면에서 움직이고, 웹과 태블릿에서도 대화를 이어가는 AI 비서다. 노이는 전에 함께 이야기한 벚꽃을 기억하고, 시안은 메일에서 마감을 찾아 첨부할 파일과 답장을 준비한다. 두 캐릭터의 움직임과 목소리, 여러 기기의 대화와 작업 상태를 한 사람이 설계하고 연결한 프로젝트다.
 
-**[▶ 포트폴리오 영상 재생 · 2분 50초](https://onlysaying.github.io/MyAgent/)** · **[발표 자료 PDF 보기 · 17장](docs/portfolio/노이시안_포트폴리오.pdf)** · **[PPT 보기](https://view.officeapps.live.com/op/view.aspx?src=https%3A%2F%2Fraw.githubusercontent.com%2FonlySaying%2FMyAgent%2Fmain%2Fdocs%2Fportfolio%2F%25EB%2585%25B8%25EC%259D%25B4%25EC%258B%259C%25EC%2595%2588_%25ED%258F%25AC%25ED%258A%25B8%25ED%258F%25B4%25EB%25A6%25AC%25EC%2598%25A4.pptx)** ([PPTX 다운로드](https://raw.githubusercontent.com/onlySaying/MyAgent/main/docs/portfolio/%EB%85%B8%EC%9D%B4%EC%8B%9C%EC%95%88_%ED%8F%AC%ED%8A%B8%ED%8F%B4%EB%A6%AC%EC%98%A4.pptx)) · **[채팅 WebSocket 재접속 시험](docs/bench/chat-reconnect/README.md)** · **[협동 스테이지 부하 테스트 결과](docs/bench/coop-stage-tick/README.md)**
+**[▶ 포트폴리오 영상 재생 · 2분 50초](https://onlysaying.github.io/MyAgent/)** · **[발표 자료 PDF 보기 · 18장](docs/portfolio/노이시안_포트폴리오.pdf)** · **[PPT 보기](https://view.officeapps.live.com/op/view.aspx?src=https%3A%2F%2Fraw.githubusercontent.com%2FonlySaying%2FMyAgent%2Fmain%2Fdocs%2Fportfolio%2F%25EB%2585%25B8%25EC%259D%25B4%25EC%258B%259C%25EC%2595%2588_%25ED%258F%25AC%25ED%258A%25B8%25ED%258F%25B4%25EB%25A6%25AC%25EC%2598%25A4.pptx)** ([PPTX 다운로드](https://raw.githubusercontent.com/onlySaying/MyAgent/main/docs/portfolio/%EB%85%B8%EC%9D%B4%EC%8B%9C%EC%95%88_%ED%8F%AC%ED%8A%B8%ED%8F%B4%EB%A6%AC%EC%98%A4.pptx)) · **[채팅 WebSocket 재접속 시험](docs/bench/chat-reconnect/README.md)** · **[협동 스테이지 부하 테스트 결과](docs/bench/coop-stage-tick/README.md)**
 
 <p><img src="assets/characters/body/noi_stand_r.png" height="108" alt="벚꽃색 단발에 꽃핀을 단 노이"> <img src="assets/characters/body/sian_stand_l.png" height="108" alt="청록색 긴 머리에 코트를 입은 시안"></p>
 
@@ -68,6 +68,20 @@ flowchart LR
 채팅 시험에서 게이트웨이의 실시간 읽기가 복구 조회를 뒤따라가면 같은 이벤트를 다시 보낼 수 있었다. 첫 교차 시험의 중복 204건을 연결별 마지막 번호 검사로 해결했다. [시험 방법·원시 결과·수정 전 실패 사례](docs/bench/chat-reconnect/README.md)
 
 협동 시험에서는 틱마다 SQLite에서 방을 읽고 다시 쓰던 경로를 활성 방 메모리 계산과 1초 주기 저장으로 바꿨다. 64개 방에서 관측 틱 간격이 120ms를 넘은 횟수는 전후 시험에서 **89 → 0건**이었다. [방 수별 결과와 두 빌드의 표본](docs/bench/coop-stage-tick/README.md)
+
+## 실서버 재시작 후 대화와 협동 방 복구
+
+2026년 12월 7일, 평소 사용하는 코어 서버를 재시작했다. 기존 WebSocket 연결이 끊긴 뒤 마지막 수신 이벤트 ID를 보내 다시 접속하자 서버가 전체 대화 389개를 보냈다. 그중 **처음 383개가 재시작 직전의 메시지 383개와 내용·순서까지 일치**했다. 메시지 ID와 내용을 순서대로 해시해 대조했다.
+
+협동 방에서는 방장(노이)과 초대 계정(시안)이 각각 받은 상태 전체를 재시작 직전의 SQLite 저장값과 대조했다. 두 계정 모두 같은 위치와 입력 순번에서 시작했고, 다음 이동도 두 계정에 반영됐다.
+
+| 확인 시점 | 노이 좌표 (x, y) | 시안 좌표 (x, y) | 방 버전 |
+|---|---:|---:|---:|
+| 재시작 직전 SQLite 저장값 | (5.3725, 13) | (4.3725, 13) | 17 |
+| 재접속 후 방장·초대 계정이 각각 받은 값 | (5.3725, 13) | (4.3725, 13) | 17 |
+| 방장이 노이를 움직인 뒤 두 계정이 받은 값 | (7.2325, 13) | (4.3725, 13) | 24 |
+
+같은 서버의 **별도 방**에서는 두 계정이 다시 로그인한 뒤 시안과 노이를 차례로 조작했다. 시안의 x좌표가 3.9에서 6.3225로, 이어 노이의 x좌표가 4.8925에서 7.42로 바뀌었다. 두 계정의 실시간 구독(SSE)이 매 이동에서 같은 좌표와 방 버전(각각 24, 32)을 받았다. [포트폴리오 PDF 18장](docs/portfolio/노이시안_포트폴리오.pdf#page=18)
 
 ## 알려진 한계
 
